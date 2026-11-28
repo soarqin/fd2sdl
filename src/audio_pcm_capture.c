@@ -7,6 +7,7 @@
 #endif
 #include "audio_pcm_capture.h"
 #include "host_files.h"
+#include "platform/host.h"
 #include "settings.h"
 #include <SDL3/SDL.h>
 #include <stdint.h>
@@ -44,13 +45,7 @@ static const char *error_name(unsigned e) {
 }
 static char *joined(const char *dir,const char *name) {
     size_t a=strlen(dir),b=strlen(name);char *p=malloc(a+b+2);
-    if(p) {
-#ifdef _WIN32
-        snprintf(p,a+b+2,"%s\\%s",dir,name);
-#else
-        snprintf(p,a+b+2,"%s/%s",dir,name);
-#endif
-    }
+    if (p) snprintf(p, a+b+2, "%s%c%s", dir, fd2_path_separators[0], name);
     return p;
 }
 static int exists(const char *p) {

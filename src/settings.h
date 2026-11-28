@@ -47,6 +47,8 @@ typedef enum {
     FD2_FDOTHER, FD2_FDSHAP, FD2_FDTXT, FD2_FIGANI, FD2_SAMPLE, FD2_TAI,
     FD2_ASSET_COUNT
 } fd2_asset;
+int fd2_check_asset_directory(const char *directory, const char **missing);
+bool fd2_set_game_directory(const char *directory);
 const char *fd2_asset_path(fd2_asset asset);
 extern const char *const fd2_asset_names[FD2_ASSET_COUNT];
 #endif

@@ -20,6 +20,11 @@ endif()
 # 包括直接编译单个游戏模块的测试在内，共享同一个运行时设置实例。
 add_library(fd2_settings STATIC src/settings.c src/bindings.c src/host_files.c
     src/platform/${fd2_os}/files.c src/platform/${fd2_os}/interrupt.c)
+if(EMSCRIPTEN)
+    target_sources(fd2_settings PRIVATE src/platform/web/sync.c)
+elseif(NOT WIN32)
+    target_sources(fd2_settings PRIVATE src/platform/posix/sync.c)
+endif()
 target_link_libraries(fd2_settings PUBLIC ${FD2SDL_SDL3_TARGET})
 target_include_directories(fd2_settings PUBLIC ${FD2_SRC})
 link_libraries(fd2_settings)
@@ -56,6 +61,21 @@ add_custom_command(OUTPUT "${fd2_setup_font}"
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     VERBATIM)
 add_library(fd2_launcher STATIC src/launcher/launcher.c src/launcher/setup_font.c "${fd2_setup_font}")
+if(ANDROID OR fd2_platform STREQUAL "ios")
+    target_compile_definitions(fd2_launcher PUBLIC FD2_MOBILE FD2_FOLDER_PICKER)
+    target_sources(fd2_launcher PRIVATE src/launcher/folder.c src/platform/mobile/imports.c)
+    if(ANDROID)
+        target_sources(fd2_launcher PRIVATE src/platform/android/folder.c)
+    else()
+        enable_language(OBJC)
+        target_sources(fd2_launcher PRIVATE src/platform/ios/folder.m)
+        set_source_files_properties(src/platform/ios/folder.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        target_link_libraries(fd2_launcher PRIVATE "-framework UIKit" "-framework UniformTypeIdentifiers")
+    endif()
+elseif(fd2_platform STREQUAL "linux" OR fd2_platform STREQUAL "macos")
+    target_compile_definitions(fd2_launcher PUBLIC FD2_FOLDER_PICKER)
+    target_sources(fd2_launcher PRIVATE src/launcher/folder.c src/launcher/desktop_folder.c)
+endif()
 target_link_libraries(fd2_launcher PRIVATE ${FD2SDL_SDL3_TARGET})
 
 set(FD2SDL_CORE_SOURCES
@@ -141,6 +161,16 @@ if(ANDROID)
     set_target_properties(fd2sdl PROPERTIES OUTPUT_NAME main)
 elseif(APPLE)
     add_executable(fd2sdl MACOSX_BUNDLE ${fd2_app_sources})
+    set_target_properties(fd2sdl PROPERTIES
+        MACOSX_BUNDLE_GUI_IDENTIFIER org.fd2sdl.game
+        MACOSX_BUNDLE_BUNDLE_NAME FD2-SDL
+        MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER org.fd2sdl.game)
+    if(fd2_platform STREQUAL "ios")
+        set_target_properties(fd2sdl PROPERTIES MACOSX_BUNDLE_INFO_PLIST
+            "${FD2_SRC}/platform/ios/Info.plist.in" XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2")
+    endif()
 else()
     add_executable(fd2sdl ${fd2_app_sources})
 endif()

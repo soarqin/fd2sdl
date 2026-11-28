@@ -69,9 +69,9 @@ const char *fd2_filename(const char *path) {
     return slash ? slash + 1 : path;
 }
 
-char *fd2_parent_directory(const char *path) {
-    const char *name = fd2_filename(path);
-    return name != path ? SDL_strndup(path, (size_t)(name - path)) : SDL_strdup(".");
+const char fd2_path_separators[] = "\\/";
+bool fd2_path_component_equal(const char *part, const char *name, size_t size) {
+    return SDL_strncasecmp(part, name, size) == 0;
 }
 
 bool fd2_valid_output_path(const char *path) {

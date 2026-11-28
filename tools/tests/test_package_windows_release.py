@@ -85,6 +85,9 @@ class ReleasePackageTest(unittest.TestCase):
         self.put(self.source / "src/Release/SDL3.dll", pe(b"unrelated DLL"))
         result = self.run_package()
         paths = {row["path"] for row in result["files"]}
+        self.assertIn("source/src/launcher/launcher.c", paths)
+        self.assertIn("source/src/platform/app.h", paths)
+        self.assertIn("source/src/platform/windows/files.c", paths)
         self.assertIn("source/src/third_party/nukedopl3.c", paths)
         self.assertIn("source/src/third_party/LICENSE.nukedopl3", paths)
         self.assertIn("source/data/static/manifest.json", paths)

@@ -13,18 +13,43 @@ static inline uint8_t pal_expand6(uint8_t v) {
     return (uint8_t)((v << 2) | (v >> 4));
 }
 
+static bool create_display_texture(fd2_vga *vga) {
+    vga->texture = SDL_CreateTexture(vga->renderer, SDL_PIXELFORMAT_ARGB8888,
+                                     SDL_TEXTUREACCESS_STREAMING,
+                                     VGA_W, VGA_H);
+    /* 整数缩放保留 VGA 像素边界，避免地图颜色混进黑边。 */
+    return vga->texture && SDL_SetTextureScaleMode(vga->texture,
+        fd2_get_settings()->filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+}
+
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+#include "platform/mobile/display.h"
+static void refresh_mobile_display(void *owner, bool reset) {
+    fd2_vga *vga = owner;
+    if (reset) {
+        SDL_DestroyTexture(vga->texture);
+        if (!create_display_texture(vga)) {
+            vga->output_error = FD2_VGA_OUTPUT_CREATE;
+            return;
+        }
+    }
+    fd2_vga_upload_current_frame(vga);
+    if (vga->output_error) SDL_Log("Cannot restore game display (%d): %s", vga->output_error, SDL_GetError());
+}
+#endif
+
 int fd2_vga_init(fd2_vga *vga, SDL_Window *win, SDL_Renderer *ren) {
     (void)win;
     memset(vga, 0, sizeof(*vga));
     fd2_input_init(&vga->input);
     fd2_input_connect_gamepad(&vga->input);
     vga->renderer = ren;
-    vga->texture = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888,
-                                     SDL_TEXTUREACCESS_STREAMING,
-                                     VGA_W, VGA_H);
-    /* 整数缩放保留 VGA 像素边界，避免地图颜色混进黑边。 */
-    if (!vga->texture || !SDL_SetTextureScaleMode(vga->texture,
-            fd2_get_settings()->filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST)) {
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+    vga->input.refresh_display = refresh_mobile_display;
+    vga->input.display_owner = vga;
+    SDL_AddEventWatch(fd2_mobile_foreground, NULL);
+#endif
+    if (!create_display_texture(vga)) {
         fd2_vga_close(vga);
         vga->output_error = FD2_VGA_OUTPUT_CREATE;
         return -1;
@@ -296,6 +321,9 @@ int fd2_input_check(fd2_vga *vga) {
 
 void fd2_vga_close(fd2_vga *vga) {
     if(!vga)return;
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+    SDL_RemoveEventWatch(fd2_mobile_foreground, NULL);
+#endif
     fd2_input_close(&vga->input);
     fd2_field_page_destroy(vga->field_page);vga->field_page=NULL;
     if (vga->texture) SDL_DestroyTexture(vga->texture);

@@ -8,3 +8,5 @@
 /tools/fixtures/f4_background_pixels.json text eol=lf
 /tools/fixtures/f4_left_margin.json text eol=lf
 /tools/fixtures/f4_pixel_kernels.json text eol=crlf
+
+/src/platform/android/gradlew text eol=lf

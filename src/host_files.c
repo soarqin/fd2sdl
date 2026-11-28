@@ -5,6 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+char *fd2_parent_directory(const char *path) {
+    const char *name = fd2_filename(path);
+    return name != path ? SDL_strndup(path, (size_t)(name - path)) : SDL_strdup(".");
+}
+
 static bool game_asset(const char *path) {
     if (!path) return false;
     const char *name = fd2_filename(path);
@@ -38,20 +43,11 @@ char *fd2_capture_directory(const char *path, const char *game_dir) {
     char *dir = fd2_resolved_path(path, &missing);
     if (!dir) return NULL;
     /* 既有 PCM 证据协议还保护任一名为 original_game 的祖先目录。 */
-#ifdef _WIN32
-    const char *separators = "/\\";
-#else
-    const char *separators = "/";
-#endif
     bool ok = outside_game(dir, NULL, game_dir, NULL);
     for (const char *at = dir; ok && *at;) {
-        at += strspn(at, separators);
-        size_t n = strcspn(at, separators);
-#ifdef _WIN32
-        ok = n != 13 || SDL_strncasecmp(at, "original_game", n) != 0;
-#else
-        ok = n != 13 || strncmp(at, "original_game", n) != 0;
-#endif
+        at += strspn(at, fd2_path_separators);
+        size_t n = strcspn(at, fd2_path_separators);
+        ok = n != 13 || !fd2_path_component_equal(at, "original_game", n);
         at += n;
     }
     if (ok) return dir;

@@ -70,6 +70,9 @@ typedef struct {
     bool test_key_state[SDL_SCANCODE_COUNT];
     int use_test_key_state;
     uint64_t test_now_ms; /* 测试pump/clear共用最近一次确定性时钟，不混真实uptime。 */
+    /* 恢复宿主表面时只重画当前帧，不注入按键或推进游戏。 */
+    void (*refresh_display)(void *owner, bool device_reset);
+    void *display_owner;
     int quit_requested;
     fd2_input_event queued_keys[FD2_INPUT_KEY_QUEUE_CAPACITY];
     uint8_t queued_head,queued_count;

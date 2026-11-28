@@ -12,6 +12,41 @@ static void mouse_click(setup *ui, int x, int y) {
     assert(handle_event(ui, &e));
 }
 
+static void finger(setup *ui, Uint32 type, int x, int y) {
+    SDL_Event event = {0};
+    event.type = type;
+    event.tfinger.touchID = 1;
+    event.tfinger.fingerID = 2;
+    event.tfinger.windowID = SDL_GetWindowID(ui->window);
+    event.tfinger.x = (float)x / WIDTH;
+    event.tfinger.y = (float)y / HEIGHT;
+    assert(handle_event(ui, &event));
+}
+
+static void check_touch(setup *ui) {
+    open_page(ui, PATHS);
+    int keyboard_y = 98 + KEYBOARD * 43;
+    finger(ui, SDL_EVENT_FINGER_DOWN, 40, keyboard_y);
+    assert(ui->page == PATHS);
+    finger(ui, SDL_EVENT_FINGER_CANCELED, 40, keyboard_y);
+    finger(ui, SDL_EVENT_FINGER_UP, 40, keyboard_y);
+    assert(ui->page == PATHS);
+    finger(ui, SDL_EVENT_FINGER_DOWN, 40, keyboard_y);
+    finger(ui, SDL_EVENT_FINGER_UP, 40, keyboard_y);
+    assert(ui->page == KEYBOARD);
+    finger(ui, SDL_EVENT_FINGER_DOWN, 450, 300);
+    finger(ui, SDL_EVENT_FINGER_UP, 450, 180);
+    assert(ui->top == 3 && !ui->capture);
+    SDL_Event synthetic = {0};
+    synthetic.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    synthetic.button.which = SDL_TOUCH_MOUSEID;
+    synthetic.button.button = SDL_BUTTON_LEFT;
+    synthetic.button.windowID = SDL_GetWindowID(ui->window);
+    synthetic.button.x = 40;
+    synthetic.button.y = 98;
+    assert(handle_event(ui, &synthetic) && ui->page == KEYBOARD);
+}
+
 static void check_initial_language(void) {
     static const struct { const char *locale; bool simplified; } cases[] = {
         {"zh_CN", true}, {"zh_SG", true}, {"zh_Hans", true}, {"zh-Hans_CN", true},
@@ -32,6 +67,7 @@ int main(void) {
     fd2_config_file config = {0};
     setup ui = {.config = &config, .stick = -1};
     assert(SDL_CreateWindowAndRenderer("controls", WIDTH, HEIGHT, SDL_WINDOW_HIDDEN, &ui.window, &ui.renderer));
+    check_touch(&ui);
     open_page(&ui, PATHS);
     mouse_click(&ui, 490, ROW_Y + 8);
     assert(ui.editing && ui.selected_all);

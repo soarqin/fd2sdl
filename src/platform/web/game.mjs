@@ -2,6 +2,7 @@ import { readGameData } from "./game-data.mjs";
 import { withGameSave } from "./game-save.mjs";
 
 const input = document.querySelector("#game-zip");
+const settings = document.querySelector("#settings");
 const start = document.querySelector("#start");
 const canvas = document.querySelector("#canvas");
 const status = document.querySelector("#status");
@@ -30,14 +31,14 @@ async function setupGame() {
     input.addEventListener("change", async () => {
         const file = input.files[0];
         if (!file) return;
-        input.disabled = start.disabled = true;
+        input.disabled = settings.disabled = start.disabled = true;
         input.value = "";
         files = undefined;
         status.textContent = "正在检查并解压 ZIP……";
         try {
             files = await readGameData(file, requiredNames, globalThis.zip);
             status.textContent = `${file.name} 已通过 ${requiredNames.length} 个必需文件的检查。`;
-            start.disabled = false;
+            settings.disabled = start.disabled = false;
         } catch (error) {
             console.warn(error);
             status.textContent = error.message;
@@ -46,7 +47,7 @@ async function setupGame() {
         }
     });
 
-    async function play(savePath, persistent) {
+    async function play(savePath, persistent, showSettings) {
         document.querySelector("#setup").hidden = true;
         document.querySelector("#save-warning").hidden = persistent;
         canvas.hidden = false;
@@ -60,7 +61,7 @@ async function setupGame() {
             }
             files = undefined;
             const result = await game.ccall("fd2_web_run", "number",
-                ["string"], [savePath], { async: true });
+                ["string", "number"], [savePath, Number(showSettings)], { async: true });
             status.textContent = result === 0 ? "游戏已结束。" :
                 ["游戏运行失败。", ...errors].join("\n");
         } catch (error) {
@@ -73,18 +74,20 @@ async function setupGame() {
         }
     }
 
-    start.addEventListener("click", async () => {
+    async function launch(showSettings) {
         if (!files || start.disabled) return;
-        input.disabled = start.disabled = true;
+        input.disabled = settings.disabled = start.disabled = true;
         status.textContent = "正在读取存档……";
         try {
-            await withGameSave(game, play);
+            await withGameSave(game, (path, persistent) => play(path, persistent, showSettings));
         } catch (error) {
             console.warn(error);
             status.textContent = error.message;
-            input.disabled = start.disabled = false;
+            input.disabled = settings.disabled = start.disabled = false;
         }
-    });
+    }
+    start.addEventListener("click", () => launch(false));
+    settings.addEventListener("click", () => launch(true));
 
     reload.addEventListener("click", () => location.reload());
     status.textContent = "等待选择 ZIP。";

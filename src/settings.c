@@ -150,6 +150,27 @@ const char *const fd2_asset_names[FD2_ASSET_COUNT] = {
     "ANI.DAT", "BG.DAT", "DATO.DAT", "FDFIELD.DAT", "FDICON.B24", "FDMUS.DAT",
     "FDOTHER.DAT", "FDSHAP.DAT", "FDTXT.DAT", "FIGANI.DAT", "SAMPLE.AD", "TAI.DAT"
 };
+int fd2_check_asset_directory(const char *directory, const char **missing) {
+    int count = 0;
+    *missing = NULL;
+    for (int i = 0; i < FD2_ASSET_COUNT; ++i) {
+        char path[FD2_PATH_SIZE + 32];
+        SDL_PathInfo info;
+        SDL_snprintf(path, sizeof(path), "%s/%s", directory, fd2_asset_names[i]);
+        if (*directory && SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE && info.size)
+            ++count;
+        else if (!*missing) *missing = fd2_asset_names[i];
+    }
+    return count;
+}
+
+bool fd2_set_game_directory(const char *directory) {
+    if (!*directory || strlen(directory) >= sizeof(current.game_dir) || strpbrk(directory, "\r\n"))
+        return false;
+    SDL_strlcpy(current.game_dir, directory, sizeof(current.game_dir));
+    return true;
+}
+
 const char *fd2_asset_path(fd2_asset asset) {
     /* 同一调用可借用两个路径（例如音乐和音色库），各资源保留独立缓冲。 */
     static char paths[FD2_ASSET_COUNT][FD2_PATH_SIZE + 32];

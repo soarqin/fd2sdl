@@ -988,8 +988,9 @@ int fd2_app_main(int argc, char **argv) {
     }
     fd2_input_install_interrupt_handlers();
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+    SDL_Window *win = NULL;
     if (fd2_setup_requested(&config, argc > 1)) {
-        int launch = fd2_launcher_run(&config);
+        int launch = fd2_launcher_run(&config, &win);
         if (launch <= 0) {
             fd2_config_close(&config);
             return launch < 0 ? 1 : 0;
@@ -1020,10 +1021,12 @@ int fd2_app_main(int argc, char **argv) {
             ? STARTUP_FIELD
         : prologue_preview || prologue_preview_once ? STARTUP_PROLOGUE
         : STARTUP_TITLE;
-    if (check_startup_resources(startup_mode, fd2_get_settings()->game_dir, stderr) != 0)
+    if (check_startup_resources(startup_mode, fd2_get_settings()->game_dir, stderr) != 0) {
+        if (win) { SDL_DestroyWindow(win); SDL_Quit(); }
         return 1;
+    }
 
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    if (!win && !SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return 1;
     }
@@ -1040,7 +1043,12 @@ int fd2_app_main(int argc, char **argv) {
     int logical_height = settings->aspect_4_3 ? 240 : VGA_H;
     const char *title = fd2_settings_gameplay_is_default() ? "FD2-SDL " FD2_VERSION :
         "FD2-SDL " FD2_VERSION "（自定义节奏与规则）";
-    SDL_Window *win = SDL_CreateWindow(title, VGA_W * settings->window_scale,
+    if (win) {
+        SDL_SetWindowTitle(win, title);
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+        SDL_SetWindowSize(win, VGA_W * settings->window_scale, logical_height * settings->window_scale);
+#endif
+    } else win = SDL_CreateWindow(title, VGA_W * settings->window_scale,
         logical_height * settings->window_scale, SDL_WINDOW_RESIZABLE |
         (settings->fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
     if (!win) {
@@ -1048,7 +1056,11 @@ int fd2_app_main(int argc, char **argv) {
         SDL_Quit();
         return 1;
     }
-    SDL_Renderer *ren = SDL_CreateRenderer(win, *settings->renderer ? settings->renderer : NULL);
+    SDL_Renderer *ren = NULL;
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    ren = SDL_GetRenderer(win);
+#endif
+    if (!ren) ren = SDL_CreateRenderer(win, *settings->renderer ? settings->renderer : NULL);
     if (!ren && *settings->renderer) {
         SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "renderer %s: %s; trying default",
                     settings->renderer, SDL_GetError());

@@ -17,6 +17,9 @@ import struct
 SCHEMA = "fd2-windows-release-inputs-v1"
 CODE_EXTENSIONS = {".c", ".cpp", ".h", ".hpp", ".inl", ".inc", ".ipp", ".tcc", ".cmake", ".in"}
 REQUIRED_SOURCE = {"LICENSE", "README.md", "CMakeLists.txt", "src/main.c",
+                   "src/launcher/launcher.c", "src/launcher/setup_font.c",
+                   "src/platform/app.h", "src/platform/host.h", "src/platform/windows/main.c",
+                   "src/platform/windows/files.c", "src/platform/windows/interrupt.c",
                    "CMake/Application.cmake", "CMake/BuildOptions.cmake",
                    "CMake/SDL3.cmake", "CMake/StaticData.cmake",
                    "data/static/manifest.json", "tools/static_data/generate.py", "tools/static_data/table_schema.py",
@@ -118,7 +121,13 @@ def source_inventory(root: Path | str) -> list[dict]:
              if (root / name).is_file()]
     src = root / "src"
     paths += [path for path in src.iterdir() if path.is_file() and _source_allowed(path.relative_to(root).as_posix())]
-    for subtree in ("CMake", "src/third_party", "data/static", "tools/static_data"):
+    platform = src / "platform"
+    if _link(src) or _link(platform):
+        raise ValueError("source directory must not be linked")
+    if platform.is_dir():
+        paths += [p for p in platform.iterdir() if p.is_file() and _source_allowed(p.relative_to(root).as_posix())]
+    for subtree in ("CMake", "src/third_party", "src/launcher", "src/platform/windows",
+                    "data/static", "tools/static_data"):
         path = root / subtree
         if path.is_dir():
             if _link(path):

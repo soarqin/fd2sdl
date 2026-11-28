@@ -445,6 +445,7 @@ static void gamepad_event(fd2_input *input, const SDL_Event *event, uint64_t now
 void fd2_input_poll_host_events(fd2_input *input) {
     if (!input) input = active_input;
     int focus_lost=0;
+    bool repaint = false, reset = false;
     SDL_PumpEvents();
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
@@ -455,6 +456,10 @@ void fd2_input_poll_host_events(fd2_input *input) {
             if(now<input->repeat_sample_ms)now=input->repeat_sample_ms;
         }
         if(input)update_repeat(input,now);
+        if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) reset = true;
+        if (event.type == SDL_EVENT_WINDOW_RESTORED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
+            event.type == SDL_EVENT_RENDER_TARGETS_RESET || event.type == SDL_EVENT_WINDOW_EXPOSED ||
+            event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) repaint = true;
         if (event.type == SDL_EVENT_QUIT ||
             event.type == SDL_EVENT_TERMINATING) {
             fd2_request_host_quit();
@@ -487,6 +492,8 @@ void fd2_input_poll_host_events(fd2_input *input) {
             keyboard_transition(input,event.key.scancode,0,(uint16_t)event.key.mod,now);
         } else if (input) gamepad_event(input, &event, now);
     }
+    if (input && input->refresh_display && (repaint || reset))
+        input->refresh_display(input->display_owner, reset);
     /* 当前Windows单窗SDL先ResetKeyboard再发LOST；其它/显式注入路径的
      * 本轮快照仍可能DOWN。只禁止本轮fallback复活，后续真实DOWN仍按上方入队。 */
     if(input && !focus_lost)sample_key_state(input,input->use_test_key_state?input->test_key_state:

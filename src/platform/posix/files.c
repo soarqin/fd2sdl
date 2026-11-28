@@ -2,6 +2,7 @@
 #define _XOPEN_SOURCE 700
 #include "host_files.h"
 #include "platform/host.h"
+#include "sync.h"
 #include <SDL3/SDL.h>
 #include <errno.h>
 #include <stdint.h>
@@ -33,9 +34,9 @@ const char *fd2_filename(const char *path) {
     return slash ? slash + 1 : path;
 }
 
-char *fd2_parent_directory(const char *path) {
-    const char *name = fd2_filename(path);
-    return name != path ? SDL_strndup(path, (size_t)(name - path)) : SDL_strdup(".");
+const char fd2_path_separators[] = "/";
+bool fd2_path_component_equal(const char *part, const char *name, size_t size) {
+    return strncmp(part, name, size) == 0;
 }
 
 bool fd2_valid_output_path(const char *path) {
@@ -105,10 +106,7 @@ int fd2_write_atomic(const char *path, const void *data, size_t size) {
     } else {
         size_t written = fwrite(data, 1, size, file);
         int sync_result = fflush(file);
-        /* IDBFS 的 fsync 同步整个挂载点，只在 rename 后同步。 */
-#ifndef __EMSCRIPTEN__
-        if (sync_result == 0) sync_result = fsync(fd);
-#endif
+        if (sync_result == 0) sync_result = fd2_sync_before_replace(fd);
         int close_result = fclose(file);
         result = written == size && sync_result == 0 && close_result == 0 ? 0 : -1;
     }

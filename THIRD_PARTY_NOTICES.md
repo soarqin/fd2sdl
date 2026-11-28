@@ -29,6 +29,10 @@
 
 这些组件的版权、许可及免责条款继续生效。完整 SDK 中的文件头保持原样；上游没有提供独立 `NOTICE` 的组件，不编造上游 `NOTICE`。
 
+## Android 构建工具
+
+Android 工程附带 Gradle 8.13 生成的 Wrapper 脚本和 JAR。Gradle Wrapper 采用 Apache License 2.0，脚本中保留上游声明。[许可原文](src/third_party/LICENSE.Apache-2.0)
+
 ## 静态链接与可重建材料
 
 MIT 不限制用户修改自有代码，也不禁止为调试修改而逆向。Nuked OPL3 仍适用 LGPL 2.1 或更新版本；选择 MIT 不消除 LGPL 对包含该库的可执行文件的分发要求。

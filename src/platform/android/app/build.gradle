@@ -1,0 +1,31 @@
+plugins {
+    id 'com.android.application' version '8.9.1'
+}
+
+android {
+    namespace 'org.fd2sdl.game'
+    compileSdk 35
+    ndkVersion '28.2.13676358'
+    defaultConfig {
+        applicationId 'org.fd2sdl.game'
+        minSdk 21
+        targetSdk 35
+        versionCode 1
+        versionName '0.2.1'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+        externalNativeBuild.cmake {
+            targets 'fd2sdl'
+            arguments '-DBUILD_TESTING=OFF', '-DANDROID_STL=c++_shared'
+        }
+    }
+    buildFeatures { prefab true }
+    externalNativeBuild.cmake {
+        path file('../../../../CMakeLists.txt')
+        version '3.31.6'
+        buildStagingDirectory rootProject.file('../../../build/android-native')
+    }
+}
+
+dependencies {
+    implementation files('libs/SDL3-3.4.20.aar')
+}

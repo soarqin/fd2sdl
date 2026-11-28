@@ -1,5 +1,12 @@
 /* 独立的 SDL 启动窗口。关闭后才建立游戏 VGA、BIOS 时钟和音频 owner。 */
 #include "launcher.h"
+#ifdef FD2_FOLDER_PICKER
+#include "folder.h"
+#ifdef FD2_MOBILE
+#include "platform/mobile/display.h"
+#include "platform/mobile/imports.h"
+#endif
+#endif
 #include "bindings.h"
 #include "input.h"
 #include "setup_font.h"
@@ -11,7 +18,7 @@
 enum { WIDTH = 800, HEIGHT = 540, ROW_Y = 125, ROW_H = 40, VISIBLE = 6 };
 enum page { PATHS, VIDEO, SOUND, KEYBOARD, GAMEPAD, PACING, PAGE_COUNT };
 enum focus { NAV, ROWS, FOOT };
-enum kind { SETTING, PREVIEW, MODIFIERS, BIND, RESET_BINDINGS };
+enum kind { SETTING, PREVIEW, MODIFIERS, BIND, RESET_BINDINGS, FOLDER };
 enum action { START, SAVE, RESET, EXIT, ACTION_COUNT };
 typedef struct { enum kind kind; const fd2_setting *setting; const fd2_virtual_key *key; } row;
 typedef struct {
@@ -29,6 +36,12 @@ typedef struct {
     bool traditional, done, capture, editing, selected_all;
     char edit[FD2_PATH_SIZE], status[256], missing[128];
     size_t caret;
+#ifdef FD2_FOLDER_PICKER
+    fd2_folder_request *pending, *imported;
+#endif
+    SDL_FingerID finger;
+    bool touching;
+    float touch_x, touch_y;
     int available, stick, x, y, pad_char;
 } setup;
 
@@ -88,16 +101,9 @@ static void text(setup *ui, int x, int y, int width, SDL_Color color, const char
 }
 
 static void inspect_assets(setup *ui, const char *directory) {
-    ui->available = 0;
-    ui->missing[0] = 0;
-    for (int i = 0; i < FD2_ASSET_COUNT; ++i) {
-        char path[FD2_PATH_SIZE + 32];
-        SDL_snprintf(path, sizeof(path), "%s/%s", directory, fd2_asset_names[i]);
-        SDL_PathInfo info;
-        if (*directory && SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE && info.size)
-            ++ui->available;
-        else if (!*ui->missing) SDL_strlcpy(ui->missing, fd2_asset_names[i], sizeof(ui->missing));
-    }
+    const char *missing;
+    ui->available = fd2_check_asset_directory(directory, &missing);
+    SDL_strlcpy(ui->missing, missing ? missing : "", sizeof(ui->missing));
 }
 static void visibility(setup *ui) {
     ui->index = SDL_clamp(ui->index, 0, ui->count - 1);
@@ -112,11 +118,23 @@ static void open_page(setup *ui, enum page page) {
     size_t count;
     const fd2_setting *settings = fd2_settings_table(&count);
     for (size_t i = 0; i < count; ++i) {
+#if defined(FD2_MOBILE) || defined(SDL_PLATFORM_EMSCRIPTEN)
+        const char *key = settings[i].key;
+        if (!strcmp(key, "save_path") || !strcmp(key, "show_on_start") ||
+            !strcmp(key, "renderer") || !strcmp(key, "device") ||
+            !strcmp(key, "window_scale") || !strcmp(key, "fullscreen")) continue;
+#ifdef FD2_MOBILE
+        if (!strcmp(key, "game_dir")) continue;
+#endif
+#endif
         if (!strcmp(settings[i].section, sections[page]) ||
             (page == PATHS && !strcmp(settings[i].section, "launcher")) ||
             (page == PACING && !strcmp(settings[i].section, "rules")))
             ui->rows[ui->count++] = (row){SETTING, &settings[i], NULL};
     }
+#ifdef FD2_FOLDER_PICKER
+    if (page == PATHS) ui->rows[ui->count++] = (row){FOLDER};
+#endif
     if (page == SOUND) ui->rows[ui->count++] = (row){PREVIEW};
     if (page == KEYBOARD || page == GAMEPAD) {
         ui->rows[ui->count++] = (row){RESET_BINDINGS};
@@ -176,6 +194,9 @@ static void row_text(setup *ui, const row *r, char label[96], char *value, size_
                     tr(ui, "系统默认", "系統預設"), size);
         break;
     }
+    case FOLDER:
+        SDL_strlcpy(label, tr(ui, "选择游戏数据目录", "選擇遊戲資料目錄"), 96);
+        break;
     case PREVIEW: SDL_strlcpy(label, tr(ui, "试听", "試聽"), 96); break;
     case RESET_BINDINGS:
         SDL_strlcpy(label, tr(ui, "恢复本页绑定", "恢復本頁綁定"), 96);
@@ -289,10 +310,14 @@ static void draw(setup *ui) {
     text(ui, 206, 380, ui->page == GAMEPAD ? 510 : 568, mint, detail);
     text(ui, 206, 415, 568, gold, ui->status);
     fill(ui, 20, 449, 760, 1, rule);
+#ifdef FD2_MOBILE
+    text(ui, 22, 460, 757, muted, tr(ui, "点击选择，滑动列表翻页", "點擊選擇，滑動列表換頁"));
+#else
     text(ui, 22, 460, 757, muted, ui->editing ?
         tr(ui, "Enter 确定   Esc 取消   Ctrl+V 粘贴", "Enter 確定   Esc 取消   Ctrl+V 貼上") :
         tr(ui, "Tab 切换区域   方向键选择或调整   Enter 确定   PgUp/PgDn 切页",
                "Tab 切換區域   方向鍵選擇或調整   Enter 確定   PgUp/PgDn 換頁"));
+#endif
     for (int i = 0; i < ACTION_COUNT; ++i) {
         int x = 20 + i * 192;
         bool focus = ui->focus == FOOT && (int)ui->action == i;
@@ -424,6 +449,19 @@ static void edit_key(setup *ui, SDL_Scancode key, SDL_Keymod mods) {
 static void activate_row(setup *ui) {
     const row *r = &ui->rows[ui->index];
     ui->status[0] = 0;
+#ifdef FD2_FOLDER_PICKER
+    if (r->kind == FOLDER) {
+        if (!ui->pending) ui->pending = fd2_folder_open(ui->window);
+        if (!ui->pending) SDL_strlcpy(ui->status, SDL_GetError(), sizeof(ui->status));
+        return;
+    }
+#endif
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    if (r->kind == SETTING && !strcmp(r->setting->key, "game_dir")) {
+        message(ui, "请在网页选择 ZIP", "請在網頁選擇 ZIP");
+        return;
+    }
+#endif
     if (r->kind == PREVIEW) preview_sound(ui);
     else if (r->kind == RESET_BINDINGS) {
         if (ui->page == KEYBOARD) fd2_keyboard_defaults(); else fd2_pad_defaults();
@@ -458,8 +496,18 @@ static void clear_binding(setup *ui) {
 }
 static void perform(setup *ui, enum action action) {
     if (action == EXIT) { ui->done = true; return; }
+#ifdef FD2_FOLDER_PICKER
+    if (ui->pending) return;
+#endif
     if (action == RESET) {
+#ifdef FD2_MOBILE
+        char directory[FD2_PATH_SIZE];
+        SDL_strlcpy(directory, fd2_get_settings()->game_dir, sizeof(directory));
+#endif
         fd2_settings_defaults();
+#ifdef FD2_MOBILE
+        fd2_set_game_directory(directory);
+#endif
         stop_preview(ui);
         inspect_assets(ui, fd2_get_settings()->game_dir);
         ui->chord = 0;
@@ -483,10 +531,18 @@ static void perform(setup *ui, enum action action) {
         }
     }
     if (ui->config->path && !fd2_config_write(ui->config)) {
+#ifdef FD2_MOBILE
+        /* rename 之后也可能同步失败，保留这组资源至下次读回实际配置。 */
+        if (ui->imported) ui->imported->staging[0] = 0;
+#endif
         SDL_Log("Cannot save %s: %s", ui->config->path, SDL_GetError());
         message(ui, "保存失败，请检查配置文件路径和权限", "儲存失敗，請檢查設定檔路徑和權限");
         return;
     }
+#ifdef FD2_MOBILE
+    if (ui->imported && !strcmp(ui->imported->staging, fd2_get_settings()->game_dir))
+        ui->imported->staging[0] = 0;
+#endif
     ui->done = true;
     ui->result = action == START;
 }
@@ -604,8 +660,54 @@ static void pad_command(setup *ui, int source) {
     }
     command(ui, key, 0);
 }
+static bool setup_layout(setup *ui) {
+#ifdef FD2_MOBILE
+    SDL_Rect safe;
+    int w, h, pixels_w, pixels_h;
+    if (!SDL_GetWindowSafeArea(ui->window, &safe) || !SDL_GetWindowSize(ui->window, &w, &h) ||
+        !SDL_GetRenderOutputSize(ui->renderer, &pixels_w, &pixels_h)) return false;
+    if (w <= 0 || h <= 0 || safe.w <= 0 || safe.h <= 0) return false;
+    float sx = (float)pixels_w / w, sy = (float)pixels_h / h;
+    float scale = SDL_min(safe.w * sx / WIDTH, safe.h * sy / HEIGHT);
+    if (scale <= 0) return false;
+    SDL_Rect viewport = {(int)((safe.x + safe.w * 0.5f) * sx / scale - WIDTH * 0.5f),
+                         (int)((safe.y + safe.h * 0.5f) * sy / scale - HEIGHT * 0.5f), WIDTH, HEIGHT};
+    return SDL_SetRenderScale(ui->renderer, scale, scale) && SDL_SetRenderViewport(ui->renderer, &viewport);
+#else
+    return SDL_SetRenderLogicalPresentation(ui->renderer, WIDTH, HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+#endif
+}
+
 static bool handle_event(setup *ui, SDL_Event *e) {
     switch (e->type) {
+    case SDL_EVENT_FINGER_DOWN:
+        if (e->tfinger.touchID == SDL_MOUSE_TOUCHID || ui->touching || !SDL_ConvertEventToRenderCoordinates(ui->renderer, e)) break;
+        ui->touching = true;
+        ui->finger = e->tfinger.fingerID;
+        ui->touch_x = e->tfinger.x;
+        ui->touch_y = e->tfinger.y;
+        break;
+    case SDL_EVENT_FINGER_CANCELED:
+        if (ui->finger == e->tfinger.fingerID) ui->touching = false;
+        break;
+    case SDL_EVENT_FINGER_UP: {
+        if (!ui->touching || ui->finger != e->tfinger.fingerID) break;
+        ui->touching = false;
+        if (!SDL_ConvertEventToRenderCoordinates(ui->renderer, e)) break;
+        float dy = e->tfinger.y - ui->touch_y;
+        if (SDL_fabsf(dy) >= ROW_H / 2 && ui->touch_x >= 202 && !ui->editing) {
+            ui->focus = ROWS;
+            ui->index = SDL_clamp(ui->top - (int)SDL_roundf(dy / ROW_H), 0, SDL_max(ui->count - VISIBLE, 0));
+            ui->top = ui->index;
+        } else if (SDL_fabsf(dy) < ROW_H / 2 && SDL_fabsf(e->tfinger.x - ui->touch_x) < ROW_H / 2) {
+            click(ui, (int)e->tfinger.x, (int)e->tfinger.y);
+        }
+        break;
+    }
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+    case SDL_EVENT_WILL_ENTER_BACKGROUND:
+        ui->touching = false;
+        break;
     case SDL_EVENT_QUIT: case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         ui->done = true; break;
     case SDL_EVENT_KEY_DOWN:
@@ -617,7 +719,7 @@ static bool handle_event(setup *ui, SDL_Event *e) {
         if (ui->editing) insert_text(ui, e->text.text);
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if (e->button.button == SDL_BUTTON_LEFT && SDL_ConvertEventToRenderCoordinates(ui->renderer, e))
+        if (e->button.which != SDL_TOUCH_MOUSEID && e->button.button == SDL_BUTTON_LEFT && SDL_ConvertEventToRenderCoordinates(ui->renderer, e))
             click(ui, (int)e->button.x, (int)e->button.y);
         break;
     case SDL_EVENT_MOUSE_WHEEL:
@@ -650,31 +752,56 @@ static bool handle_event(setup *ui, SDL_Event *e) {
         ui->stick = direction;
         break;
     }
-    case SDL_EVENT_WINDOW_EXPOSED: case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: break;
+    case SDL_EVENT_RENDER_DEVICE_RESET:
+        SDL_DestroyTexture(ui->font);
+        ui->font = fd2_setup_font(ui->renderer);
+        if (!ui->font) { ui->result = -1; ui->done = true; }
+        break;
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+    case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
+    case SDL_EVENT_DID_ENTER_FOREGROUND:
+        setup_layout(ui);
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+    case SDL_EVENT_WINDOW_RESTORED:
+    case SDL_EVENT_WINDOW_EXPOSED:
+        break;
     default: return false;
     }
     return true;
 }
 
 bool fd2_setup_requested(const fd2_config_file *config, bool development_mode) {
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    (void)development_mode;
+    return config->setup;
+#elif defined(FD2_MOBILE)
+    return config->setup || (!development_mode && config->path);
+#else
     return config->setup || (!development_mode && config->path &&
                              (!config->found || fd2_get_settings()->show_on_start));
+#endif
 }
 static bool confirm_held(const setup *ui) {
     const bool *keys = SDL_GetKeyboardState(NULL);
     return keys[SDL_SCANCODE_RETURN] || keys[SDL_SCANCODE_KP_ENTER] || keys[SDL_SCANCODE_SPACE] ||
            (ui->pad && SDL_GetGamepadButton(ui->pad, SDL_GAMEPAD_BUTTON_SOUTH));
 }
-int fd2_launcher_run(const fd2_config_file *config) {
+int fd2_launcher_run(const fd2_config_file *config, SDL_Window **game_window) {
+    *game_window = NULL;
     setup ui = {.config = config, .stick = -1};
     if (!SDL_Init(SDL_INIT_VIDEO)) return -1;
+#ifdef FD2_MOBILE
+    if (config->found) fd2_clean_old_imports(fd2_get_settings()->game_dir);
+    SDL_AddEventWatch(fd2_mobile_foreground, NULL);
+#endif
     ui.traditional = !system_uses_simplified_chinese();
     (void)SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     (void)SDL_InitSubSystem(SDL_INIT_AUDIO);
     ui.pad = fd2_first_gamepad(0);
     if (!SDL_CreateWindowAndRenderer(window_titles[ui.traditional], WIDTH, HEIGHT,
             SDL_WINDOW_RESIZABLE, &ui.window, &ui.renderer) ||
-        !SDL_SetRenderLogicalPresentation(ui.renderer, WIDTH, HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX) ||
+        !setup_layout(&ui) ||
         !(ui.font = fd2_setup_font(ui.renderer))) {
         ui.result = -1;
         goto done;
@@ -684,6 +811,24 @@ int fd2_launcher_run(const fd2_config_file *config) {
     if (!config->path) message(&ui, "无配置模式，启动时使用默认值", "未載入設定檔，啟動時使用預設值");
     draw(&ui);
     while (!ui.done && !fd2_input_host_quit_requested()) {
+#ifdef FD2_FOLDER_PICKER
+        if (ui.pending && SDL_GetAtomicInt(&ui.pending->done)) {
+            fd2_folder_request *request = ui.pending;
+            ui.pending = NULL;
+            if (*request->error) SDL_strlcpy(ui.status, request->error, sizeof(ui.status));
+            else if (*request->path) {
+                inspect_assets(&ui, request->path);
+                if ((!*request->staging || ui.available == FD2_ASSET_COUNT) &&
+                    fd2_set_game_directory(request->path)) {
+                    fd2_folder_release(ui.imported);
+                    ui.imported = request;
+                    request = NULL;
+                }
+            }
+            fd2_folder_release(request);
+            draw(&ui);
+        }
+#endif
         SDL_Event event;
         if (!SDL_WaitEventTimeout(&event, 100)) continue;
         bool redraw = handle_event(&ui, &event);
@@ -699,11 +844,28 @@ int fd2_launcher_run(const fd2_config_file *config) {
         if (fd2_input_host_quit_requested()) ui.result = 0;
     }
 done:
+#ifdef FD2_MOBILE
+    SDL_RemoveEventWatch(fd2_mobile_foreground, NULL);
+#endif
     if (ui.result < 0) SDL_Log("launcher: %s", SDL_GetError());
     stop_preview(&ui);
     if (ui.pad) SDL_CloseGamepad(ui.pad);
     SDL_DestroyTexture(ui.font);
-    SDL_DestroyRenderer(ui.renderer);
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    /* 画布只建立一次 WebGL 上下文，连同已注册的浏览器输入一起交给游戏。 */
+    if (ui.result != 1)
+#endif
+        SDL_DestroyRenderer(ui.renderer);
+#ifdef FD2_FOLDER_PICKER
+    fd2_folder_release(ui.pending);
+    fd2_folder_release(ui.imported);
+#endif
+#if defined(FD2_MOBILE) || defined(SDL_PLATFORM_EMSCRIPTEN)
+    if (ui.result == 1) {
+        *game_window = ui.window;
+        return 1;
+    }
+#endif
     SDL_DestroyWindow(ui.window);
     SDL_Quit();
     return ui.result;

@@ -5,6 +5,8 @@
 
 char *fd2_resolved_path(const char *path, bool *missing);
 char *fd2_parent_directory(const char *path);
+extern const char fd2_path_separators[];
+bool fd2_path_component_equal(const char *part, const char *name, size_t size);
 const char *fd2_filename(const char *path);
 bool fd2_path_within(const char *path, const char *root);
 bool fd2_valid_output_path(const char *path);

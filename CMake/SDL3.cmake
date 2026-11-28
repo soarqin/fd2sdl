@@ -1,4 +1,9 @@
-option(FD2SDL_USE_SYSTEM_SDL3 "优先使用系统安装的 SDL3" ON)
+set(fd2_system_sdl_default ON)
+if(APPLE AND NOT SDL3_DIR)
+    # 应用包默认静态链接目标 SDK 的 SDL，避免 Finder 或真机依赖构建机动态库。
+    set(fd2_system_sdl_default OFF)
+endif()
+option(FD2SDL_USE_SYSTEM_SDL3 "优先使用系统安装的 SDL3" ${fd2_system_sdl_default})
 set(FD2SDL_SDL3_VERSION "3.4.20" CACHE STRING "CPM 回退下载的 SDL3 版本")
 set(FD2SDL_SDL3_GIT_TAG "release-${FD2SDL_SDL3_VERSION}" CACHE STRING "CPM 回退下载的 SDL3 Git tag")
 set(FD2SDL_CPM_VERSION "0.43.2" CACHE STRING "自动下载的 CPM.cmake 版本")

@@ -1,7 +1,4 @@
-/* 正式 SDL 战场输入回归的宿主驱动：Windows HWND消息／Linux XTest。
- * 序列沿用原有 stage 0 输入回归，不调用玩法 API。Windows只向本PID
- * 的窗口投递键盘消息，不激活窗口、不发送全局输入；截图仍为HWND WGC。
- */
+/* Windows 战场输入回归：向本轮 PID/HWND 投递后台消息，并用 WGC 采集该窗口。 */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>

@@ -2,6 +2,20 @@
 
 基线为 v0.2.1（`233db8d`）。首版覆盖 Linux、macOS、Android、iOS 和 WebAssembly（WASM），Windows 作为兼容性回归平台。建议保留现有 SDL3 六页设置界面，让各平台只负责程序入口、资源选择和可写目录。Web 继续用已有网页接收 ZIP。这些选择可以复用现有配置、字库和输入绑定，无需引入 Qt、GTK 或新的前端框架。
 
+## 实施与交接记录（2026-11-29）
+
+启动器和平台入口的实现提交为 `d074801`。Windows、Linux 和 macOS 共用桌面设置页；Android、iOS 在同一窗口中用触屏选目录和导入资源。Web 在同一画布中从设置进入游戏，设置和存档共用浏览器的存储锁。平台构建和 Apple 检查点见[构建说明](../tools/platforms.md#android)。
+
+| 环境 | 本轮核对内容 |
+|---|---|
+| Windows x64 | MSVC Release 完整 CTest 60/60。WGC 启动窗口和战场输入通过。白名单发布包在独立副本使用随包 SDL SDK 离线重建，生成的程序输出 `fd2sdl 0.2.1`。 |
+| WSL2 Ubuntu 24.04，X11／Xvfb | GCC 13.3、SDL 3.2.12，完整 CTest 57/57。启动器实测 Zenity 选择及取消、手输路径、仅保存和重开，标题与原版资源模板匹配。战场等待、普通攻击和致死攻击按游戏响应逐步核对。 |
+| Android | Gradle Debug APK 含 `arm64-v8a` 和 `x86_64`。在 API 35 的 x86-64 AVD `fd2sdl_api35_x64` 上验证缺件、取消重选、12 个导入文件的 SHA-256、保存重开、进入标题及连续两次回前台。隔离存档摘要保持一致。ARM64 已编译，未跑真机。 |
+| WASM | Emscripten 构建和两项 Node CTest 通过。Chromium 实测 ZIP 缺件与损坏、仅保存后读取配置、两页竞争存档锁、临时存储提示、画布交接后的键盘输入、战场存档与刷新恢复。 |
+| macOS、iOS | 已准备应用包、系统目录选择器和 Xcode 构建入口。由用户在 Mac 上执行 macOS、iOS Simulator 和 iPhoneOS 验证，并提供出错目标、命令及首条诊断。 |
+
+本轮使用 SDL 自动化和原版资源模板验证启动与输入。DOSBox 运行对照和原机机器码比较未重跑。
+
 ## 各平台的启动方式
 
 | 平台 | 玩家如何启动和选择资源 | 首版产物与验收重点 |

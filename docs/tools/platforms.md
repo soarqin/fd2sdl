@@ -1,6 +1,6 @@
 # 跨平台构建与命令约定
 
-项目支持 Windows、Linux 和 Web（WebAssembly）。除非另有说明，工作目录均为项目根目录。构建入口见[项目 README](../../README.md)，测试入口见[工具速查](README.md)。
+项目提供 Windows、Linux、macOS、Android、iOS 和 Web（WebAssembly）构建入口。Apple 两个目标待 Mac 编译和运行验证。除非另有说明，工作目录均为项目根目录。构建入口见[项目 README](../../README.md)，测试入口见[工具速查](README.md)。
 
 ## 解释器与构建目录
 
@@ -43,6 +43,54 @@ cmake --build build/clang64 --parallel
 - `-DFD2SDL_STATIC_RUNTIME=ON` 在 MSVC 构建中选择 `/MT`，Debug 选择 `/MTd`。通过 CPM 编译的静态 SDL3 使用同一 CRT。使用预编译静态 SDL3 时，SDK 的 CRT 必须匹配，或加 `-DFD2SDL_USE_SYSTEM_SDL3=OFF` 让 CPM 从源码构建。
 - 在 MSYS2 上，静态运行库开关使用 `-static` 链接编译器运行库。系统 SDL3 仍按 CMake 选中的目标链接，选中共享 SDL3 时运行仍需要对应 DLL。Linux 的 GCC／Clang 静态链接编译器运行库，保留系统 C 库的默认链接方式。
 - `-DFD2SDL_LTO=ON` 启用项目目标的链接时优化。配置阶段会检查 C 和 C++ 工具链的 IPO 支持，检查失败时报告编译器或链接器的诊断。
+
+## Android
+
+用 Android Studio 的 SDK Manager 准备 Android SDK Platform 35、NDK `28.2.13676358`、CMake `3.31.6` 和 Platform-Tools。使用 JDK 17 或 21，并设置 `ANDROID_HOME` 或项目本地的 `local.properties`。宿主的 Python 需能从命令行调用。以下从仓库根目录执行。
+
+```powershell
+python src/platform/android/prepare_sdl.py
+./src/platform/android/gradlew.bat -p src/platform/android :app:assembleDebug
+adb devices
+$device = "emulator-5580"  # 换成 adb devices 列出的设备序列号
+adb -s $device install -r src/platform/android/app/build/outputs/apk/debug/app-debug.apk
+adb -s $device shell am start -n org.fd2sdl.game/.GameActivity
+```
+
+macOS／Linux 使用 `./src/platform/android/gradlew`。准备脚本取得固定版本的 SDL 官方 AAR 并校验 SHA-256。APK 包含 `arm64-v8a` 和 `x86_64`。模拟器可使用 API 35 的 x86-64 镜像。将自备原版文件放在设备的 `Documents` 子目录，在设置页选择该目录。先试缺件、取消，再成功导入、保存并彻底关闭重开。进入标题后切回主屏幕再返回，标题和原有存档应保留。
+
+## macOS 与 iOS
+
+在安装 Xcode、CMake 和 Python 的 Mac 上，从仓库根目录执行。默认从固定版本的 SDL 源码静态链接，首次构建需要网络。先运行 `git rev-parse HEAD` 和 `xcodebuild -version`，便于将结果对应到同一提交和工具链。
+
+```bash
+cmake -S . -B build/macos-xcode -G Xcode -DBUILD_TESTING=ON
+cmake --build build/macos-xcode --config Debug
+ctest --test-dir build/macos-xcode -C Debug -N
+ctest --test-dir build/macos-xcode -C Debug --output-on-failure --no-tests=error
+open -W build/macos-xcode/Debug/fd2sdl.app
+build/macos-xcode/Debug/fd2sdl.app/Contents/MacOS/fd2sdl --setup
+```
+
+Finder 和终端各启动一次。在「路径」页选择原版文件夹，验证取消、保存和启动到标题。若要随 CTest 运行依赖本地原版文件的用例，将原版目录放在仓库的 `original_game/`，并在配置时加 `-DFD2SDL_TEST_ORIGINAL=ON`。
+
+```bash
+cmake -S . -B build/ios-sim -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator
+cmake --build build/ios-sim --config Debug --target fd2sdl
+open -a Simulator
+xcrun simctl list devices booted
+xcrun simctl install booted "$(find build/ios-sim -type d -name fd2sdl.app -print | head -n 1)"
+xcrun simctl launch booted org.fd2sdl.game
+```
+
+先在 Simulator 启动一个已安装的 iOS 设备。将自备资源文件夹放入该模拟器「文件」可访问的位置，验证触屏导入、取消、冷启动和切回前台。若还要检查 iPhoneOS 的编译和链接，可另建真机目录。
+
+```bash
+cmake -S . -B build/iphoneos -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos
+cmake --build build/iphoneos --config Debug --target fd2sdl -- CODE_SIGNING_ALLOWED=NO
+```
+
+真机安装需要在 Xcode 为 `fd2sdl` 目标选择开发团队、签名和设备，重新构建并运行。请分别记录 macOS、模拟器、iPhoneOS 编译和真机运行结果。
 
 ## Web 构建与本地预览
 

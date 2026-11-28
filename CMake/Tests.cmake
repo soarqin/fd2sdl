@@ -13,7 +13,7 @@ set_tests_properties(startup_resources PROPERTIES TIMEOUT 30
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 add_test(NAME field_play_input_harness COMMAND ${Python3_EXECUTABLE} -B
-    "${PROJECT_SOURCE_DIR}/tests/field_play_input_test.py" --self-test)
+    "${PROJECT_SOURCE_DIR}/tests/platform/windows/field_play_input_test.py" --self-test)
 
 add_executable(fd2_main_title_resource_test
     tests/main_title_resource_test.c

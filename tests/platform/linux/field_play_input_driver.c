@@ -1,7 +1,4 @@
-/* 正式 SDL 战场输入回归的宿主驱动：Windows HWND消息／Linux XTest。
- * 序列沿用原有 stage 0 输入回归，不调用玩法 API。Windows只向本PID
- * 的窗口投递键盘消息，不激活窗口、不发送全局输入；截图仍为HWND WGC。
- */
+/* 在用例独占的 Xvfb 中，用 XTest 向正式 SDL 战场发送按键。 */
 #include <X11/Xlib.h>
 #include <X11/extensions/XTest.h>
 #include <X11/keysym.h>
@@ -26,18 +23,23 @@ static int tap(InputTarget *display, KeySym symbol, unsigned long delay_us) {
 #include "../field_play_commands.h"
 
 int main(int argc, char **argv) {
-    if (argc != 2 || (strcmp(argv[1], "wait") != 0 && strcmp(argv[1], "attack") != 0 &&
-                      strcmp(argv[1], "quit") != 0)) {
-        fprintf(stderr, "usage: %s wait|attack|quit\n", argv[0]);
-        return 2;
-    }
+    if (argc != 2 && argc != 3) return 2;
     Display *display = XOpenDisplay(NULL);
     if (!display) {
         fprintf(stderr, "cannot open X display\n");
         return 1;
     }
-    int result = strcmp(argv[1], "quit") == 0 ? tap(display, XK_Pause, 0)
-        : strcmp(argv[1], "wait") == 0 ? drive_wait_round(display, 0) : drive_attack(display, 0);
+    int result = -1;
+    if (argc == 3 && !strcmp(argv[1], "key")) {
+        static const struct { const char *name; KeySym key; } keys[] = {
+            {"Z", XK_z}, {"ENTER", XK_Return}, {"UP", XK_Up}, {"LEFT", XK_Left}, {"RIGHT", XK_Right}
+        };
+        for (size_t i = 0; i < sizeof(keys)/sizeof(keys[0]); ++i)
+            if (!strcmp(argv[2], keys[i].name)) result = tap(display, keys[i].key, 150000);
+    } else if (!strcmp(argv[1], "quit")) result = tap(display, XK_Pause, 0);
+    else if (!strcmp(argv[1], "wait")) result = drive_wait_round(display, 0);
+    else if (!strcmp(argv[1], "wait-focused")) result = drive_wait_round(display, 1);
+    else if (!strcmp(argv[1], "attack")) result = drive_attack(display, 0);
     XCloseDisplay(display);
     return result == 0 ? 0 : 1;
 }

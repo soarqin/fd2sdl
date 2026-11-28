@@ -62,7 +62,7 @@ if(WIN32)
             endif()
             add_test(NAME field_play_input
                 COMMAND ${Python3_EXECUTABLE} -B
-                    ${PROJECT_SOURCE_DIR}/tests/field_play_input_test.py
+                    ${PROJECT_SOURCE_DIR}/tests/platform/windows/field_play_input_test.py
                     --driver $<TARGET_FILE:fd2_field_play_input_driver>
                     --game $<TARGET_FILE:fd2sdl>
                     --root ${PROJECT_SOURCE_DIR}
@@ -93,13 +93,28 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             SDL_VIDEODRIVER=x11 $<TARGET_FILE:fd2_native_window_test>)
         set_tests_properties(native_window PROPERTIES TIMEOUT 20 LABELS graphics RUN_SERIAL TRUE)
         if(FD2SDL_TEST_ORIGINAL)
+            find_program(FD2SDL_XDOTOOL xdotool)
+            execute_process(COMMAND ${Python3_EXECUTABLE} -c "from PIL import ImageGrab, features; assert features.check_feature('xcb')"
+                RESULT_VARIABLE fd2_linux_capture_status ERROR_QUIET)
+            if(FD2SDL_XDOTOOL AND fd2_linux_capture_status EQUAL 0)
+                add_test(NAME launcher_window COMMAND ${fd2_xvfb}
+                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/linux/launcher_window.py"
+                    $<TARGET_FILE:fd2sdl> "${PROJECT_SOURCE_DIR}/original_game"
+                    "${CMAKE_BINARY_DIR}/test-artifacts/launcher" "${FD2SDL_XDOTOOL}")
+                set_tests_properties(launcher_window PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE
+                    LABELS "e2e;graphics;original-resources" REQUIRED_FILES "${fd2_original_files}")
+            elseif(FD2SDL_REQUIRE_GUI_TESTS)
+                message(FATAL_ERROR "Linux launcher window test requires xdotool and Pillow with XCB.")
+            else()
+                message(STATUS "Linux launcher window test unavailable: missing xdotool or Pillow with XCB")
+            endif()
             add_executable(fd2_field_play_input_driver tests/platform/linux/field_play_input_driver.c)
             target_link_libraries(fd2_field_play_input_driver PRIVATE X11::Xtst)
-            add_test(NAME field_play_input COMMAND ${fd2_xvfb} sh
-                "${PROJECT_SOURCE_DIR}/tests/platform/linux/field_play_input_test.sh"
+            add_test(NAME field_play_input COMMAND ${fd2_xvfb} ${Python3_EXECUTABLE} -B
+                "${PROJECT_SOURCE_DIR}/tests/platform/linux/field_play_input.py"
                 $<TARGET_FILE:fd2_field_play_input_driver> $<TARGET_FILE:fd2sdl>
-                "${PROJECT_SOURCE_DIR}")
-            set_tests_properties(field_play_input PROPERTIES TIMEOUT 90
+                "${PROJECT_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/test-artifacts/field-play-input")
+            set_tests_properties(field_play_input PROPERTIES TIMEOUT 120
                 LABELS "e2e;graphics;original-resources" RUN_SERIAL TRUE
                 REQUIRED_FILES "${fd2_original_files}")
         endif()

@@ -11,7 +11,7 @@ import time
 
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
 from package_windows_release import DOCUMENTED_RESOURCE_FILES
 from run_original_comparison import Capture, driver_call, running

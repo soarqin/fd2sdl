@@ -1,7 +1,7 @@
 if(WIN32)
     # 仅Win32宏桩，不创建窗口或依赖Python/WGC/SDL。
     add_executable(fd2_field_play_input_driver_focus_test
-        tests/field_play_input_driver_focus_test.c)
+        tests/platform/windows/field_play_input_driver_focus_test.c)
     target_link_libraries(fd2_field_play_input_driver_focus_test PRIVATE user32 shell32)
     if(MSVC)
         target_compile_options(fd2_field_play_input_driver_focus_test PRIVATE /W4)
@@ -14,17 +14,17 @@ if(WIN32)
     # WGC 和进程音频工具依赖 MSVC 的 Windows SDK、C++/WinRT 和 WRL。
     if(MSVC)
         add_executable(fd2_field_play_input_driver
-            tests/field_play_input_driver.c tests/window_capture.cpp)
+            tests/platform/windows/field_play_input_driver.c tests/platform/windows/window_capture.cpp)
         # C++/WinRT 只用于测试工具，音乐生产后端保持 C++14。
         set_target_properties(fd2_field_play_input_driver PROPERTIES CXX_STANDARD 17)
         target_link_libraries(fd2_field_play_input_driver PRIVATE
             user32 d3d11 dxgi windowsapp dwmapi windowscodecs ole32 shell32)
-        add_executable(fd2_process_audio_capture tests/process_audio_capture_win.cpp)
+        add_executable(fd2_process_audio_capture tests/platform/windows/process_audio_capture_win.cpp)
         target_link_libraries(fd2_process_audio_capture PRIVATE mmdevapi ole32 uuid)
         target_link_options(fd2_process_audio_capture PRIVATE
             /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup)
-        add_executable(fd2_process_audio_capture_test tests/process_audio_capture_test.cpp)
-        add_executable(fd2_window_capture_series_test tests/window_capture_series_test.cpp)
+        add_executable(fd2_process_audio_capture_test tests/platform/windows/process_audio_capture_test.cpp)
+        add_executable(fd2_window_capture_series_test tests/platform/windows/window_capture_series_test.cpp)
         foreach(fd2_test IN ITEMS fd2_process_audio_capture fd2_process_audio_capture_test fd2_window_capture_series_test)
             set_target_properties(${fd2_test} PROPERTIES CXX_STANDARD 17)
             target_compile_definitions(${fd2_test} PRIVATE
@@ -40,7 +40,7 @@ if(WIN32)
             TIMEOUT 30 LABELS "process;evidence")
         add_test(NAME graphics_job
             COMMAND ${Python3_EXECUTABLE} -B
-                ${PROJECT_SOURCE_DIR}/tests/field_play_job_test.py
+                ${PROJECT_SOURCE_DIR}/tests/platform/windows/field_play_job_test.py
                 --driver $<TARGET_FILE:fd2_field_play_input_driver>
                 --artifacts ${CMAKE_BINARY_DIR}/test-artifacts/graphics-job)
         set_tests_properties(graphics_job PROPERTIES
@@ -50,7 +50,7 @@ if(WIN32)
                 RESULT_VARIABLE fd2_pillow_status ERROR_QUIET)
             if(fd2_pillow_status EQUAL 0)
                 add_test(NAME launcher_window COMMAND fd2_field_play_input_driver run-job 120000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/launcher_windows_test.py"
+                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/launcher_windows_test.py"
                     $<TARGET_FILE:fd2sdl> $<TARGET_FILE:fd2_field_play_input_driver>
                     "${CMAKE_BINARY_DIR}/test-artifacts/launcher")
                 set_tests_properties(launcher_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 140
@@ -87,16 +87,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(X11_FOUND AND X11_Xtst_FOUND AND FD2SDL_XVFB_EXECUTABLE AND
        FD2SDL_XVFB_RUN_EXECUTABLE AND FD2SDL_XAUTH_EXECUTABLE)
         set(fd2_xvfb "${FD2SDL_XVFB_RUN_EXECUTABLE}" -a -s "-screen 0 1024x768x24")
-        add_executable(fd2_native_window_test tests/native_window_test.c src/input.c)
+        add_executable(fd2_native_window_test tests/platform/linux/native_window_test.c src/input.c)
         target_link_libraries(fd2_native_window_test PRIVATE X11::Xtst ${FD2SDL_SDL3_TARGET})
         add_test(NAME native_window COMMAND ${fd2_xvfb} ${CMAKE_COMMAND} -E env
             SDL_VIDEODRIVER=x11 $<TARGET_FILE:fd2_native_window_test>)
         set_tests_properties(native_window PROPERTIES TIMEOUT 20 LABELS graphics RUN_SERIAL TRUE)
         if(FD2SDL_TEST_ORIGINAL)
-            add_executable(fd2_field_play_input_driver tests/field_play_input_driver.c)
+            add_executable(fd2_field_play_input_driver tests/platform/linux/field_play_input_driver.c)
             target_link_libraries(fd2_field_play_input_driver PRIVATE X11::Xtst)
             add_test(NAME field_play_input COMMAND ${fd2_xvfb} sh
-                "${PROJECT_SOURCE_DIR}/tests/field_play_input_test.sh"
+                "${PROJECT_SOURCE_DIR}/tests/platform/linux/field_play_input_test.sh"
                 $<TARGET_FILE:fd2_field_play_input_driver> $<TARGET_FILE:fd2sdl>
                 "${PROJECT_SOURCE_DIR}")
             set_tests_properties(field_play_input PROPERTIES TIMEOUT 90

@@ -357,7 +357,7 @@ static int title_test_wait_ticks(uint32_t ticks) {
 /* 只在此测试TU替换I/O；包含完整main，未增加生产hook或复制标题逻辑。 */
 #define fd2_field_play_run_context chain_battle
 #define fd2_field_prepare_run chain_prepare
-#define main fd2_program_main
+#define fd2_app_main fd2_program_main
 #define fd2_bios_clock_error title_test_source_error
 #define fd2_vga_output_error title_test_output_error
 #define fd2_pcm_play_replace title_test_pcm_replace
@@ -392,7 +392,7 @@ static int title_test_wait_ticks(uint32_t ticks) {
 #define FD2_TITLE_TEST_MAIN "main.c"
 #endif
 #include FD2_TITLE_TEST_MAIN
-#undef main
+#undef fd2_app_main
 #undef fd2_bios_clock_error
 #undef fd2_vga_output_error
 #undef fd2_pcm_play_replace

@@ -31,9 +31,9 @@ static bool test_sdl_init(SDL_InitFlags flags) {
     return false;
 }
 #define SDL_Init test_sdl_init
-#define main startup_test_app_main
+#define fd2_app_main startup_test_app_main
 #include "../src/main.c"
-#undef main
+#undef fd2_app_main
 #undef SDL_Init
 
 static char fixture[128];

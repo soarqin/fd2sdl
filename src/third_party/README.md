@@ -19,4 +19,4 @@
 
 ## 启动设置字形
 
-`setup-glyphs.hex` 是 GNU Unifont 15.1.05 的字形子集，来源为 SDL 源码随附的 `test/unifont-15.1.05.hex`，原文件 SHA256 为 `fefddbdd1743e6706dd03e9e1109c20b42283c3172491c7443ccaa632d31f9d5`。字形采用随源文件分发的 [OFL 1.1](LICENSE.unifont)。增加界面文字时，从同一上游文件运行 `python tools/static_data/setup_font.py --hex <完整字体.hex> src/third_party/setup-glyphs.hex src/launcher.c src/settings.c`。常规构建从仓库中的子集生成字形表，缺字会报告对应字符。
+`setup-glyphs.hex` 是 GNU Unifont 15.1.05 的字形子集，来源为 SDL 源码随附的 `test/unifont-15.1.05.hex`，原文件 SHA256 为 `fefddbdd1743e6706dd03e9e1109c20b42283c3172491c7443ccaa632d31f9d5`。字形采用随源文件分发的 [OFL 1.1](LICENSE.unifont)。增加界面文字时，从同一上游文件运行 `python tools/static_data/setup_font.py --hex <完整字体.hex> src/third_party/setup-glyphs.hex src/launcher/launcher.c src/settings.c`。常规构建从仓库中的子集生成字形表，缺字会报告对应字符。

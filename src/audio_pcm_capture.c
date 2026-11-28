@@ -15,15 +15,7 @@
 #include <string.h>
 #include <math.h>
 #include <limits.h>
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <wchar.h>
-#include <io.h>
-#else
-#include <unistd.h>
-#endif
-
+#include "platform/host.h"
 #define READY_TIMEOUT_MS 3000u
 #define START_TIMEOUT_MS 120000u
 #define QUIET_TIMEOUT_MS 1000u
@@ -64,44 +56,17 @@ static char *joined(const char *dir,const char *name) {
 static int exists(const char *p) {
     SDL_PathInfo info;return SDL_GetPathInfo(p,&info);
 }
-static FILE *new_file(const char *path) {
-#ifdef _WIN32
-    wchar_t wide[32768];
-    if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,wide,32768))return NULL;
-    return _wfopen(wide,L"wbx");
-#else
-    return fopen(path,"wbx");
-#endif
-}
-static int finish_file(FILE *file) {
-    int ok=!ferror(file)&&fflush(file)==0;
-#ifdef _WIN32
-    if(ok)ok=_commit(_fileno(file))==0;
-#else
-    if(ok)ok=fsync(fileno(file))==0;
-#endif
-    if(fclose(file))ok=0;
-    return ok?0:-1;
-}
 static int publish(const char *path,const char *text) {
     char *tmp=malloc(strlen(path)+5);if(!tmp)return -1;sprintf(tmp,"%s.tmp",path);
-    FILE *file = new_file(tmp);
+    FILE *file = fd2_create_exclusive(tmp);
     if (!file) {
         free(tmp);
         return -1;
     }
     size_t length = strlen(text);
     int ok = fwrite(text, 1, length, file) == length;
-    if (finish_file(file)) ok = 0;
-    if(ok) {
-#ifdef _WIN32
-        wchar_t a[32768],b[32768];
-        ok=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,tmp,-1,a,32768)&&
-           MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,b,32768)&&MoveFileW(a,b);
-#else
-        ok=link(tmp,path)==0;if(ok)unlink(tmp);
-#endif
-    }
+    if (fd2_flush_close(file)) ok = 0;
+    if (ok) ok = fd2_publish_exclusive(tmp, path);
     if(!ok)SDL_RemovePath(tmp);
     free(tmp);return ok?0:-1;
 }
@@ -116,7 +81,7 @@ static int16_t pcm_quantize_s16_unit(float value) {
     return (int16_t)quantized;
 }
 static int write_wave(fd2_audio_pcm_capture *c,unsigned frames) {
-    FILE *file=new_file(c->wav);if(!file)return -1;
+    FILE *file=fd2_create_exclusive(c->wav);if(!file)return -1;
     unsigned char h[44]={0};memcpy(h,"RIFF",4);le(h+4,36+frames*4,4);
     memcpy(h+8,"WAVEfmt ",8);le(h+16,16,4);le(h+20,1,2);le(h+22,2,2);
     le(h+24,48000,4);le(h+28,48000*4,4);le(h+32,4,2);le(h+34,16,2);
@@ -130,7 +95,7 @@ static int write_wave(fd2_audio_pcm_capture *c,unsigned frames) {
         }
         ok=fwrite(pcm,1,n*4,file)==n*4;at+=n;
     }
-    if(finish_file(file))ok=0;
+    if(fd2_flush_close(file))ok=0;
     return ok?0:-1;
 }
 static int read_start_pid(fd2_audio_pcm_capture *c) {
@@ -214,11 +179,7 @@ fd2_audio_pcm_capture *fd2_audio_pcm_capture_open(const char *directory,int rate
     const char *temps[]={"ready.json.tmp","summary.json.tmp"};
     for(size_t i=0;i<2;i++){char *tmp=joined(c->directory,temps[i]);if(!tmp)goto bad;int old=exists(tmp);free(tmp);if(old)goto bad;}
     c->capacity=(unsigned)((uint64_t)rate*max_ms/1000);c->max_ms=max_ms;
-#ifdef _WIN32
-    c->pid=GetCurrentProcessId();
-#else
-    c->pid=(unsigned)getpid();
-#endif
+    c->pid = fd2_process_id();
     c->buffer=malloc((size_t)c->capacity*2*sizeof(float));if(!c->buffer)goto bad;
     c->thread=SDL_CreateThread(capture_worker,"app-mix-writer",c);if(!c->thread)goto bad;
     return c;

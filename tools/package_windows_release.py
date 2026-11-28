@@ -82,7 +82,10 @@ def _source_allowed(relative: str) -> bool:
                         "THIRD_PARTY_NOTICES", "THIRD_PARTY_NOTICES.md"}
     if parts[0] == "CMake":
         return relative in REQUIRED_SOURCE
-    if parts[0] != "src" or (len(parts) > 2 and parts[1] != "third_party"):
+    if parts[0] != "src":
+        return False
+    if len(parts) > 2 and parts[1] not in {"launcher", "third_party"} and not (
+            parts[1] == "platform" and (len(parts) == 3 or parts[2] == "windows")):
         return False
     return relative == "src/third_party/setup-glyphs.hex" or Path(name).suffix.lower() in CODE_EXTENSIONS or (
         "third_party" in parts and (name.startswith(("LICENSE", "COPYING", "NOTICE")) or name == "README.md"))

@@ -1,5 +1,5 @@
 /* 无窗口设备的界面操作回归，实际 WGC 窗口另由 launcher_window 验证。 */
-#include "launcher.c"
+#include "launcher/launcher.c"
 #include <assert.h>
 
 static void mouse_click(setup *ui, int x, int y) {

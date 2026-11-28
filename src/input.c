@@ -7,64 +7,10 @@
 #include "input.h"
 #include "settings.h"
 
-#include <signal.h>
+#include "platform/host.h"
 #include <string.h>
 
-#ifdef _WIN32
-#include <windows.h>
-static volatile LONG host_quit_requested;
-#else
-static volatile sig_atomic_t host_quit_requested;
-#endif
-
 static fd2_input *active_input;
-
-int fd2_input_host_quit_requested(void) {
-#ifdef _WIN32
-    return InterlockedCompareExchange(&host_quit_requested, 0, 0) != 0;
-#else
-    return host_quit_requested != 0;
-#endif
-}
-
-static void request_host_quit(void) {
-#ifdef _WIN32
-    (void)InterlockedExchange(&host_quit_requested, 1);
-#else
-    host_quit_requested = 1;
-#endif
-}
-
-#ifndef _WIN32
-static void input_signal_handler(int signal_number) {
-    (void)signal_number;
-    host_quit_requested = 1;
-}
-#else
-static BOOL WINAPI input_console_handler(DWORD control_type) {
-    if (control_type == CTRL_C_EVENT || control_type == CTRL_BREAK_EVENT ||
-        control_type == CTRL_CLOSE_EVENT || control_type == CTRL_LOGOFF_EVENT ||
-        control_type == CTRL_SHUTDOWN_EVENT) {
-        (void)InterlockedExchange(&host_quit_requested, 1);
-        return TRUE;
-    }
-    return FALSE;
-}
-#endif
-
-void fd2_input_install_interrupt_handlers(void) {
-#ifdef _WIN32
-    (void)InterlockedExchange(&host_quit_requested, 0);
-#else
-    host_quit_requested = 0;
-#endif
-#ifndef _WIN32
-    (void)signal(SIGINT, input_signal_handler);
-    (void)signal(SIGTERM, input_signal_handler);
-#else
-    (void)SetConsoleCtrlHandler(input_console_handler, TRUE);
-#endif
-}
 
 /* 固定IBM/non-DOSV键盘，独立按协议字段表达；来源是DOSBox-X b6abbd5
  * keyboard.cpp::AddKey1与bios_keyboard.cpp IRQ1/INT16 AH10，不借SDL符号键。
@@ -281,7 +227,7 @@ static void emit_make(fd2_input *input,SDL_Scancode source,int repeat,uint16_t m
         input->held_modifiers|=SDL_KMOD_LSHIFT;
     modifiers |= input->held_modifiers | input->chord_mods;
     if(source==SDL_SCANCODE_C && (modifiers&SDL_KMOD_CTRL)) {
-        request_host_quit();input->quit_requested=1;return;
+        fd2_request_host_quit();input->quit_requested=1;return;
     }
     int digit=keypad_digit(source);
     if(source==SDL_SCANCODE_KP_DECIMAL)digit=0; /* IRQ1@53h的Alt列是0，仍参与token。 */
@@ -356,7 +302,7 @@ static void key_transition(fd2_input *input,SDL_Scancode source,int down,
     if(input->repeat_key!=SDL_SCANCODE_UNKNOWN)input->next_repeat_ms[input->repeat_key]=0;
     if(source==SDL_SCANCODE_PAUSE) {
         input->repeat_key=SDL_SCANCODE_UNKNOWN;
-        request_host_quit();input->quit_requested=1;
+        fd2_request_host_quit();input->quit_requested=1;
         return;
     }
     /* 不可表示的500ms期限不是MAX处已到期；仍接受首make，停后续repeat。
@@ -367,7 +313,7 @@ static void key_transition(fd2_input *input,SDL_Scancode source,int down,
     input->next_repeat_ms[source]=repeat_fits?now_ms+delay:0;
     if(source==SDL_SCANCODE_C && (mods&SDL_KMOD_CTRL)) {
         input->repeat_key=SDL_SCANCODE_UNKNOWN;input->next_repeat_ms[source]=0;
-        request_host_quit();input->quit_requested=1;return;
+        fd2_request_host_quit();input->quit_requested=1;return;
     }
     /* F13的fake break可以清掉仍物理held的LShift；不得由后续快照复活。
      * 没有对应raw modifier生命周期的Windows DOWN元数据仍按既有合同保留。 */
@@ -406,7 +352,7 @@ static void keyboard_transition(fd2_input *input, SDL_Scancode source, bool down
     if (source == SDL_SCANCODE_C && target.key != source) {
         if (down && (mods & SDL_KMOD_CTRL)) {
             input->host_ctrl_c = true;
-            request_host_quit();
+            fd2_request_host_quit();
             input->quit_requested = 1;
         }
         if (input->host_ctrl_c) {
@@ -511,7 +457,7 @@ void fd2_input_poll_host_events(fd2_input *input) {
         if(input)update_repeat(input,now);
         if (event.type == SDL_EVENT_QUIT ||
             event.type == SDL_EVENT_TERMINATING) {
-            request_host_quit();
+            fd2_request_host_quit();
             if (input) input->quit_requested = 1;
         } else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
             clear_key_lifecycle(input);
@@ -523,12 +469,12 @@ void fd2_input_poll_host_events(fd2_input *input) {
             if ((event.key.mod & SDL_KMOD_CTRL) != 0 &&
                 (event.key.scancode == SDL_SCANCODE_C ||
                  event.key.scancode == SDL_SCANCODE_PAUSE)) {
-                request_host_quit();
+                fd2_request_host_quit();
                 if (input) input->quit_requested = 1;
                 if(input && !event.key.repeat)keyboard_transition(input,event.key.scancode,1,
                     (uint16_t)event.key.mod,now);
             } else if (event.key.scancode == SDL_SCANCODE_PAUSE) {
-                request_host_quit();
+                fd2_request_host_quit();
                 if (input) input->quit_requested = 1;
             } else if(input && !event.key.repeat) {
                 /* 先按SDL事件到达序接受首按；Windows全局Shift修正不改变

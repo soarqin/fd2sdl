@@ -1,5 +1,25 @@
+if(EMSCRIPTEN)
+    set(fd2_platform web)
+elseif(ANDROID)
+    set(fd2_platform android)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(fd2_platform ios)
+elseif(APPLE)
+    set(fd2_platform macos)
+elseif(WIN32)
+    set(fd2_platform windows)
+else()
+    set(fd2_platform linux)
+endif()
+if(WIN32)
+    set(fd2_os windows)
+else()
+    set(fd2_os posix)
+endif()
+
 # 包括直接编译单个游戏模块的测试在内，共享同一个运行时设置实例。
-add_library(fd2_settings STATIC src/settings.c src/bindings.c src/host_files.c)
+add_library(fd2_settings STATIC src/settings.c src/bindings.c src/host_files.c
+    src/platform/${fd2_os}/files.c src/platform/${fd2_os}/interrupt.c)
 target_link_libraries(fd2_settings PUBLIC ${FD2SDL_SDL3_TARGET})
 target_include_directories(fd2_settings PUBLIC ${FD2_SRC})
 link_libraries(fd2_settings)
@@ -31,11 +51,11 @@ link_libraries(fd2_static_definitions)
 set(fd2_setup_font "${FD2_STATIC_INCLUDE_ROOT}/setup_font.inc")
 add_custom_command(OUTPUT "${fd2_setup_font}"
     COMMAND ${Python3_EXECUTABLE} -B tools/static_data/setup_font.py
-        src/third_party/setup-glyphs.hex "${fd2_setup_font}" src/launcher.c src/settings.c
-    DEPENDS tools/static_data/setup_font.py src/third_party/setup-glyphs.hex src/launcher.c src/settings.c
+        src/third_party/setup-glyphs.hex "${fd2_setup_font}" src/launcher/launcher.c src/settings.c
+    DEPENDS tools/static_data/setup_font.py src/third_party/setup-glyphs.hex src/launcher/launcher.c src/settings.c
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     VERBATIM)
-add_library(fd2_launcher STATIC src/launcher.c src/setup_font.c "${fd2_setup_font}")
+add_library(fd2_launcher STATIC src/launcher/launcher.c src/launcher/setup_font.c "${fd2_setup_font}")
 target_link_libraries(fd2_launcher PRIVATE ${FD2SDL_SDL3_TARGET})
 
 set(FD2SDL_CORE_SOURCES
@@ -109,12 +129,21 @@ add_dependencies(fd2sdl_core fd2_static_data)
 target_link_libraries(fd2sdl_core PUBLIC ${FD2SDL_SDL3_TARGET})
 target_include_directories(fd2sdl_core PRIVATE ${FD2_SRC})
 
-add_executable(fd2sdl
+set(fd2_app_sources
+    src/platform/${fd2_platform}/main.c
     src/main.c
     src/field_play.c
     src/field_prepare_play.c
     $<TARGET_OBJECTS:fd2sdl_core>
 )
+if(ANDROID)
+    add_library(fd2sdl SHARED ${fd2_app_sources})
+    set_target_properties(fd2sdl PROPERTIES OUTPUT_NAME main)
+elseif(APPLE)
+    add_executable(fd2sdl MACOSX_BUNDLE ${fd2_app_sources})
+else()
+    add_executable(fd2sdl ${fd2_app_sources})
+endif()
 target_link_libraries(fd2sdl PRIVATE fd2_launcher ${FD2SDL_SDL3_TARGET})
 add_dependencies(fd2sdl fd2_static_data)
 

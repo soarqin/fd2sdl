@@ -6,7 +6,9 @@ SDL 版在默认节奏与规则下沿用原版游戏流程，同时修正第 23 
 
 ## 下载
 
-下载 [Windows x64 发布包](https://github.com/soarqin/fd2sdl/releases/latest)，解压后运行 `play.cmd`。将合法取得的[原版数据文件](docs/user-guide.md#游戏资源和启动模式)放在 `play.cmd` 同一层，或在启动设置的「路径」页指定数据目录。[更新日志](CHANGELOG.md)
+GitHub Releases 提供 Windows x64、Linux x64、macOS 通用版、Android APK 和 WebAssembly。Web 版也可直接在浏览器打开。[下载最新版](https://github.com/soarqin/fd2sdl/releases/latest) · [打开浏览器版](https://soarqin.github.io/fd2sdl/) · [更新日志](CHANGELOG.md)
+
+Windows 解压后运行 `play.cmd`。Linux 解压后运行 `fd2sdl`。macOS 解压后打开 `fd2sdl.app`。Android 安装正式 APK。首次启动时选择合法取得的原版数据目录或 ZIP。[游戏资源与各平台发布说明](docs/tools/portable-release.md)
 
 ## 构建
 

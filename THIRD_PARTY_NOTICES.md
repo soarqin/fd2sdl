@@ -40,6 +40,8 @@ MIT 不限制用户修改自有代码，也不禁止为调试修改而逆向。N
 
 Windows 静态发布采用 LGPL 2.1 第 6(a) 节的源码交付方式：随程序提供实际使用的完整应用构建源码、Nuked 源码、所需的匹配 SDL 开发 SDK、原许可和重建脚本，使接收者可以修改 Nuked 并生成包含该修改的程序。不以一份许可文本、源码链接或未验证的重建承诺代替这些材料。源码构建不需要原版游戏素材；运行游戏时由用户自行提供合法取得的数据。
 
+Linux、macOS、Android 和 WebAssembly 的对应源码归档随同版本的 GitHub Release 提供。归档包括应用源码、Nuked OPL3、匹配的 SDL 源码和 Android AAR、zip.js，以及重建脚本和说明。GitHub Pages 从在线版页面同时提供该归档。[下载对应版本及重建材料](https://github.com/soarqin/fd2sdl/releases)
+
 发布清单和重建验证应覆盖实际交付文件；不得把 Debug SDK、另一份 SDL 库或开发工作区路径当成 Release 包的匹配重建材料。系统编译器与 Windows SDK 由接收者自行安装，所需工具链和 VC++ 运行库前置写入发布说明。
 
 依据为 [MIT 原文](https://opensource.org/license/mit)、[LGPL 2.1 原文第 5、6 节](https://spdx.org/licenses/LGPL-2.1-or-later.html)、[SDL 官方许可说明](https://www.libsdl.org/license.php)及仓库保留的各上游原文。GNU 原站本次读取超时，许可条文通过 SPDX 与本地原文核对；会话未提供 `ketch`／Pi Web Search，外部检索使用 Cindy Web Search 和官方页面读取。

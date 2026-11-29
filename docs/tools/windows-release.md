@@ -5,10 +5,10 @@
 ## GitHub 发布
 
 1. 在根 `CMakeLists.txt` 更新版本号，并在 [CHANGELOG.md](../../CHANGELOG.md) 增加对应的带日期版本条目。
-2. 在 GitHub Actions 手动运行 [Windows release](../../.github/workflows/release.yml) 验证候选。工作流构建 Windows x64 程序和匹配的 SDL SDK，检查 ZIP 的文件摘要，并从解包后的源码和 SDK 离线重建。通过后可从该次运行下载测试包。
-3. 验收后，将同版本的 `vX.Y.Z` 标签推送到 GitHub。标签必须和程序版本一致。检查该次工作流及 Release 页面上的 ZIP 和 SHA-256 文件。发布说明取自对应版本的变更日志。
+2. 在 GitHub Actions 手动运行 [Release](../../.github/workflows/release.yml) 验证候选。Windows 任务构建 Windows x64 程序和匹配的 SDL SDK，检查 ZIP 的文件摘要，并从解包后的源码和 SDK 离线重建。通过后可从该次运行下载测试包。
+3. 按[跨平台发布流程](portable-release.md#发布流程)推送版本标签。检查该次工作流及 Release 页面上的 Windows ZIP 和 SHA-256 文件。
 
-Windows x64 提供预编译包。Linux 和 Web 可按[跨平台构建说明](platforms.md)从源码构建。更新 SDL 版本时，同时更新工作流中固定的 SDL 源码提交。
+Windows x64 预编译包自带匹配的 SDL 开发 SDK。更新 SDL 版本时，同时更新工作流中固定的 SDL 源码提交。
 
 ## 本地打包
 

@@ -1,6 +1,6 @@
 # 跨平台构建与命令约定
 
-项目提供 Windows、Linux、macOS、Android、iOS 和 Web（WebAssembly）构建入口。除非另有说明，工作目录均为项目根目录。构建入口见[项目 README](../../README.md)，测试入口见[工具速查](README.md)。
+项目提供 Windows、Linux、macOS、Android、iOS 和 Web（WebAssembly）构建入口。除非另有说明，工作目录均为项目根目录。构建入口见[项目 README](../../README.md)，测试入口见[工具速查](README.md)，成品下载与重建见[跨平台发布](portable-release.md)。
 
 ## 解释器与构建目录
 

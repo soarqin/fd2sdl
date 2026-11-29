@@ -56,6 +56,7 @@ SDL 版的默认配置沿用原版节奏，启用第 23 章罗德曼招募与 30
 - [跨平台命令约定](tools/platforms.md)：Windows PowerShell／Linux Bash、构建输出、Python、环境变量和只读二进制检查。
 - [图形自动化测试](tools/gui-testing.md)：SDL 原生窗口、真实按键、截图、退出与隔离存档的验证流程。
 - [IDA Domain API／idalib](tools/ida.md)：环境、只读查询、授权发布流程与陷阱。
+- [跨平台发布](tools/portable-release.md)：发行包、发布流程与对应源码的重建。
 - [Windows Release](tools/windows-release.md)：本地包、实际依赖清单与离线重建。
 - [DOSBox debugger](tools/dosbox-debug.md)：二进制取证、当次运行地址确认，以及独立工作副本中的原版自动操作约束。
 

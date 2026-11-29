@@ -4,8 +4,13 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
 ### Added
 
+- 提供 Windows x64、Linux x64、macOS 通用版、Android 和 WebAssembly 发布包，以及对应的源码和重建材料。
+- 浏览器版部署到 [GitHub Pages](https://soarqin.github.io/fd2sdl/)。
+- Android 正式 APK 使用项目发布证书签名，支持 ARM64 和 x86-64。
 - Linux 和 macOS 的启动设置支持用系统选择器选择游戏数据目录，桌面仍可手输路径。
 - 提供 Android APK 和 iOS 应用的构建入口。触屏启动设置可从系统文件选择器导入原版资源，并将配置和存档保存在应用私有目录。
 - 浏览器版可在选择 ZIP 后进入启动设置，或按已保存的配置直接开始游戏。
@@ -60,6 +65,7 @@
 
 - 默认节奏和规则沿用原版流程，启用第 23 章罗德曼招募条件和 30 级经验归零修正。
 
-[Unreleased]: https://github.com/soarqin/fd2sdl/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/soarqin/fd2sdl/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/soarqin/fd2sdl/releases/tag/v0.3.0
 [0.2.1]: https://github.com/soarqin/fd2sdl/releases/tag/v0.2.1
 [0.2.0]: https://github.com/soarqin/fd2sdl/tree/b66843bc2005bf78666b1a45efa83bed7de1eb89

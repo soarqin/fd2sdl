@@ -3,6 +3,7 @@
  * field_church_revive_execute @0x2a43e（原sub_2A43E）、field_church_promote_execute
  * @0x2aa00（原sub_2AA00）、field_promotion_candidates_build @0x2ae0e（原sub_2AE0E）
  * 及field_growth_stat_present_apply @0x1e529（原sub_1E529）/2ac7d。
+ * 凯拉斯转职修正依据简体最终版 sub_31793 @0x31793 的单位 ID 16 排除分支。
  * 来源为G1完整Domain/strict LE读集，G3另核30byte选择位/共享招募尾。
  * 函数只保原字段写点，服务编排/资源预检/等待/取消归准备冷定义及Play。
  * G3规范命名（完整Domain函数/xref/原资源依据，非ABI推断）：
@@ -162,8 +163,12 @@ static int find_item_prefix(const fd2_field_unit *unit,uint8_t item) {
     for (size_t i=0;i<count;i++) { uint8_t id;if (fd2_field_prepare_item_selected_id(unit,i,&id)!=0) return -1;if (id==item) return (int)i; }
     return -1;
 }
+static int promotion_unit_eligible(uint8_t unit_id) {
+    return unit_id<18u && unit_id!=7u &&
+        (unit_id!=16u || !fd2_get_settings()->fix_kaylas_promotion);
+}
 static int promotion_plan_valid(const fd2_field_prepare_promotion *plan) {
-    if (!plan || plan->actor_index>=FD2_SAVE_MAX_UNITS || plan->old_unit_id>=18u || plan->old_unit_id==7u ||
+    if (!plan || plan->actor_index>=FD2_SAVE_MAX_UNITS || !promotion_unit_eligible(plan->old_unit_id) ||
         plan->target_unit_id<32u || plan->target_unit_id>=68u || plan->special_slot< -1 || plan->special_slot>=8) return 0;
     if (plan->target_unit_id==(uint8_t)(plan->old_unit_id+32u)) return plan->special_slot==-1;
     return plan->special_slot>=0 && (plan->target_unit_id==(uint8_t)(plan->old_unit_id+50u) ||
@@ -171,7 +176,7 @@ static int promotion_plan_valid(const fd2_field_prepare_promotion *plan) {
 }
 int fd2_field_prepare_promotion_plan(const fd2_save_manual_state *state,size_t actor_index,fd2_field_prepare_promotion *plan) {
     fd2_field_unit unit;
-    if (!plan || unit_read(state,actor_index,&unit)!=0 || unit.level<20u || unit.unit_id>=18u || unit.unit_id==7u) return -1;
+    if (!plan || unit_read(state,actor_index,&unit)!=0 || unit.level<20u || !promotion_unit_eligible(unit.unit_id)) return -1;
     fd2_field_prepare_promotion out={(uint8_t)actor_index,unit.unit_id,(uint8_t)(unit.unit_id+32u),-1};
     int slot=find_item_prefix(&unit,k_prepare_special_items[unit.unit_id]);
     if (slot>=0) out.target_unit_id=(uint8_t)(unit.unit_id+50u);
@@ -189,7 +194,7 @@ int fd2_field_prepare_promotion_candidates(const fd2_save_manual_state *state,ui
     uint8_t list[FD2_SAVE_MAX_UNITS];size_t n=0;
     for (size_t i=0;i<state->unit_count;i++) {
         const uint8_t *u=state->unit_area+i*FD2_SAVE_UNIT_RECORD_SIZE;
-        if (u[0x21]>=20u && u[7]<18u && u[7]!=7u) list[n++]=(uint8_t)i;
+        if (u[0x21]>=20u && promotion_unit_eligible(u[7])) list[n++]=(uint8_t)i;
     }
     if (n>capacity || (n && !actors)) return -1;
     if (n) memcpy(actors,list,n);*count=n;return 0;

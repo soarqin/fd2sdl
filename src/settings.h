@@ -14,6 +14,7 @@ typedef struct {
     int key_repeat_delay_ms, key_repeat_rate_ms, text_speed, animation_speed;
     int new_game_battle_effect, new_game_info_board, level_up_growth;
     int rodman_recruitment, fix_level_30_experience, ai_attack_high_defense, disable_rest_healing;
+    int fix_kaylas_promotion;
     char game_dir[FD2_PATH_SIZE], save_path[FD2_PATH_SIZE], renderer[128], device[512];
 } fd2_settings;
 

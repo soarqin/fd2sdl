@@ -101,7 +101,8 @@ def run(game, driver, artifacts):
                             (175, "第 23 章罗德曼加入", "蜜蒂不加入则罗德曼加入"),
                             (215, "修正 30 级经验归零", "开启"),
                             (255, "AI 攻击高防御目标", "关闭"),
-                            (295, "休息不回血", "关闭")]:
+                            (295, "休息不回血", "关闭"),
+                            (335, "修正凯拉斯转职", "开启")]:
                         glyphs(image, 214, y, label)
                         glyphs(image, 464, y, value)
                     controls.key("RIGHT")
@@ -120,7 +121,7 @@ def run(game, driver, artifacts):
                     glyphs(image, 206, 380, "两种招募方式均须在第 15 回合前获胜。")
                     controls.key("DOWN")
                     controls.key("LEFT")
-                    for _ in range(3):
+                    for _ in range(4):
                         controls.key("DOWN")
                         controls.key("RIGHT")
             controls.key("TAB")
@@ -137,6 +138,7 @@ def run(game, driver, artifacts):
         assert values["rules"]["fix_level_30_experience"] == "off"
         assert values["rules"]["ai_attack_high_defense"] == "on"
         assert values["rules"]["disable_rest_healing"] == "on"
+        assert values["rules"]["fix_kaylas_promotion"] == "off"
         assert "A" in values["keyboard"]["Enter"].split(", ")
         with launch("discard", ["--setup"], config, locale="en_US,zh_CN") as p:
             controls = Capture(driver, p, work)
@@ -153,7 +155,8 @@ def run(game, driver, artifacts):
                     (175, "第 23 章羅德曼加入", "必定加入"),
                     (215, "修正 30 級經驗歸零", "關閉"),
                     (255, "AI 攻擊高防禦目標", "開啟"),
-                    (295, "休息不回血", "開啟")]:
+                    (295, "休息不回血", "開啟"),
+                    (335, "修正凱拉斯轉職", "關閉")]:
                 glyphs(image, 214, y, label)
                 glyphs(image, 464, y, value)
             controls.key("F2")

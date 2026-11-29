@@ -63,7 +63,7 @@ int main(void) {
     assert(!strcmp(s->game_dir, ".") && !strcmp(fd2_asset_path(FD2_FDOTHER), "./FDOTHER.DAT"));
     assert(fd2_settings_gameplay_is_default() && s->level_up_growth == FD2_GROWTH_RANDOM);
     assert(s->rodman_recruitment == FD2_RODMAN_WITHOUT_MITTY && s->fix_level_30_experience &&
-           !s->ai_attack_high_defense && !s->disable_rest_healing);
+           !s->ai_attack_high_defense && !s->disable_rest_healing && s->fix_kaylas_promotion);
     char *explicit_args[] = {"fd2sdl", "--field-play", "2", "--config", "chosen.cfg", NULL};
     const char config[] = "# header\n[VIDEO]\nWindow_Scale=900\nfilter=bad\nOther = Keep\r\n"
         "[paths]\ngame_dir = resources\nsave_path = 用户.SAV\n[extra]\nUntouched= value \n"
@@ -94,7 +94,8 @@ int main(void) {
            strstr(written, "rodman_recruitment = without_mitty\n") &&
            strstr(written, "fix_level_30_experience = on\n") &&
            strstr(written, "ai_attack_high_defense = off\n") &&
-           strstr(written, "disable_rest_healing = off\n"));
+           strstr(written, "disable_rest_healing = off\n") &&
+           strstr(written, "fix_kaylas_promotion = on\n"));
     assert(!strstr(written, "[video]") && strstr(written, "[VIDEO]"));
     SDL_free(written);
     char *args[] = {"fd2sdl", NULL};
@@ -124,12 +125,13 @@ int main(void) {
     assert(fd2_config_restore(&file) && !strcmp(s->game_dir, "second"));
     fd2_config_close(&file);
     const char rules[] = "[Rules]\nlevel_up_growth=MiN\nrodman_recruitment=AlWaYs\n"
-        "fix_level_30_experience=off\nai_attack_high_defense=on\ndisable_rest_healing=on\n";
+        "fix_level_30_experience=off\nai_attack_high_defense=on\ndisable_rest_healing=on\n"
+        "fix_kaylas_promotion=off\n";
     assert(SDL_SaveFile("new.cfg", rules, sizeof(rules)-1));
     file = load(1, args);
     assert(file.found && !fd2_settings_gameplay_is_default() && s->level_up_growth == FD2_GROWTH_MIN);
     assert(s->rodman_recruitment == FD2_RODMAN_ALWAYS && !s->fix_level_30_experience &&
-           s->ai_attack_high_defense && s->disable_rest_healing);
+           s->ai_attack_high_defense && s->disable_rest_healing && !s->fix_kaylas_promotion);
     fd2_config_close(&file);
     assert(SDL_unsetenv_unsafe("FD2SDL_CONFIG") == 0);
     assert(SDL_SaveFile("fd2sdl.cfg", config, sizeof(config)-1));
@@ -140,7 +142,7 @@ int main(void) {
     file = load(2, disable);
     assert(!file.path && fd2_settings_gameplay_is_default() && s->level_up_growth == FD2_GROWTH_RANDOM &&
            s->rodman_recruitment == FD2_RODMAN_WITHOUT_MITTY && s->fix_level_30_experience &&
-           !s->ai_attack_high_defense && !s->disable_rest_healing &&
+           !s->ai_attack_high_defense && !s->disable_rest_healing && s->fix_kaylas_promotion &&
            fd2_config_write(&file) == FD2_REPLACE_FAILED);
     fd2_config_close(&file);
     /* 本轮创建的目录别名指向资源树，原文件和新文件都不得覆盖。 */

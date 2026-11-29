@@ -6,6 +6,7 @@
 #include "field_prepare.h"
 #include "field_prepare_item.h"
 #include "field_unit.h"
+#include "settings.h"
 
 #define CHECK(e) do { if(!(e)){fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#e);return -1;} } while(0)
 static void put(fd2_save_manual_state *s,size_t i,const fd2_field_unit *u) {memcpy(s->unit_area+i*80u,u,80);}
@@ -179,10 +180,32 @@ static int test_promotion_ack_deltas_and_finalize(void) {
     CHECK(fd2_field_prepare_promotion_finalize(&s,&plan)==0 && !memcmp(&s,&expected,sizeof(s)));
     old=s;CHECK(fd2_field_prepare_promotion_finalize(&s,&plan)==-1 && !memcmp(&s,&old,sizeof(s)));
     CHECK(fd2_field_prepare_promotion_gain_apply(&s,&plan,FD2_FIELD_PREPARE_GAIN_ATTACK,gains[0])==-1 && !memcmp(&s,&old,sizeof(s)));
-    state_init(&s,1);u=get(&s,0);u.unit_id=16;put(&s,0,&u);
+    return 0;
+}
+static int test_kaylas_promotion_rule(void) {
+    fd2_save_manual_state s;
+    state_init(&s,3);
+    fd2_field_unit u=get(&s,0);
+    u.unit_id=16;u.text_id=16;u.movement_profile=15;put(&s,0,&u);
+    u=get(&s,1);u.unit_id=48;u.text_id=16;put(&s,1,&u);
+    u=get(&s,2);u.text_id=16;put(&s,2,&u);
+    fd2_save_manual_state old=s;
+    fd2_field_prepare_promotion plan={99,99,99,99},before=plan;
+    uint8_t list[3]={0};
+    size_t count=0,n=0;
+    const fd2_setting *items=fd2_settings_table(&n),*rule=NULL;
+    for(size_t i=0;i<n;i++)if(!strcmp(items[i].key,"fix_kaylas_promotion"))rule=&items[i];
+    CHECK(rule && fd2_get_settings()->fix_kaylas_promotion);
+    CHECK(fd2_field_prepare_promotion_candidates(&s,list,3,&count)==0 && count==1 && list[0]==2);
+    CHECK(fd2_field_prepare_promotion_plan(&s,0,&plan)==-1 && !memcmp(&plan,&before,sizeof(plan)));
+    CHECK(fd2_setting_set(rule,"off") && !fd2_settings_gameplay_is_default());
+    CHECK(fd2_field_prepare_promotion_candidates(&s,list,3,&count)==0 && count==2 && list[0]==0 && list[1]==2);
     CHECK(fd2_field_prepare_promotion_plan(&s,0,&plan)==0 && plan.target_unit_id==48);
     uint16_t value=999;CHECK(fd2_field_prepare_promotion_gain_value(&plan,FD2_FIELD_PREPARE_GAIN_MP_MAX,NULL,NULL,&value)==0 && !value);
     CHECK(fd2_field_prepare_promotion_gain_value(&plan,FD2_FIELD_PREPARE_GAIN_MOVEMENT,NULL,NULL,&value)==0 && !value);
+    CHECK(fd2_setting_set(rule,"on") && fd2_settings_gameplay_is_default());
+    CHECK(fd2_field_prepare_promotion_consume(&s,&plan)==-1);
+    CHECK(fd2_field_prepare_promotion_identity(&s,&plan)==-1 && !memcmp(&s,&old,sizeof(s)));
     return 0;
 }
 static int test_bad_inputs_preserve_output(void) {
@@ -203,6 +226,7 @@ int main(void) {
     CHECK(test_revive_source_write_points()==0);
     CHECK(test_promotion_candidates_and_priority()==0);
     CHECK(test_promotion_consume_identity_and_raw_prefix()==0);
+    CHECK(test_kaylas_promotion_rule()==0);
     CHECK(test_promotion_ack_deltas_and_finalize()==0);
     CHECK(test_bad_inputs_preserve_output()==0);
     puts("field_prepare: 7 source-domain/write-boundary groups PASS (no GUI/RNG)");return 0;

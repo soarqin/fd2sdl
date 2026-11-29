@@ -35,6 +35,7 @@ static const fd2_setting items[] = {
     INT("rules", ai_attack_high_defense, "off", 0, 1, "off|on", 'R',
         "AI 攻击高防御目标", "AI 攻擊高防禦目標"),
     INT("rules", disable_rest_healing, "off", 0, 1, "off|on", 'R', "休息不回血", "休息不回血"),
+    INT("rules", fix_kaylas_promotion, "on", 0, 1, "off|on", 'R', "修正凯拉斯转职", "修正凱拉斯轉職"),
     INT("pacing", key_repeat_delay_ms, "500", 1, 5000, NULL, 'P', "首次连发等待 (ms)", "首次連發等待 (ms)"),
     INT("pacing", key_repeat_rate_ms, "33", 1, 1000, NULL, 'P', "连发间隔 (ms)", "連發間隔 (ms)"),
     INT("pacing", text_speed, "normal", 0, 2, "normal|fast|instant", 'P', "逐字速度", "逐字速度"),

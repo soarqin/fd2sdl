@@ -238,7 +238,7 @@ jobs:
             ditto -x -k "../artifacts/$archive" verify
             codesign --verify --strict "verify/$name/fd2sdl.app"
             executable="verify/$name/fd2sdl.app/Contents/MacOS/fd2sdl"
-            lipo -verify_arch x86_64 arm64 "$executable"
+            lipo "$executable" -verify_arch x86_64 arm64
           fi
           [[ "$("$executable" --no-config --version)" == "fd2sdl ${TAG#v}" ]]
           (cd ../artifacts && shasum -a 256 "$archive" > "$archive.sha256")

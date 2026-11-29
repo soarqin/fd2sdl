@@ -1,8 +1,7 @@
-/* MIT：普通BGM音色表缺失／resize失败，关闭FILE且不发布播放器。
- * 全局new替身只在本私有process对3242B加载触发；不注入产品状态/时钟。
- * 不是内存耗尽模拟Main/全部BGM功能，正常源数学不因此重跑。 */
+/* MIT：BGM音色表缺失或资源缓冲区分配失败时，关闭FILE且不发布播放器。
+ * 仅在本测试进程的3242B音色表读取中注入分配失败。 */
+#include <SDL3/SDL.h>
 #include <cstdlib>
-#include <new>
 #include <cstdio>
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -14,16 +13,15 @@
 #include <unistd.h>
 #endif
 static bool bank_fail=false;static unsigned bank_faults=0;
-/* 保留自定义分配和释放入口，避免 GCC 内联后把配对的 new/delete 当成错配。 */
-#if defined(__GNUC__)
-[[gnu::noinline]]
-#endif
-void*operator new(std::size_t n){if(bank_fail&&n==3242){bank_fail=false;++bank_faults;throw std::bad_alloc();}if(void*p=std::malloc(n?n:1))return p;throw std::bad_alloc();}
-#if defined(__GNUC__)
-[[gnu::noinline]]
-#endif
-void operator delete(void*p)noexcept{std::free(p);}
-void operator delete(void*p,std::size_t)noexcept{::operator delete(p);}
+static SDL_malloc_func original_malloc;
+static void *SDLCALL fail_bank_alloc(size_t size) {
+    if (bank_fail && size == 3242) {
+        bank_fail = false;
+        ++bank_faults;
+        return nullptr;
+    }
+    return original_malloc(size);
+}
 #include "../src/bgm.cpp"
 #include "audio_clock_fixture.h"
 #define CHECK(x) do{if(!(x)){std::fprintf(stderr,"line%d %s\n",__LINE__,#x);return 1;}}while(0)
@@ -35,6 +33,11 @@ static unsigned handles(){
 #endif
 }
 int main(){
+ SDL_calloc_func calloc_fn;
+ SDL_realloc_func realloc_fn;
+ SDL_free_func free_fn;
+ SDL_GetMemoryFunctions(&original_malloc,&calloc_fn,&realloc_fn,&free_fn);
+ CHECK(SDL_SetMemoryFunctions(fail_bank_alloc,calloc_fn,realloc_fn,free_fn));
  std::array<AilInstrument,kMaxInstruments>instruments{};
  const unsigned first=handles();CHECK(!load_ail_bank("__fd2_missing_bank_resource__",instruments));CHECK(handles()==first);
  bank_fail=true;CHECK(!load_ail_bank("original_game/SAMPLE.OPL",instruments));CHECK(!bank_fail&&bank_faults==1&&handles()==first);
@@ -45,5 +48,5 @@ int main(){
  bank_fail=true;CHECK(fd2_bgm_create(audio,&config)==nullptr);CHECK(!bank_fail&&bank_faults==2&&handles()==live);
  CHECK(!std::memcmp(&before,fd2_bios_clock_ail_state(),sizeof(before)));
  CHECK(fd2_bios_clock_close()==0);fd2_audio_destroy(audio);
- std::puts("{\"passed\":true,\"families\":3,\"resize_failures\":2,\"file_handles_preserved\":true,\"failed_create_preserves_timer\":true}");return 0;
+ std::puts("{\"passed\":true,\"families\":3,\"allocation_failures\":2,\"file_handles_preserved\":true,\"failed_create_preserves_timer\":true}");return 0;
 }

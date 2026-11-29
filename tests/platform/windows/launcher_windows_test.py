@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import time
+from zipfile import ZipFile, ZIP_DEFLATED
 
 from PIL import Image
 
@@ -210,6 +211,27 @@ def run(game, driver, artifacts):
         assert "map preview: stage=0" in (work / "custom.log").read_text(encoding="utf-8")
         values.read(custom, encoding="utf-8")
         assert values["paths"]["game_dir"] == "data"
+        archive = work / "原版.zip"
+        with ZipFile(archive, "w", ZIP_DEFLATED) as package:
+            for name in DOCUMENTED_RESOURCE_FILES:
+                package.write(custom_dir / name, "外层/内层/" + name.lower())
+            package.write(ROOT / "original_game" / "START.SAV", "外层/内层/FD2.SAV")
+        archive_hash = hashlib.sha256(archive.read_bytes()).hexdigest()
+        zip_config = work / "zip.cfg"
+        zip_config.write_text(f"[paths]\ngame_dir={archive.name}\n", encoding="utf-8")
+        with launch("zip", ["--setup", "--map-preview", "0"], zip_config, cwd=work) as p:
+            image = frame(p, "zip-ready")
+            glyphs(image, 214, 255, "选择游戏数据 ZIP")
+            glyphs(image, 206, 380, "资源齐全")
+            controls = Capture(driver, p, work)
+            controls.key("TAB")
+            controls.key("TAB")
+            controls.key("ENTER")
+            assert len(frame(p, "zip-game", (960, 600)).getcolors(960 * 600)) >= 32
+        zip_log = (work / "zip.log").read_text(encoding="utf-8")
+        assert "map preview: stage=0" in zip_log and "BGM: cannot open" not in zip_log
+        assert hashlib.sha256(archive.read_bytes()).hexdigest() == archive_hash
+        assert not (work / "FD2.SAV").exists()
         for name in DOCUMENTED_RESOURCE_FILES:
             assert (default_dir / name).read_bytes() == (custom_dir / name).read_bytes() == (
                 ROOT / "original_game" / name).read_bytes()

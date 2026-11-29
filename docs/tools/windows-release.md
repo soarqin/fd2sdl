@@ -34,7 +34,7 @@ App 构建需要 Python 3.9+ 标准库。`data/static/` 中的 JSON、`tools/sta
 
 当前 runtime 白名单限实际 typed SDL：静态目标不带 DLL，动态目标只接受其实际 target_file 同名／同 SHA256 的一个 SDL DLL；其它非系统 DLL 即使被扫描到也先拒绝，须另行明确支持，不能顺手混入。包根通知只把相对 `src/third_party/` 链接改为 `source/src/third_party/`，`source/` 内的原通知保持逐字不变。
 
-将原版数据放在 `play.cmd` 同一层，或在首次启动的「路径」页指定自选目录。原有的包根 `original_game/` 布局也可使用。`play.cmd --setup` 可重开设置。包内说明列出实际所需的 12 个文件。普通运行需要 Windows 和 VC++ 运行库。重建还需要编译器、Windows SDK、CMake 和 Python，随包脚本关闭依赖下载与测试构建。
+将原版数据放在 `play.cmd` 同一层或包根的 `original_game/` 目录。也可在首次启动的「路径」页指定数据目录或 ZIP。`play.cmd --setup` 可重开设置。包内说明列出实际所需的 12 个文件。普通运行需要 Windows 和 VC++ 运行库。重建还需要编译器、Windows SDK、CMake 和 Python，随包脚本关闭依赖下载与测试构建。
 
 完整 App 源码和准确 SDL SDK 是静态 Nuked 的可替换重建材料，不是仅附 LGPL 文本或以后提供源码的承诺。最终接受这条路线前，必须从包的独立副本实际离线重建；打包成功本身不能记为重链接验证通过。项目许可证、通知与外部分发条件另经 R1 审核。
 

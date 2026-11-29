@@ -2,19 +2,35 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/runtime.h>
 #include "launcher/folder.h"
+#include "game_zip.h"
 
 @interface FD2FolderPicker : NSObject <UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate>
 @property(nonatomic, assign) fd2_folder_request *request;
 @end
 
-static NSString *copyResources(NSURL *directory, fd2_folder_request *request) {
+static NSString *copyFile(NSURL *source, NSURL *destination, NSArray *keys, bool zip) {
+    NSError *error = nil;
+    NSDictionary *info = [source resourceValuesForKeys:keys error:&error];
+    if (!info) return error.localizedDescription ?: @"Cannot read file attributes";
+    unsigned long long size = [info[NSURLFileSizeKey] unsignedLongLongValue];
+    if (![info[NSURLIsRegularFileKey] boolValue] || [info[NSURLIsSymbolicLinkKey] boolValue] || !size)
+        return [@"Invalid file: " stringByAppendingString:source.lastPathComponent];
+    if (zip && size > FD2_GAME_ZIP_MAX_BYTES) return @"ZIP exceeds 128 MiB";
+    if (![[NSFileManager defaultManager] copyItemAtURL:source toURL:destination error:&error])
+        return error.localizedDescription ?: @"Cannot copy resource";
+    return nil;
+}
+
+static NSString *copyResources(NSURL *selected, fd2_folder_request *request) {
     NSFileManager *files = [NSFileManager defaultManager];
     NSError *error = nil;
     NSArray *keys = @[NSURLIsRegularFileKey, NSURLIsSymbolicLinkKey, NSURLFileSizeKey];
-    NSArray<NSURL *> *children = [files contentsOfDirectoryAtURL:directory includingPropertiesForKeys:keys
+    NSURL *destination = [NSURL fileURLWithPath:[NSString stringWithUTF8String:request->staging]
+                                    isDirectory:!request->zip];
+    if (request->zip) return copyFile(selected, destination, keys, true);
+    NSArray<NSURL *> *children = [files contentsOfDirectoryAtURL:selected includingPropertiesForKeys:keys
                                                          options:0 error:&error];
     if (!children) return error.localizedDescription ?: @"Cannot read directory";
-    NSURL *destination = [NSURL fileURLWithPath:[NSString stringWithUTF8String:request->staging] isDirectory:YES];
     for (int i = 0; i < FD2_ASSET_COUNT; ++i) {
         NSString *name = [NSString stringWithUTF8String:fd2_asset_names[i]];
         NSURL *source = nil;
@@ -24,12 +40,8 @@ static NSString *copyResources(NSURL *directory, fd2_folder_request *request) {
             source = file;
         }
         if (!source) return [@"Missing " stringByAppendingString:name];
-        NSDictionary *info = [source resourceValuesForKeys:keys error:&error];
-        if (!info) return error.localizedDescription ?: @"Cannot read file attributes";
-        if (![info[NSURLIsRegularFileKey] boolValue] || [info[NSURLIsSymbolicLinkKey] boolValue] ||
-            ![info[NSURLFileSizeKey] unsignedLongLongValue]) return [@"Invalid file: " stringByAppendingString:name];
-        if (![files copyItemAtURL:source toURL:[destination URLByAppendingPathComponent:name] error:&error])
-            return error.localizedDescription ?: @"Cannot copy resource";
+        NSString *failure = copyFile(source, [destination URLByAppendingPathComponent:name], keys, false);
+        if (failure) return failure;
     }
     return nil;
 }
@@ -62,17 +74,17 @@ static NSString *copyResources(NSURL *directory, fd2_folder_request *request) {
         NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
         NSError *error = nil;
         __block NSString *failure = nil;
-        [coordinator coordinateReadingItemAtURL:source options:0 error:&error byAccessor:^(NSURL *directory) {
-            failure = copyResources(directory, request);
+        [coordinator coordinateReadingItemAtURL:source options:0 error:&error byAccessor:^(NSURL *file) {
+            failure = copyResources(file, request);
         }];
         if (scoped) [source stopAccessingSecurityScopedResource];
         NSString *message = failure ?: error.localizedDescription;
-        fd2_folder_complete(request, message ? NULL : request->staging, message.UTF8String);
+        fd2_folder_complete(request, request->staging, message.UTF8String);
     });
 }
 @end
 
-void fd2_platform_choose_folder(SDL_Window *window, fd2_folder_request *request) {
+void fd2_platform_choose_data(SDL_Window *window, fd2_folder_request *request) {
     UIWindow *native = (__bridge UIWindow *)SDL_GetPointerProperty(SDL_GetWindowProperties(window),
                                                     SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, NULL);
     void (^present)(void) = ^{
@@ -82,7 +94,7 @@ void fd2_platform_choose_folder(SDL_Window *window, fd2_folder_request *request)
             return;
         }
         UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-            initForOpeningContentTypes:@[UTTypeFolder] asCopy:NO];
+            initForOpeningContentTypes:@[request->zip ? UTTypeZIP : UTTypeFolder] asCopy:NO];
         FD2FolderPicker *delegate = [[FD2FolderPicker alloc] init];
         delegate.request = request;
         /* UIKit 的 delegate 是弱引用，由选择器持有至关闭。 */

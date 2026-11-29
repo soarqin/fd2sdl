@@ -1,7 +1,8 @@
-import { readGameData } from "./game-data.mjs";
+import { readGameData, rememberGameData, restoreGameData } from "./game-data.mjs";
 import { withGameSave } from "./game-save.mjs";
 
 const input = document.querySelector("#game-zip");
+const reupload = document.querySelector("#reupload");
 const settings = document.querySelector("#settings");
 const start = document.querySelector("#start");
 const canvas = document.querySelector("#canvas");
@@ -9,7 +10,6 @@ const status = document.querySelector("#status");
 const reload = document.querySelector("#reload");
 
 async function setupGame() {
-    if (!globalThis.zip?.ZipReader) throw new Error("ZIP 读取器加载失败。");
     const { default: createGame } = await import("./fd2sdl.mjs");
     const errors = [];
     const game = await createGame({
@@ -28,22 +28,33 @@ async function setupGame() {
     }
 
     let files;
+    function setBusy(busy) {
+        input.disabled = reupload.disabled = busy;
+        settings.disabled = start.disabled = busy || !files;
+        document.querySelector("#zip-picker").hidden = Boolean(files);
+        reupload.hidden = !files;
+    }
+    reupload.addEventListener("click", () => input.click());
     input.addEventListener("change", async () => {
         const file = input.files[0];
         if (!file) return;
-        input.disabled = settings.disabled = start.disabled = true;
+        setBusy(true);
         input.value = "";
-        files = undefined;
         status.textContent = "正在检查并解压 ZIP……";
         try {
             files = await readGameData(file, requiredNames, globalThis.zip);
-            status.textContent = `${file.name} 已通过 ${requiredNames.length} 个必需文件的检查。`;
-            settings.disabled = start.disabled = false;
+            try {
+                await rememberGameData(file.name, files);
+                status.textContent = `已保存游戏数据：${file.name}`;
+            } catch (error) {
+                console.warn(error);
+                status.textContent = `${file.name} 已通过检查，但浏览器未能保存。本次导入仅在当前页面可用。`;
+            }
         } catch (error) {
             console.warn(error);
-            status.textContent = error.message;
+            status.textContent = files ? `${error.message}\n仍可使用上次导入的游戏数据。` : error.message;
         } finally {
-            input.disabled = false;
+            setBusy(false);
         }
     });
 
@@ -76,22 +87,31 @@ async function setupGame() {
 
     async function launch(showSettings) {
         if (!files || start.disabled) return;
-        input.disabled = settings.disabled = start.disabled = true;
+        setBusy(true);
         status.textContent = "正在读取存档……";
         try {
             await withGameSave(game, (path, persistent) => play(path, persistent, showSettings));
         } catch (error) {
             console.warn(error);
             status.textContent = error.message;
-            input.disabled = settings.disabled = start.disabled = false;
+            setBusy(false);
         }
     }
     start.addEventListener("click", () => launch(false));
     settings.addEventListener("click", () => launch(true));
 
     reload.addEventListener("click", () => location.reload());
-    status.textContent = "等待选择 ZIP。";
-    input.disabled = false;
+    status.textContent = "正在读取已保存的游戏数据……";
+    try {
+        const saved = await restoreGameData(requiredNames);
+        if (saved) files = saved.files;
+        status.textContent = saved ? `已读取游戏数据：${saved.name}` : "等待选择 ZIP。";
+    } catch (error) {
+        console.warn(error);
+        status.textContent = "无法读取已保存的游戏数据。请选择 ZIP。";
+    } finally {
+        setBusy(false);
+    }
 }
 
 setupGame().catch(error => {

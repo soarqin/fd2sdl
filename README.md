@@ -41,7 +41,7 @@ CMake 优先查找目标平台的 SDL3，未找到时联网下载并构建。Win
 
 ## 使用
 
-Web 版通过 HTTP 或 HTTPS 提供 `build/wasm/web/` 中的文件。打开页面，选择含[必需资源](docs/user-guide.md#游戏资源和启动模式)的 ZIP，通过检查后点「开始游戏」。[本地预览和存档](docs/tools/platforms.md#web-构建与本地预览)
+Web 版通过 HTTP 或 HTTPS 提供 `build/wasm/web/` 中的文件。首次打开页面时，选择含[必需资源](docs/user-guide.md#游戏资源和启动模式)的 ZIP，通过检查后点「开始游戏」。原生版也可以在启动设置中选择 ZIP。[本地预览与浏览器存储](docs/tools/platforms.md#web-构建与本地预览)
 
 Windows 和 Linux 版优先从工作目录读取原版数据。开发时也可以将原版数据放在仓库根目录的 `original_game/`，或在启动设置中编辑游戏数据目录。以仓库根目录为工作目录运行以下程序。
 

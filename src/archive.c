@@ -3,8 +3,8 @@
 #include "host_files.h"
 #include "archive.h"
 
+#include <SDL3/SDL_stdinc.h>
 #include <errno.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,35 +16,11 @@ static uint32_t rd_u32_le(const uint8_t *p) {
 int fd2_archive_open(fd2_archive *ar, const char *path) {
     if (!ar) { errno = EINVAL; return -1; }
     memset(ar, 0, sizeof(*ar));
-    if (!path) { errno = EINVAL; return -1; }
-
-    FILE *f = fd2_open_read(path);
-    if (!f) return -1;
-    long sz;
-    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) < 0 ||
-        fseek(f, 0, SEEK_SET) != 0) {
-        int error = errno;
-        fclose(f);
-        errno = error;
-        return -1;
-    }
-    if (sz < FD2_ARCHIVE_MAGIC_LEN + 4 || (uintmax_t)sz > UINT32_MAX) {
-        fclose(f);
-        errno = EINVAL;
-        return -1;
-    }
-
-    uint8_t *buf = malloc((size_t)sz);
-    if (!buf) { fclose(f); errno = ENOMEM; return -1; }
-    size_t got = fread(buf, 1, (size_t)sz, f);
-    int close_result = fclose(f);
-    if (got != (size_t)sz || close_result != 0) {
-        free(buf);
-        errno = EIO;
-        return -1;
-    }
-    if (fd2_archive_open_mem(ar, buf, (size_t)sz) != 0) {
-        free(buf);
+    size_t size;
+    uint8_t *buf = fd2_read_asset_file(path, UINT32_MAX, &size);
+    if (!buf) return -1;
+    if (fd2_archive_open_mem(ar, buf, size) != 0) {
+        SDL_free(buf);
         return -1;
     }
     ar->owns_data = 1;
@@ -106,7 +82,7 @@ int fd2_archive_get(const fd2_archive *ar, size_t idx,
 
 void fd2_archive_close(fd2_archive *ar) {
     if (!ar) return;
-    if (ar->owns_data) free(ar->data);
+    if (ar->owns_data) SDL_free(ar->data);
     free(ar->offsets);
     memset(ar, 0, sizeof(*ar));
 }

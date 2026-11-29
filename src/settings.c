@@ -13,7 +13,7 @@ enum { CONFIG_MAX_BYTES = 4 * 1024 * 1024 };
 #define STR(group, name, def, simplified, traditional) \
     {group, #name, simplified, traditional, 'H', 0, 0, NULL, def, current.name, sizeof(current.name)}
 static const fd2_setting items[] = {
-    STR("paths", game_dir, ".", "游戏数据目录", "遊戲資料目錄"),
+    STR("paths", game_dir, ".", "游戏数据路径", "遊戲資料路徑"),
     STR("paths", save_path, "FD2.SAV", "存档路径", "存檔路徑"),
     INT("launcher", show_on_start, "off", 0, 1, "off|on", 'H', "每次启动时显示设置", "每次啟動時顯示設定"),
     INT("video", window_scale, "3", 1, 8, NULL, 'H', "窗口倍数", "視窗倍數"),

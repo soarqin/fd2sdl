@@ -17,7 +17,8 @@ import struct
 SCHEMA = "fd2-windows-release-inputs-v1"
 CODE_EXTENSIONS = {".c", ".cpp", ".h", ".hpp", ".inl", ".inc", ".ipp", ".tcc", ".cmake", ".in"}
 REQUIRED_SOURCE = {"LICENSE", "README.md", "CMakeLists.txt", "src/main.c",
-                   "src/launcher/launcher.c", "src/launcher/setup_font.c",
+                   "src/game_zip.c", "src/game_zip.h", "src/launcher/launcher.c", "src/launcher/setup_font.c",
+                   "src/launcher/folder.c", "src/launcher/folder.h", "src/launcher/desktop_folder.c",
                    "src/platform/app.h", "src/platform/host.h", "src/platform/windows/main.c",
                    "src/platform/windows/files.c", "src/platform/windows/interrupt.c",
                    "CMake/Application.cmake", "CMake/BuildOptions.cmake",
@@ -25,6 +26,7 @@ REQUIRED_SOURCE = {"LICENSE", "README.md", "CMakeLists.txt", "src/main.c",
                    "data/static/manifest.json", "tools/static_data/generate.py", "tools/static_data/table_schema.py",
                    "src/third_party/nukedopl3.c", "src/third_party/nukedopl3.h",
                    "src/third_party/LICENSE.nukedopl3", "src/third_party/LICENSE.unifont",
+                   "src/third_party/miniz/miniz.c", "src/third_party/miniz/miniz.h", "src/third_party/miniz/LICENSE",
                    "src/third_party/setup-glyphs.hex", "tools/static_data/setup_font.py"}
 # 仅发布说明：main启动/音乐路径与battle_animation的BG/TAI读取，不作第二套runtime校验。
 DOCUMENTED_RESOURCE_FILES = ("ANI.DAT", "BG.DAT", "DATO.DAT", "FDFIELD.DAT", "FDICON.B24",
@@ -214,7 +216,8 @@ def _player_readme() -> bytes:
             "运行需要 Windows x64 和 [Microsoft Visual C++ x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。\n\n"
             "把合法取得的原版资源放到与 `play.cmd` 同一层，然后双击 `play.cmd`，或从 PowerShell 运行 `./play.cmd`。"
             "启动脚本以解压后的包根目录为工作目录，也支持在包根目录下的 `original_game/` 中存放资源。\n\n"
-            "首次启动会显示设置窗口。可在「路径」页编辑或粘贴已有的游戏数据目录，再选择「启动游戏」。"
+            "首次启动会显示设置窗口。在「路径」页可填写游戏数据路径，或点「选择游戏数据 ZIP」。"
+            "ZIP 内的必需文件须位于根目录或同一子目录，包内存档会被忽略。"
             "用 `./play.cmd --setup` 重开设置，或用 `./play.cmd --no-config` 按默认值直接运行。"
             "默认存档写入包根的 `FD2.SAV`。验证旧档请使用副本。\n\n"
             "游戏需要以下 12 个资源文件。\n\n" + resources +

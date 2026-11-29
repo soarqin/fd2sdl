@@ -42,7 +42,7 @@ fd2_web_copy("${fd2_zipjs_SOURCE_DIR}/dist/zip-core.min.js" "zip-core.min.js")
 fd2_web_copy("${fd2_zipjs_SOURCE_DIR}/LICENSE" "LICENSE.zip.js")
 file(GLOB component_licenses RELATIVE "${PROJECT_SOURCE_DIR}" CONFIGURE_DEPENDS
     "${FD2_SRC}/third_party/LICENSE.*" "${FD2_SRC}/third_party/midiseq/LICENSE.*")
-foreach(file IN ITEMS LICENSE THIRD_PARTY_NOTICES.md src/third_party/README.md ${component_licenses})
+foreach(file IN ITEMS LICENSE THIRD_PARTY_NOTICES.md src/third_party/README.md src/third_party/miniz/LICENSE ${component_licenses})
     fd2_web_copy("${PROJECT_SOURCE_DIR}/${file}" "${file}")
 endforeach()
 foreach(file IN ITEMS LICENSE system/lib/libc/musl/COPYRIGHT system/lib/compiler-rt/LICENSE.TXT

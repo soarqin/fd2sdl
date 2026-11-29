@@ -188,7 +188,50 @@ done:
     return result;
 }
 
-int main(void) {
+static int check_zip_startup(const char *expected_error) {
+    int result = 0;
+    char *args[] = {"fd2sdl", "--config", "fixture.cfg", "--map-preview-once", NULL};
+    bool valid = !*expected_error;
+    CHECK(startup_test_app_main(4, args) == 1);
+    CHECK(sdl_init_calls == (unsigned)valid);
+    if (!valid) {
+        CHECK(strstr(SDL_GetError(), expected_error));
+    } else {
+        const char *zip = fd2_get_settings()->game_dir;
+        const char *ani = fd2_asset_path(FD2_ANI);
+        size_t size = 0;
+        CHECK(!fd2_zip_asset(ani, &size));
+        CHECK(fd2_zip_load(zip, true));
+        CHECK(!fd2_zip_load("broken.zip", true));
+        const void *data = fd2_zip_asset(ani, &size);
+        CHECK(data && size == sizeof(archive_bytes) && !memcmp(data, archive_bytes, size));
+        char save[FD2_PATH_SIZE + 32];
+        snprintf(save, sizeof(save), "%s/FD2.SAV", zip);
+        CHECK(!fd2_read_asset_file(save, SIZE_MAX, &size));
+        CHECK(!fd2_open_read("FD2.SAV"));
+        CHECK(fd2_replace_file(zip, "bad", 3, zip) == FD2_REPLACE_FAILED);
+    }
+done:
+    fd2_zip_unmount();
+    return result;
+}
+
+static int check_zip_replacement(void) {
+    int result = 0;
+    CHECK(fd2_zip_load("current.zip", false));
+    size_t size;
+    CHECK(!fd2_zip_asset("current.zip/ANI.DAT", &size));
+    CHECK(SDL_RenamePath("replacement.zip", "current.zip"));
+    CHECK(!fd2_zip_load("current.zip", true));
+    CHECK(strstr(SDL_GetError(), "BG.DAT"));
+done:
+    fd2_zip_unmount();
+    return result;
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--replace-zip")) return check_zip_replacement();
+    if (argc == 2) return check_zip_startup(argv[1]);
     int result = 0, changed_directory = 0;
     char original_directory[2048], output[4096];
     fd2_config_file config = {0};

@@ -8,13 +8,13 @@
 #include <unistd.h>
 
 static fd2_folder_request *callback;
-void fd2_platform_choose_folder(SDL_Window *window, fd2_folder_request *request) {
+void fd2_platform_choose_data(SDL_Window *window, fd2_folder_request *request) {
     (void)window;
     callback = request;
 }
 
 static void select_import(setup *ui, char *path, size_t size) {
-    ui->pending = fd2_folder_open(NULL);
+    ui->pending = fd2_folder_open(NULL, false);
     assert(ui->pending && ui->pending == callback && *callback->staging);
     SDL_strlcpy(path, callback->staging, size);
     for (int i = 0; i < FD2_ASSET_COUNT; ++i) {
@@ -37,6 +37,15 @@ static void check_save_and_discard(void) {
     select_import(&ui, first, sizeof(first));
     perform(&ui, SAVE);
     assert(!ui.done && config.found && !strcmp(ui.saved_game_dir, first));
+    ui.pending = fd2_folder_open(NULL, true);
+    assert(ui.pending && callback == ui.pending);
+    char bad_zip[64];
+    SDL_strlcpy(bad_zip, callback->staging, sizeof(bad_zip));
+    assert(SDL_SaveFile(bad_zip, "bad", 3));
+    fd2_folder_complete(callback, callback->staging, NULL);
+    assert(poll_folder(&ui) && strstr(ui.status, "Cannot read ZIP"));
+    assert(!strcmp(fd2_get_settings()->game_dir, first) && ui.available == FD2_ASSET_COUNT);
+    assert(access(bad_zip, F_OK) != 0 && errno == ENOENT);
     select_import(&ui, failed, sizeof(failed));
     char *path = config.path;
     config.path = "missing/settings.cfg";
@@ -63,11 +72,14 @@ int main(void) {
     char current[32] = "", pending[32] = "", failed[32] = "";
     struct stat info;
     assert(mkdtemp(workspace) && chdir(workspace) == 0);
-    assert(fd2_create_import(current, sizeof(current)));
+    char short_zip_path[sizeof("imports/data-XXXXXX")];
+    assert(!fd2_create_import(short_zip_path, sizeof(short_zip_path), true));
+    assert(access("imports", F_OK) != 0 && errno == ENOENT);
+    assert(fd2_create_import(current, sizeof(current), false));
     assert(strncmp(current, "imports/data-", 13) == 0);
     assert(stat(current, &info) == 0 && S_ISDIR(info.st_mode));
     fd2_config_file config = {0};
-    setup ui = {.config = &config, .pending = fd2_folder_open(NULL)};
+    setup ui = {.config = &config, .pending = fd2_folder_open(NULL, false)};
     assert(ui.pending && ui.pending == callback && strcmp(callback->staging, current));
     SDL_strlcpy(pending, callback->staging, sizeof(pending));
     perform(&ui, EXIT);
@@ -75,16 +87,19 @@ int main(void) {
     assert(stat(pending, &info) == 0 && S_ISDIR(info.st_mode));
     fd2_folder_complete(callback, callback->staging, NULL);
     assert(stat(pending, &info) == -1 && errno == ENOENT);
-    assert(fd2_create_import(pending, sizeof(pending)));
-    fd2_clean_old_imports(current);
+    assert(fd2_create_import(pending, sizeof(pending), false));
+    char current_zip[64];
+    SDL_snprintf(current_zip, sizeof(current_zip), "%s/%s", current, FD2_IMPORT_ZIP);
+    assert(SDL_SaveFile(current_zip, "zip", 3));
+    fd2_clean_old_imports(current_zip);
     assert(stat(pending, &info) == -1 && errno == ENOENT);
     assert(stat(current, &info) == 0 && S_ISDIR(info.st_mode));
-    fd2_discard_import(current);
+    fd2_discard_import(current_zip);
     assert(rmdir("imports") == 0);
 
     check_save_and_discard();
     assert(mkdir("outside", 0700) == 0 && symlink("outside", "imports") == 0);
-    assert(!fd2_create_import(failed, sizeof(failed)) && !failed[0]);
+    assert(!fd2_create_import(failed, sizeof(failed), true) && !failed[0]);
     assert(unlink("imports") == 0 && rmdir("outside") == 0);
     assert(chdir("..") == 0 && rmdir(workspace) == 0);
     return 0;

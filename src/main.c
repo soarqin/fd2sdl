@@ -18,6 +18,9 @@
 
 #include <SDL3/SDL.h>
 #include "platform/app.h"
+#ifndef SDL_PLATFORM_EMSCRIPTEN
+#include "game_zip.h"
+#endif
 
 #include "archive.h"
 #include "version.h"
@@ -949,7 +952,7 @@ static int check_startup_resources(unsigned mode, const char *directory,
             fprintf(errors, u8"  无法读取或格式损坏：%s/%s\n", directory, files[i].name);
     }
     if (failed) {
-        fputs(u8"请核对上列文件，或用 --setup 在启动设置中指定游戏数据目录。\n", errors);
+        fputs(u8"请核对上列文件，或用 --setup 在启动设置中指定游戏数据路径。\n", errors);
         fputs("不需要 FD2.EXE；程序不会下载或修改原版数据。\n", errors);
     }
     return failed ? -1 : 0;
@@ -974,7 +977,7 @@ static int play_app_prologue(fd2_vga *vga,const fd2_archive *fdother,
     return result;
 }
 
-int fd2_app_main(int argc, char **argv) {
+static int run_app(int argc, char **argv) {
     fd2_config_file config;
     if (!fd2_config_open(&config, &argc, argv)) {
         fprintf(stderr, "%s\n", SDL_GetError());
@@ -989,7 +992,8 @@ int fd2_app_main(int argc, char **argv) {
     fd2_input_install_interrupt_handlers();
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
     SDL_Window *win = NULL;
-    if (fd2_setup_requested(&config, argc > 1)) {
+    bool setup = fd2_setup_requested(&config, argc > 1);
+    if (setup) {
         int launch = fd2_launcher_run(&config, &win);
         if (launch <= 0) {
             fd2_config_close(&config);
@@ -1021,7 +1025,15 @@ int fd2_app_main(int argc, char **argv) {
             ? STARTUP_FIELD
         : prologue_preview || prologue_preview_once ? STARTUP_PROLOGUE
         : STARTUP_TITLE;
-    if (check_startup_resources(startup_mode, fd2_get_settings()->game_dir, stderr) != 0) {
+    const char *game_dir = fd2_get_settings()->game_dir;
+#ifndef SDL_PLATFORM_EMSCRIPTEN
+    /* 设置页已挂载用户点击启动时校验的那一份资源。 */
+    if (!setup && fd2_asset_source_is_file(game_dir) && !fd2_zip_load(game_dir, true)) {
+        fprintf(stderr, "无法读取原版数据 ZIP：%s\n%s\n", game_dir, SDL_GetError());
+        return 1;
+    }
+#endif
+    if (check_startup_resources(startup_mode, game_dir, stderr) != 0) {
         if (win) { SDL_DestroyWindow(win); SDL_Quit(); }
         return 1;
     }
@@ -1342,4 +1354,12 @@ cleanup:
     SDL_DestroyWindow(win);
     SDL_Quit();
     return rc == 0 ? 0 : rc == 2 ? 2 : 1;
+}
+
+int fd2_app_main(int argc, char **argv) {
+    int result = run_app(argc, argv);
+#ifndef SDL_PLATFORM_EMSCRIPTEN
+    fd2_zip_unmount();
+#endif
+    return result;
 }

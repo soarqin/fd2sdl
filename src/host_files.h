@@ -7,6 +7,8 @@ extern "C" {
 /* 返回已解析且在资源树外的 PCM 取证目录；调用方用 free 释放。 */
 char *fd2_capture_directory(const char *path, const char *game_dir);
 FILE *fd2_open_read(const char *path);
+/* 资源读取可使用已挂载的 ZIP。调用方用 SDL_free 释放；配置和存档用 fd2_open_read。 */
+void *fd2_read_asset_file(const char *path, size_t maximum, size_t *size);
 typedef enum {
     FD2_REPLACE_UNSYNCED = -2, /* 目标已替换，但目录同步失败。 */
     FD2_REPLACE_FAILED = -1,   /* 目标未替换。 */

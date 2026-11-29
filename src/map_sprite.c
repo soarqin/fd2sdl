@@ -7,7 +7,6 @@
 #include "host_files.h"
 #include "map_sprite.h"
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -38,23 +37,10 @@ int fd2_map_sprite_bank_open(fd2_map_sprite_bank *bank, const char *path) {
     if (!bank) return -1;
     memset(bank, 0, sizeof(*bank));
     if (!path) return -1;
-    FILE *f = fd2_open_read(path);
-    if (!f) return -1;
-    long sz;
-    if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) <= 8 ||
-        (uintmax_t)sz > UINT32_MAX || fseek(f, 0, SEEK_SET) != 0) {
-        fclose(f);
-        return -1;
-    }
-
-    uint8_t *data = malloc((size_t)sz);
-    if (!data) { fclose(f); return -1; }
-    if (fread(data, 1, (size_t)sz, f) != (size_t)sz) {
-        free(data);
-        fclose(f);
-        return -1;
-    }
-    fclose(f);
+    size_t sz;
+    uint8_t *data = fd2_read_asset_file(path, UINT32_MAX, &sz);
+    if (!data) return -1;
+    if (sz <= 8) { SDL_free(data); return -1; }
 
     size_t count = 0;
     size_t table_offset = 0;
@@ -64,22 +50,22 @@ int fd2_map_sprite_bank_open(fd2_map_sprite_bank *bank, const char *path) {
      * u16 width, u16 height, u16 frame_count, u32 offsets[]。
      * FD2.EXE 会按 actor id 从这里复制 12 帧到可变的 FD2.TMP 缓存；
      * 完整开场跨三个 stage，不能依赖最后一次运行遗留的 TMP 内容。 */
-    if ((size_t)sz >= 10 && rd_u16_le(data) == 24 && rd_u16_le(data + 2) == 24) {
+    if (sz >= 10 && rd_u16_le(data) == 24 && rd_u16_le(data + 2) == 24) {
         count = rd_u16_le(data + 4);
         table_offset = 6;
-        if (count == 0 || table_offset + count * 4u > (size_t)sz) {
-            free(data);
+        if (count == 0 || table_offset + count * 4u > sz) {
+            SDL_free(data);
             return -1;
         }
         first = rd_u32_le(data + table_offset);
         if (first < table_offset + count * 4u) {
-            free(data);
+            SDL_free(data);
             return -1;
         }
     } else {
         first = rd_u32_le(data);
         if (first < 4u || first >= (uint32_t)sz) {
-            free(data);
+            SDL_free(data);
             return -1;
         }
         /* FD2.TMP 是运行期缓存。其表项可能按 class 重排，逐项以 RLE
@@ -87,23 +73,23 @@ int fd2_map_sprite_bank_open(fd2_map_sprite_bank *bank, const char *path) {
         for (size_t pos = 0; pos <= first - 4u; pos += 4) {
             uint32_t off = rd_u32_le(data + pos);
             if (off == 0 || off < first || off >= (uint32_t)sz) break;
-            if (!fd2_image_read_rle_frame(NULL, 24, 24, data + off, (size_t)sz - off)) break;
+            if (!fd2_image_read_rle_frame(NULL, 24, 24, data + off, sz - off)) break;
             count++;
         }
     }
     if (count == 0 || count > SIZE_MAX / (24u * 24u)) {
-        free(data);
+        SDL_free(data);
         return -1;
     }
 
     uint32_t *offsets = malloc(count * sizeof(*offsets));
-    if (!offsets) { free(data); return -1; }
+    if (!offsets) { SDL_free(data); return -1; }
     for (size_t i = 0; i < count; i++) {
         uint32_t off = rd_u32_le(data + table_offset + i * 4u);
         if (off < first || off >= (uint32_t)sz ||
             (table_offset && i && off <= offsets[i - 1])) {
             free(offsets);
-            free(data);
+            SDL_free(data);
             return -1;
         }
         offsets[i] = off;
@@ -116,24 +102,24 @@ int fd2_map_sprite_bank_open(fd2_map_sprite_bank *bank, const char *path) {
     uint8_t *decoded_frames = calloc(1, decoded_size);
     if (!decoded_frames) {
         free(offsets);
-        free(data);
+        SDL_free(data);
         return -1;
     }
     for (size_t i = 0; i < count; i++) {
         uint32_t start = offsets[i];
         /* B24 的下一偏移界定当前帧；TMP 的表项可重复或重排。 */
-        size_t end = table_offset && i + 1 < count ? offsets[i + 1] : (size_t)sz;
+        size_t end = table_offset && i + 1 < count ? offsets[i + 1] : sz;
         if (!fd2_image_read_rle_frame(decoded_frames + i * 24u * 24u,
                                       24, 24, data + start, end - start)) {
             free(decoded_frames);
             free(offsets);
-            free(data);
+            SDL_free(data);
             return -1;
         }
     }
 
     bank->data = data;
-    bank->size = (size_t)sz;
+    bank->size = sz;
     bank->offsets = offsets;
     bank->decoded_frames = decoded_frames;
     bank->frame_count = count;
@@ -142,7 +128,7 @@ int fd2_map_sprite_bank_open(fd2_map_sprite_bank *bank, const char *path) {
 
 void fd2_map_sprite_bank_close(fd2_map_sprite_bank *bank) {
     if (!bank) return;
-    free(bank->data);
+    SDL_free(bank->data);
     free(bank->offsets);
     free(bank->decoded_frames);
     memset(bank, 0, sizeof(*bank));

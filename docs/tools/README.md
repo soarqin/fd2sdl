@@ -28,20 +28,22 @@ Linux 的独立窗口烟测需要 X11 和 XTest 开发库及 `xvfb-run`／`xauth
 
 ### Web 资源与存档回归
 
-在 [Web 构建](platforms.md#web-构建与本地预览)的配置命令中加 `-DBUILD_TESTING=ON`。启用测试时需要 Node.js 22 或更新版本。`web_game_data` 用合成 ZIP 检查资源选择、解压和 CRC 校验。`web_game_save` 模拟两个标签页争用存档和存储不可用的情况。实际浏览器通过回环 HTTP 打开页面，从 ZIP 分别进入「启动设置」和「开始游戏」，检查「仅保存」后的配置、第二个标签页的占用提示、场景内保存和刷新恢复。
+在 [Web 构建](platforms.md#web-构建与本地预览)的配置命令中加 `-DBUILD_TESTING=ON`。启用测试时需要 Node.js 22 或更新版本。`web_game_data` 用合成 ZIP 检查资源选择、解压和 CRC 校验。`web_game_save` 模拟两个标签页争用存档和存储不可用的情况。浏览器启动器回归覆盖 ZIP 导入、刷新恢复、重新上传和保存失败，以及配置保存、存档锁和进入游戏后的键盘输入。
 
 ```text
 ctest --test-dir build/wasm -N
 ctest --test-dir build/wasm --output-on-failure --no-tests=error
 ```
 
-单独复测浏览器启动器需要 Playwright CLI 和 Chromium。以下命令在本机回环地址打开独立浏览器，静音检查设置持久化、标签页锁和进入游戏后的键盘输入。ZIP 和截图保留在本机。
+单独复测浏览器启动器需要 Playwright CLI 和 Chromium。以下命令在本机回环地址打开独立浏览器，静音执行上述检查。ZIP 和截图保留在本机。
 
 ```bash
 python tests/platform/web/launcher_browser.py build/wasm/web /path/to/game-data.zip build/browser-launcher
 ```
 
 ## 配置与引导回归
+
+原生 `game_zip` 用合成 ZIP 检查根目录、多层子目录、缺件、重复文件、CRC 校验和忽略包内存档。
 
 CTest 为所有用例设置 `FD2SDL_CONFIG=none`。正常运行和手工测试可用 `--no-config` 隔离本机配置。原版对照工具在 SDL 候选的实际命令行加入该参数，在进程收据的 `settings_identity` 记录 `none`。此时采用默认规则，含第 23 章招募和 30 级经验归零修正。涉及这两条分支的对照需要记录所用规则和对应原版字节。专测启动设置时，收据记录所选文件的解析路径及启动前 SHA-256，首次创建的文件其摘要为 `null`。
 

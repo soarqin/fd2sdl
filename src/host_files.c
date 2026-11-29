@@ -2,8 +2,55 @@
 #include "host_files.h"
 #include "platform/host.h"
 #include "settings.h"
+#ifndef SDL_PLATFORM_EMSCRIPTEN
+#include "game_zip.h"
+#endif
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+
+void *fd2_read_asset_file(const char *path, size_t maximum, size_t *size) {
+    if (!path) { errno = EINVAL; return NULL; }
+#ifndef SDL_PLATFORM_EMSCRIPTEN
+    size_t length;
+    const void *asset = fd2_zip_asset(path, &length);
+    if (asset) {
+        if (length > maximum) { errno = EINVAL; return NULL; }
+        void *bytes = SDL_malloc(length);
+        if (!bytes) { errno = ENOMEM; return NULL; }
+        memcpy(bytes, asset, length);
+        *size = length;
+        return bytes;
+    }
+#endif
+    FILE *file = fd2_open_read(path);
+    if (!file) return NULL;
+    long length_on_disk;
+    if (fseek(file, 0, SEEK_END) != 0 || (length_on_disk = ftell(file)) < 0 ||
+        fseek(file, 0, SEEK_SET) != 0) {
+        int error = errno;
+        fclose(file);
+        errno = error;
+        return NULL;
+    }
+    if ((uintmax_t)length_on_disk > maximum) {
+        fclose(file);
+        errno = EINVAL;
+        return NULL;
+    }
+    size_t length_to_read = (size_t)length_on_disk;
+    void *bytes = SDL_malloc(length_to_read ? length_to_read : 1);
+    if (!bytes) { fclose(file); errno = ENOMEM; return NULL; }
+    size_t got = fread(bytes, 1, length_to_read, file);
+    int closed = fclose(file);
+    if (got != length_to_read || closed != 0) {
+        SDL_free(bytes);
+        errno = EIO;
+        return NULL;
+    }
+    *size = length_to_read;
+    return bytes;
+}
 
 char *fd2_parent_directory(const char *path) {
     const char *name = fd2_filename(path);

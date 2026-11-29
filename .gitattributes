@@ -10,3 +10,6 @@
 /tools/fixtures/f4_pixel_kernels.json text eol=crlf
 
 /src/platform/android/gradlew text eol=lf
+
+# 保留 miniz 上游发布包中的源码和许可原始字节。
+/src/third_party/miniz/** -text

@@ -21,9 +21,11 @@ function read(bytes) {
 }
 
 const files = await read(await makeZip([
-    ["原版/ani.dat", "animations"], ["原版/FDFIELD.DAT", "map data"],
-    ["原版/anı.dat", "ignore non-ASCII lookalikes"],
-    ["原版/FD2.SAV", "ignore saves"], ["原版/FD2.EXE", "ignore executables"]
+    ["partial/ANI.DAT", "incomplete directory"],
+    ["partial/ani.dat", "redundant backup"],
+    ["./原版/深层/ani.dat", "animations"], ["原版/深层/FDFIELD.DAT", "map data"],
+    ["原版/深层/anı.dat", "ignore non-ASCII lookalikes"],
+    ["原版/深层/FD2.SAV", "ignore saves"], ["原版/深层/FD2.EXE", "ignore executables"]
 ]));
 assert.deepEqual([...files.keys()], required);
 assert.equal(new TextDecoder().decode(files.get("FDFIELD.DAT")), "map data");

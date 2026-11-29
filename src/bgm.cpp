@@ -26,14 +26,14 @@
 #include "bgm.h"
 #include "bios_clock.h"
 
+#include <SDL3/SDL_stdinc.h>
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <new>
-#include <vector>
 
 #include "third_party/nukedopl3.h"
 #include "third_party/opl_models.h"
@@ -303,36 +303,24 @@ static std::array<uint8_t,14> instrument_payload(const AilInstrument &i) {
 
 static bool load_ail_bank(const char *path,
                           std::array<AilInstrument, kMaxInstruments> &out) {
-    FILE *file = path ? fd2_open_read(path) : nullptr;
-    if (!file) return false;
-    std::fseek(file, 0, SEEK_END);
-    long length = std::ftell(file);
-    std::rewind(file);
-    if (length <= 0) {
-        std::fclose(file);
-        return false;
-    }
-    std::vector<uint8_t> data;
-    if(static_cast<size_t>(length)>data.max_size()){std::fclose(file);return false;}
-    try{data.resize(static_cast<size_t>(length));}
-    catch(const std::bad_alloc&){std::fclose(file);return false;}
-    bool ok = std::fread(data.data(), 1, data.size(), file) == data.size();
-    std::fclose(file);
-    if (!ok) return false;
+    size_t size;
+    std::unique_ptr<void, decltype(&SDL_free)> buffer(fd2_read_asset_file(path, SIZE_MAX, &size), SDL_free);
+    if (!buffer) return false;
+    const auto *data = static_cast<const uint8_t *>(buffer.get());
 
     size_t pos = 0;
     size_t count = 0;
-    while (pos + 6 <= data.size()) {
+    while (size - pos >= 6) {
         uint8_t patch = data[pos];
         uint8_t bank = data[pos + 1];
-        uint32_t offset = rd32(data.data() + pos + 2);
+        uint32_t offset = rd32(data + pos + 2);
         pos += 6;
         if (patch == 0xff || bank == 0xff) break;
-        if (offset > data.size() || data.size() - offset < 14 || rd16(data.data() + offset) != 14)
+        if (offset > size || size - offset < 14 || rd16(data + offset) != 14)
             return false;
         int index = instrument_index(patch, bank);
         if (index < 0 || static_cast<size_t>(index) >= out.size()) continue;
-        const uint8_t *raw = data.data() + offset;
+        const uint8_t *raw = data + offset;
         out[static_cast<size_t>(index)]=decode_instrument(raw);
         count++;
     }

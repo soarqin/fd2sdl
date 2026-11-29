@@ -17,7 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class GameActivity extends SDLActivity {
-    private static final int PICK_TREE = 4202;
+    private static final int PICK_DATA = 4202;
     private Import pending;
     private static native void requestRedraw();
 
@@ -37,24 +37,34 @@ public final class GameActivity extends SDLActivity {
         final long request;
         final File output;
         final String[] names;
+        final int maxZipBytes;
 
-        Import(long request, String path, String[] names) {
+        Import(long request, String path, String[] names, int maxZipBytes) {
             this.request = request;
             this.output = new File(path);
             this.names = names;
+            this.maxZipBytes = maxZipBytes;
         }
     }
 
     // 从 SDL 线程进入；系统选择器和 pending 只在 Activity 的 UI 线程访问。
-    public void chooseFolder(long request, String path, String[] names) {
+    public void chooseData(long request, String path, String[] names, int maxZipBytes) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed() || pending != null) {
                 finishImport(request, false, "File picker unavailable");
                 return;
             }
-            pending = new Import(request, path, names);
+            pending = new Import(request, path, names, maxZipBytes);
             try {
-                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_TREE);
+                Intent picker = new Intent(maxZipBytes == 0 ? Intent.ACTION_OPEN_DOCUMENT_TREE :
+                        Intent.ACTION_OPEN_DOCUMENT);
+                if (maxZipBytes != 0) {
+                    picker.addCategory(Intent.CATEGORY_OPENABLE);
+                    picker.setType("*/*");
+                    picker.putExtra(Intent.EXTRA_MIME_TYPES,
+                            new String[]{"application/zip", "application/x-zip-compressed"});
+                }
+                startActivityForResult(picker, PICK_DATA);
             } catch (RuntimeException error) {
                 pending = null;
                 finishImport(request, false, error.toString());
@@ -71,21 +81,25 @@ public final class GameActivity extends SDLActivity {
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
-        if (code != PICK_TREE) {
+        if (code != PICK_DATA) {
             super.onActivityResult(code, result, data);
             return;
         }
         Import job = pending;
         pending = null;
         if (job == null) return;
-        Uri tree = data == null ? null : data.getData();
-        if (result != RESULT_OK || tree == null) {
+        Uri source = data == null ? null : data.getData();
+        if (result != RESULT_OK || source == null) {
             finishImport(job.request, false, null);
             return;
         }
         new Thread(() -> {
             try {
-                importTree(getContentResolver(), tree, job);
+                if (job.maxZipBytes != 0) {
+                    copyFile(getContentResolver(), source, job.output, new byte[32768], job.maxZipBytes);
+                } else {
+                    importTree(getContentResolver(), source, job);
+                }
                 finishImport(job.request, true, null);
             } catch (IOException | RuntimeException error) {
                 finishImport(job.request, false, error.toString());
@@ -115,18 +129,24 @@ public final class GameActivity extends SDLActivity {
         for (String name : job.names) {
             Uri uri = files.get(name);
             if (uri == null) throw new IOException("Missing " + name);
-            try (InputStream input = resolver.openInputStream(uri);
-                 FileOutputStream out = new FileOutputStream(new File(job.output, name))) {
-                if (input == null) throw new IOException("Cannot open " + name);
-                int length;
-                long total = 0;
-                while ((length = input.read(buffer)) != -1) {
-                    out.write(buffer, 0, length);
-                    total += length;
-                }
-                if (total == 0) throw new IOException("Empty " + name);
-                out.getFD().sync();
+            copyFile(resolver, uri, new File(job.output, name), buffer, Long.MAX_VALUE);
+        }
+    }
+
+    private static void copyFile(ContentResolver resolver, Uri source, File file, byte[] buffer, long limit)
+            throws IOException {
+        try (InputStream input = resolver.openInputStream(source);
+             FileOutputStream out = new FileOutputStream(file)) {
+            if (input == null) throw new IOException("Cannot open " + file.getName());
+            int length;
+            long total = 0;
+            while ((length = input.read(buffer)) != -1) {
+                if (length > limit - total) throw new IOException("ZIP exceeds 128 MiB");
+                out.write(buffer, 0, length);
+                total += length;
             }
+            if (total == 0) throw new IOException("Empty " + file.getName());
+            out.getFD().sync();
         }
     }
 }

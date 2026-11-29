@@ -11,6 +11,9 @@ target_link_libraries(fd2_startup_resources_test PRIVATE fd2_launcher ${FD2SDL_S
 add_test(NAME startup_resources COMMAND fd2_startup_resources_test)
 set_tests_properties(startup_resources PROPERTIES TIMEOUT 30
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_test(NAME game_zip COMMAND ${Python3_EXECUTABLE} -B
+    "${PROJECT_SOURCE_DIR}/tests/game_zip_test.py" $<TARGET_FILE:fd2_startup_resources_test>)
+set_tests_properties(game_zip PROPERTIES TIMEOUT 30)
 
 add_test(NAME field_play_input_harness COMMAND ${Python3_EXECUTABLE} -B
     "${PROJECT_SOURCE_DIR}/tests/platform/windows/field_play_input_test.py" --self-test)

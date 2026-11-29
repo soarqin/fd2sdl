@@ -1,7 +1,50 @@
 const maxZipBytes = 128 * 1024 * 1024;
 const maxEntries = 4096;
+const currentUpload = "current";
+
+async function accessGameData(mode, operation) {
+    const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open("fd2sdl-game-data", 1);
+        request.onupgradeneeded = () => request.result.createObjectStore("uploads");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+    try {
+        return await new Promise((resolve, reject) => {
+            const transaction = db.transaction("uploads", mode);
+            const request = operation(transaction.objectStore("uploads"));
+            transaction.oncomplete = () => resolve(request.result);
+            transaction.onabort = () => reject(transaction.error);
+        });
+    } finally {
+        db.close();
+    }
+}
+
+export async function restoreGameData(requiredNames) {
+    const saved = await accessGameData("readonly", store => store.get(currentUpload));
+    if (!saved) return undefined;
+    const { name, files } = saved;
+    if (typeof name !== "string" || !(files instanceof Map) || files.size !== requiredNames.length) {
+        throw new Error("已保存的游戏数据不完整。");
+    }
+    let total = 0;
+    for (const required of requiredNames) {
+        const bytes = files.get(required);
+        if (!(bytes instanceof Uint8Array) || !bytes.length) throw new Error("已保存的游戏数据不完整。");
+        total += bytes.length;
+    }
+    if (total > maxZipBytes) throw new Error("已保存的游戏数据超过 128 MiB。");
+    return saved;
+}
+
+export function rememberGameData(name, files) {
+    // 一次事务替换整套资源。只保存已解包的必需文件。
+    return accessGameData("readwrite", store => store.put({ name, files }, currentUpload));
+}
 
 export async function readGameData(blob, requiredNames, zip) {
+    if (!zip?.ZipReader) throw new Error("ZIP 读取器加载失败。请刷新页面后重试。");
     if (blob.size > maxZipBytes) throw new Error("ZIP 超过 128 MiB。");
     const reader = new zip.ZipReader(new zip.BlobReader(blob), { useWebWorkers: false });
     try {
@@ -23,8 +66,8 @@ export async function readGameData(blob, requiredNames, zip) {
                 const directory = parts.join("/");
                 if (!directories.has(directory)) directories.set(directory, new Map());
                 const entries = directories.get(directory);
-                if (entries.has(name)) throw new Error(`同一目录内有重复的资源文件 ${name}。`);
-                entries.set(name, entry);
+                // 重名只影响这个目录；其他目录仍可提供完整的一套。
+                entries.set(name, entries.has(name) ? null : entry);
             }
         } catch (error) {
             throw new Error(`无法读取 ZIP。${error.message}`, { cause: error });
@@ -37,6 +80,9 @@ export async function readGameData(blob, requiredNames, zip) {
             let closest = new Map();
             for (const entries of directories.values()) {
                 if (entries.size > closest.size) closest = entries;
+            }
+            for (const [name, entry] of closest) {
+                if (entry === null) throw new Error(`同一目录内有重复的资源文件 ${name}。`);
             }
             const missing = requiredNames.filter(name => !closest.has(name));
             const empty = requiredNames.filter(name => closest.has(name) &&
@@ -51,6 +97,9 @@ export async function readGameData(blob, requiredNames, zip) {
         let totalBytes = 0;
         for (const [name, entry] of entries) {
             if (entry.encrypted) throw new Error(`必需文件 ${name} 已加密。请使用无密码 ZIP。`);
+            if (entry.compressionMethod !== 0 && entry.compressionMethod !== 8) {
+                throw new Error(`必需文件 ${name} 的压缩方式不受支持。请使用存储或 Deflate。`);
+            }
             totalBytes += entry.uncompressedSize;
         }
         if (!Number.isSafeInteger(totalBytes) || totalBytes > maxZipBytes) {
@@ -60,8 +109,7 @@ export async function readGameData(blob, requiredNames, zip) {
         const files = new Map();
         for (const [name, entry] of entries) {
             try {
-                const bytes = await entry.getData(new zip.Uint8ArrayWriter(), { checkSignature: true });
-                files.set(name, bytes);
+                files.set(name, await entry.getData(new zip.Uint8ArrayWriter(), { checkSignature: true }));
             } catch (error) {
                 throw new Error(`无法解压或校验 ${name}。请重新压缩原版文件。`, { cause: error });
             }

@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 const web = resolve(process.argv[2]);
 const zipModule = await import(pathToFileURL(join(web, "zip-core.min.js")));
 const zip = zipModule.default ?? globalThis.zip;
-const { readGameData } = await import(pathToFileURL(join(web, "game-data.mjs")));
+const { readGameData, readGameDirectory } = await import(pathToFileURL(join(web, "game-data.mjs")));
 const required = ["ANI.DAT", "FDFIELD.DAT"];
 
 async function makeZip(entries, options = { level: 0 }) {
@@ -49,3 +49,25 @@ const offset = Buffer.from(corrupt).indexOf("corrupt me");
 assert.ok(offset >= 0);
 corrupt[offset] ^= 1;
 await assert.rejects(read(corrupt), /无法解压或校验 ANI\.DAT/);
+
+function directoryFile(path, text) {
+    const file = new File([text], path.split("/").at(-1));
+    return Object.assign(file, { webkitRelativePath: path });
+}
+
+const ani = directoryFile("原版/ani.dat", "animations");
+const map = directoryFile("原版/FDFIELD.DAT", "map data");
+const folder = await readGameDirectory([ani, map, directoryFile("原版/FD2.SAV", "ignored"),
+    directoryFile("原版/backup/ANI.DAT", "ignored"), directoryFile("原版/anı.dat", "ignored")], required);
+assert.equal(folder.name, "原版");
+assert.deepEqual([...folder.files.keys()], required);
+assert.equal(new TextDecoder().decode(folder.files.get("ANI.DAT")), "animations");
+await assert.rejects(readGameDirectory([ani, directoryFile("原版/nested/FDFIELD.DAT", "map")], required),
+    /缺少必需文件 FDFIELD\.DAT/);
+await assert.rejects(readGameDirectory([ani, directoryFile("原版/FDFIELD.DAT", "")], required),
+    /必需文件为空 FDFIELD\.DAT/);
+await assert.rejects(readGameDirectory([ani, map, directoryFile("原版/ANI.DAT", "duplicate")], required),
+    /重复的资源文件 ANI\.DAT/);
+await assert.rejects(readGameDirectory([ani, {
+    name: "FDFIELD.DAT", webkitRelativePath: "原版/FDFIELD.DAT", size: 128 * 1024 * 1024
+}], required), /总大小超过 128 MiB/);

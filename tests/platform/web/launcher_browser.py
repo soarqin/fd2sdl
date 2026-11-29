@@ -1,4 +1,4 @@
-"""Run the browser launcher with a local ZIP and an isolated Playwright CLI session."""
+"""Run both browser pickers with an isolated Playwright CLI session."""
 import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -44,7 +44,24 @@ with ZipFile(probe, "w") as package:
     for name in DOCUMENTED_RESOURCE_FILES:
         package.writestr("probe/" + name, b"sample")
     package.writestr("probe/FD2.SAV", b"ignore this save")
+directory = work / "原版资料"
+directory.mkdir()
+with ZipFile(archive) as package:
+    directories = {}
+    for item in package.infolist():
+        parent, _, name = item.filename.replace("\\", "/").rpartition("/")
+        if name.upper() in DOCUMENTED_RESOURCE_FILES:
+            directories.setdefault(parent, {})[name.upper()] = item
+    assets, = (items for items in directories.values() if len(items) == len(DOCUMENTED_RESOURCE_FILES))
+    assert sum(item.file_size for item in assets.values()) <= 128 * 1024 * 1024
+    for name, item in assets.items():
+        (directory / name.lower()).write_bytes(package.read(item))
+(directory / "FD2.SAV").write_bytes(b"ignore this save")
+incomplete = work / "missing-assets"
+incomplete.mkdir()
+(incomplete / "ANI.DAT").write_bytes(b"incomplete replacement")
 for token, value in (("PROBE_ZIP_PATH", str(probe)), ("GAME_ZIP_PATH", str(archive)),
+                     ("GAME_DIRECTORY_PATH", str(directory)), ("INCOMPLETE_DIRECTORY_PATH", str(incomplete)),
                      ("REQUIRED_NAMES", DOCUMENTED_RESOURCE_FILES), ("SCREENSHOT_PATH", str(work / "settings.png"))):
     case = case.replace(token, json.dumps(value))
 (work/"case.js").write_text(case, encoding="utf-8")
@@ -56,9 +73,9 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
         subprocess.run([*base, "open", f"http://127.0.0.1:{server.server_port}/", "--config", str(work/"config.json")],
                        cwd=work, timeout=45, check=True)
         result = subprocess.run([*base, "run-code", "--filename", str(work/"case.js")],
-                                cwd=work, timeout=90, check=True, capture_output=True, encoding="utf-8")
+                                cwd=work, timeout=90, capture_output=True, encoding="utf-8")
         (work / "case.log").write_text(result.stdout + result.stderr, encoding="utf-8")
-        if "### Result\n" not in result.stdout:
+        if result.returncode or "### Result\n" not in result.stdout:
             raise RuntimeError(f"Browser case did not finish. See {work / 'case.log'}")
         print(result.stdout.split("### Result\n", 1)[1].split("\n###", 1)[0].strip())
     finally:

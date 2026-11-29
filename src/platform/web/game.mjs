@@ -1,8 +1,8 @@
-import { readGameData, rememberGameData, restoreGameData } from "./game-data.mjs";
+import { readGameData, readGameDirectory, rememberGameData, restoreGameData } from "./game-data.mjs";
 import { withGameSave } from "./game-save.mjs";
 
-const input = document.querySelector("#game-zip");
-const reupload = document.querySelector("#reupload");
+const chooseDirectory = document.querySelector("#choose-directory");
+const chooseZip = document.querySelector("#choose-zip");
 const settings = document.querySelector("#settings");
 const start = document.querySelector("#start");
 const canvas = document.querySelector("#canvas");
@@ -29,33 +29,43 @@ async function setupGame() {
 
     let files;
     function setBusy(busy) {
-        input.disabled = reupload.disabled = busy;
+        chooseDirectory.disabled = chooseZip.disabled = busy;
         settings.disabled = start.disabled = busy || !files;
-        document.querySelector("#zip-picker").hidden = Boolean(files);
-        reupload.hidden = !files;
     }
-    reupload.addEventListener("click", () => input.click());
-    input.addEventListener("change", async () => {
-        const file = input.files[0];
-        if (!file) return;
-        setBusy(true);
-        input.value = "";
-        status.textContent = "正在检查并解压 ZIP……";
-        try {
-            files = await readGameData(file, requiredNames, globalThis.zip);
+    function bindPicker(button, input, checking, read) {
+        button.addEventListener("click", () => input.click());
+        input.addEventListener("change", async () => {
+            const selection = Array.from(input.files);
+            input.value = "";
+            if (button.disabled || !selection.length) return;
+            setBusy(true);
+            status.textContent = checking;
             try {
-                await rememberGameData(file.name, files);
-                status.textContent = `已保存游戏数据：${file.name}`;
+                const data = await read(selection);
+                files = data.files;
+                try {
+                    await rememberGameData(data.name, files);
+                    status.textContent = `已保存游戏数据：${data.name}`;
+                } catch (error) {
+                    console.warn(error);
+                    status.textContent = `${data.name} 已通过检查，但浏览器未能保存。本次导入仅在当前页面可用。`;
+                }
             } catch (error) {
                 console.warn(error);
-                status.textContent = `${file.name} 已通过检查，但浏览器未能保存。本次导入仅在当前页面可用。`;
+                status.textContent = files ? `${error.message}\n仍可使用上次导入的游戏数据。` : error.message;
+            } finally {
+                setBusy(false);
             }
-        } catch (error) {
-            console.warn(error);
-            status.textContent = files ? `${error.message}\n仍可使用上次导入的游戏数据。` : error.message;
-        } finally {
-            setBusy(false);
-        }
+        });
+    }
+    const directory = document.querySelector("#game-directory");
+    if ("webkitdirectory" in directory) {
+        bindPicker(chooseDirectory, directory, "正在检查游戏数据目录……",
+            selection => readGameDirectory(selection, requiredNames));
+        chooseDirectory.hidden = false;
+    }
+    bindPicker(chooseZip, document.querySelector("#game-zip"), "正在检查并解压 ZIP……", async ([file]) => {
+        return { name: file.name, files: await readGameData(file, requiredNames, globalThis.zip) };
     });
 
     async function play(savePath, persistent, showSettings) {
@@ -105,10 +115,10 @@ async function setupGame() {
     try {
         const saved = await restoreGameData(requiredNames);
         if (saved) files = saved.files;
-        status.textContent = saved ? `已读取游戏数据：${saved.name}` : "等待选择 ZIP。";
+        status.textContent = saved ? `已读取游戏数据：${saved.name}` : "请选择游戏数据。";
     } catch (error) {
         console.warn(error);
-        status.textContent = "无法读取已保存的游戏数据。请选择 ZIP。";
+        status.textContent = "无法读取已保存的游戏数据。请重新选择游戏数据。";
     } finally {
         setBusy(false);
     }

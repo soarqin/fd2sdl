@@ -14,8 +14,10 @@ void fd2_platform_choose_data(SDL_Window *window, fd2_folder_request *request) {
 }
 
 static void select_import(setup *ui, char *path, size_t size) {
-    ui->pending = fd2_folder_open(NULL, false);
+    open_page(ui, PATHS);
+    activate_row(ui);
     assert(ui->pending && ui->pending == callback && *callback->staging);
+    assert(!callback->zip && !ui->editing);
     SDL_strlcpy(path, callback->staging, size);
     for (int i = 0; i < FD2_ASSET_COUNT; ++i) {
         char asset[128];
@@ -37,8 +39,9 @@ static void check_save_and_discard(void) {
     select_import(&ui, first, sizeof(first));
     perform(&ui, SAVE);
     assert(!ui.done && config.found && !strcmp(ui.saved_game_dir, first));
-    ui.pending = fd2_folder_open(NULL, true);
-    assert(ui.pending && callback == ui.pending);
+    ui.index = 1;
+    activate_row(&ui);
+    assert(ui.pending && callback == ui.pending && callback->zip && !ui.editing);
     char bad_zip[64];
     SDL_strlcpy(bad_zip, callback->staging, sizeof(bad_zip));
     assert(SDL_SaveFile(bad_zip, "bad", 3));

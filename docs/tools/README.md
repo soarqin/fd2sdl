@@ -28,7 +28,7 @@ Linux 的独立窗口烟测需要 X11 和 XTest 开发库及 `xvfb-run`／`xauth
 
 ### Web 资源与存档回归
 
-在 [Web 构建](platforms.md#web-构建与本地预览)的配置命令中加 `-DBUILD_TESTING=ON`。启用测试时需要 Node.js 22 或更新版本。`web_game_data` 用合成 ZIP 检查资源选择、解压和 CRC 校验。`web_game_save` 模拟两个标签页争用存档和存储不可用的情况。浏览器启动器回归覆盖 ZIP 导入、刷新恢复、重新上传和保存失败，以及配置保存、存档锁和进入游戏后的键盘输入。
+在 [Web 构建](platforms.md#web-构建与本地预览)的配置命令中加 `-DBUILD_TESTING=ON`。启用测试时需要 Node.js 22 或更新版本。`web_game_data` 检查目录资源选择、ZIP 解压和 CRC 校验。`web_game_save` 模拟两个标签页争用存档和存储不可用的情况。浏览器启动器回归覆盖目录和 ZIP 导入、刷新恢复、资源替换和保存失败，以及配置保存、存档锁和进入游戏后的键盘输入。
 
 ```text
 ctest --test-dir build/wasm -N
@@ -47,7 +47,7 @@ python tests/platform/web/launcher_browser.py build/wasm/web /path/to/game-data.
 
 CTest 为所有用例设置 `FD2SDL_CONFIG=none`。正常运行和手工测试可用 `--no-config` 隔离本机配置。原版对照工具在 SDL 候选的实际命令行加入该参数，在进程收据的 `settings_identity` 记录 `none`。此时采用默认规则，含第 23 章招募和 30 级经验归零修正。涉及这两条分支的对照需要记录所用规则和对应原版字节。专测启动设置时，收据记录所选文件的解析路径及启动前 SHA-256，首次创建的文件其摘要为 `null`。
 
-从已配置的 Windows 测试构建运行以下命令。`settings` 覆盖配置读写、优先级和指向原资源的目录别名。`input` 检查 BIOS 键值和映射共用的按住状态。`gamepad` 用两只 SDL 虚拟手柄验证热插拔、死区、长按和队列。`pacing` 检查默认及自定义等待和新游戏选项。`launcher_controls` 使用 SDL 虚拟设备检查操作与试听。`launcher_window` 使用原生单窗口截图和后台定向输入，检查六页文字、保存和放弃，以及从引导进入游戏。同一时间只运行一个原生图形用例。WSL／Linux 的同名用例在独立 Xvfb 内用 xdotool 和带 XCB 的 Pillow 验证缺件、手输路径、取消、保存重开，并用原版资源模板核对标题。装有 Zenity 时还会操作真实的系统目录选择器。实体手柄的按键布局与手感须单独记录。
+从已配置的 Windows 测试构建运行以下命令。`settings` 覆盖配置读写、优先级和指向原资源的目录别名。`input` 检查 BIOS 键值和映射共用的按住状态。`gamepad` 用两只 SDL 虚拟手柄验证热插拔、死区、长按和队列。`pacing` 检查默认及自定义等待和新游戏选项。`launcher_controls` 使用 SDL 虚拟设备检查操作与试听。Windows 的 `launcher_window` 使用 WGC 和后台定向输入，检查六页文字、目录选择与取消、保存和放弃，以及从引导进入游戏。同一时间只运行一个原生图形用例。WSL／Linux 的同名用例在独立 Xvfb 内用 xdotool 和带 XCB 的 Pillow 核对标题画面。装有 Zenity 时还会验证目录选择、取消和保存重开。实体手柄的按键布局与手感须单独记录。
 
 ```powershell
 ctest --test-dir build/windows-test -C Debug -N

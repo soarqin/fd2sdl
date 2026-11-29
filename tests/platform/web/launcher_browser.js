@@ -12,21 +12,22 @@ async page => {
         }, REQUIRED_NAMES);
         if (stored !== prefix) throw Error("Wrong animation data in IndexedDB");
     }
-    async function upload(tab, file) {
-        if (await tab.locator("#reupload").isVisible()) {
-            // CLI 会在系统选择器打开时中断脚本。验证按钮连接后直接给输入控件提供文件。
-            const connected = await tab.evaluate(() => {
-                let selected = false;
-                document.querySelector("#game-zip").addEventListener("click", event => {
-                    selected = true;
-                    event.preventDefault();
-                }, {once: true});
-                document.querySelector("#reupload").click();
-                return selected;
-            });
-            if (!connected) throw Error("Reupload button did not open the ZIP input");
-        }
-        await tab.locator("#game-zip").setInputFiles(file);
+    async function choose(tab, kind, file) {
+        await tab.locator(`#choose-${kind}`).waitFor({state: "visible"});
+        // CLI 会在系统选择器打开时中断脚本。验证按钮连接后向对应控件提供选择结果。
+        const opened = await tab.evaluate(kind => {
+            let selected = false;
+            const input = document.querySelector(`#game-${kind}`);
+            if (kind === "directory" && !input.webkitdirectory) return false;
+            input.addEventListener("click", event => {
+                selected = true;
+                event.preventDefault();
+            }, {once: true});
+            document.querySelector(`#choose-${kind}`).click();
+            return selected;
+        }, kind);
+        if (!opened) throw Error(`${kind} button did not open the matching picker`);
+        if (file !== undefined) await tab.locator(`#game-${kind}`).setInputFiles(file);
     }
     async function openSettings() {
         await page.locator("#settings").click();
@@ -36,28 +37,39 @@ async page => {
         const box = await page.locator("#canvas").boundingBox();
         await page.mouse.click(box.x + box.width * x / 800, box.y + box.height * y / 540);
     }
-    await expectStatus(page, "等待选择 ZIP");
-    await upload(page, PROBE_ZIP_PATH);
+    await expectStatus(page, "请选择游戏数据");
+    await choose(page, "zip", PROBE_ZIP_PATH);
     await expectStatus(page, "已保存游戏数据");
     const first = await page.locator("#status").textContent();
     await page.reload();
     await expectStatus(page, first.replace("已保存", "已读取"));
     await expectSavedBytes("sample");
-    await upload(page, {name: "broken.zip", mimeType: "application/zip", buffer: Buffer.from("bad")});
+    await choose(page, "zip", {name: "broken.zip", mimeType: "application/zip", buffer: Buffer.from("bad")});
     await expectStatus(page, "仍可使用上次导入");
     if (await page.locator("#start").isDisabled()) throw Error("Replacement disabled the current game data");
     await page.reload();
     await expectStatus(page, first.replace("已保存", "已读取"));
-    await upload(page, GAME_ZIP_PATH);
+    await choose(page, "zip", GAME_ZIP_PATH);
     await expectStatus(page, "已保存游戏数据");
-    const replacement = await page.locator("#status").textContent();
-    if (replacement === first) throw Error("Replacement did not change the saved upload");
+    const archive = await page.locator("#status").textContent();
+    if (archive === first) throw Error("Replacement did not change the saved upload");
     await page.route("**/zip-core.min.js", route => route.abort());
     await page.reload();
-    await expectStatus(page, replacement.replace("已保存", "已读取"));
+    await expectStatus(page, archive.replace("已保存", "已读取"));
     await expectSavedBytes("LLLLLL");
-    await upload(page, PROBE_ZIP_PATH);
+    await choose(page, "zip", PROBE_ZIP_PATH);
     await expectStatus(page, "ZIP 读取器加载失败");
+    await choose(page, "directory", GAME_DIRECTORY_PATH);
+    await expectStatus(page, "已保存游戏数据：原版资料");
+    const replacement = "已读取游戏数据：原版资料";
+    await page.reload();
+    await expectStatus(page, replacement);
+    await choose(page, "directory");
+    await expectStatus(page, replacement);
+    await choose(page, "directory", INCOMPLETE_DIRECTORY_PATH);
+    await expectStatus(page, "缺少必需文件");
+    if (await page.locator("#start").isDisabled()) throw Error("Incomplete directory disabled the saved game data");
+    await expectSavedBytes("LLLLLL");
 
     await openSettings();
     await page.locator("#canvas").screenshot({path: SCREENSHOT_PATH});
@@ -66,7 +78,7 @@ async page => {
     const other = await page.context().newPage();
     try {
         await other.goto(page.url());
-        await expectStatus(other, replacement.replace("已保存", "已读取"));
+        await expectStatus(other, replacement);
         await other.locator("#start").click();
         await other.waitForFunction(() => document.querySelector("#status").textContent.includes("另一页面"));
     } finally {
@@ -88,7 +100,7 @@ async page => {
     }));
     if (!/^volume\s*=\s*99\s*$/m.test(contents)) throw Error("Saved settings missing from IndexedDB");
     await page.locator("#reload").click();
-    await expectStatus(page, replacement.replace("已保存", "已读取"));
+    await expectStatus(page, replacement);
     await openSettings();
     const ready = page.waitForEvent("console", message => message.text().startsWith("ANI.DAT:"));
     await clickCanvas(105, 507);
@@ -111,8 +123,8 @@ async page => {
             };
         });
         await temporary.goto(page.url());
-        await expectStatus(temporary, replacement.replace("已保存", "已读取"));
-        await upload(temporary, PROBE_ZIP_PATH);
+        await expectStatus(temporary, replacement);
+        await choose(temporary, "zip", PROBE_ZIP_PATH);
         await expectStatus(temporary, "浏览器未能保存");
         await temporary.locator("#settings").click();
         await temporary.locator("#save-warning").waitFor({state: "visible"});
@@ -123,8 +135,8 @@ async page => {
         await temporary.close();
     }
     await page.reload();
-    await expectStatus(page, replacement.replace("已保存", "已读取"));
+    await expectStatus(page, replacement);
     await expectSavedBytes("LLLLLL");
     if (errors.length) throw Error(errors.join("\n"));
-    return "ZIP persistence, replacement, storage failure, settings, tab locking and game input passed.";
+    return "Directory and ZIP pickers, replacement, persistence, storage failure, settings, tab locking and game input passed.";
 }

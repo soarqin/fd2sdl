@@ -50,12 +50,6 @@ def window(process, settings):
 def click(wid, x, y):
     xdo("mousemove", "--window", wid, x, y, "click", 1)
 
-def edit(wid, value, accept=True):
-    click(wid, 450, 145)
-    xdo("key", "ctrl+a")
-    xdo("type", "--clearmodifiers", str(value))
-    xdo("key", "Return" if accept else "Escape")
-
 def capture(wid):
     fields = dict(line.split("=", 1) for line in xdo("getwindowgeometry", "--shell", wid).splitlines())
     x, y, w, h = (int(fields[k]) for k in ("X", "Y", "WIDTH", "HEIGHT"))
@@ -77,80 +71,73 @@ def application():
                     os.killpg(app.pid, signal.SIGKILL)
                     app.wait(timeout=3)
 
-def chooser(process, wid):
-    click(wid, 450, 265)
+def folder_picker(process, wid):
+    click(wid, 450, 145)
     until = time.monotonic() + 6
     while time.monotonic() < until:
         for dialog in xdo("search", "--onlyvisible", "--class", "zenity", check=False).splitlines():
             pid = xdo("getwindowpid", dialog, check=False)
             if pid and os.getpgid(int(pid)) == process.pid:
                 xdo("windowfocus", "--sync", dialog)
+                time.sleep(.3)
                 return dialog
         time.sleep(.08)
     raise AssertionError("owned folder chooser did not open")
 
 
-with application() as (app, wid):
-    click(wid, 104, 507)
-    capture(wid).save(work/"missing.png")
-    assert app.poll() is None and not config.exists()
-    edit(wid, original)
-    click(wid, 292, 507)
-    assert app.wait(5) == 0
-
-saved = config.read_bytes()
-values = configparser.ConfigParser(interpolation=None, strict=False)
-values.read(config, encoding="utf-8")
-assert values["paths"]["game_dir"] == str(original)
-with application() as (app, wid):
-    edit(wid, "discarded", accept=False)
-    click(wid, 706, 507)
-    assert app.wait(5) == 0 and config.read_bytes() == saved
+def wait_for_picker_close(wid, dialog):
+    until = time.monotonic() + 6
+    while dialog in xdo("search", "--onlyvisible", "--class", "zenity", check=False).splitlines():
+        if time.monotonic() >= until:
+            capture(dialog).save(work/"system-chooser-pending.png")
+            raise AssertionError("system chooser did not close")
+        time.sleep(.1)
+    xdo("windowfocus", "--sync", wid)
 
 if zenity:
     with application() as (app, wid):
-        chooser(app, wid)
+        click(wid, 104, 507)
+        capture(wid).save(work/"missing.png")
+        assert app.poll() is None and not config.exists()
         xdo("key", "Escape")
-        time.sleep(.4)
-        xdo("windowfocus", "--sync", wid)
-        xdo("key", "Escape")
-        assert app.wait(5) == 0 and config.read_bytes() == saved
+        assert app.wait(5) == 0
 
-    picked = work / "chosen"
-    picked.mkdir()
-    # The chooser returns the selected directory. Keeping /./ in the edit makes
-    # a stale text entry distinguishable from a successful system selection.
-    manual = str(picked) + "/./"
+    # SDL 给选择器的初始位置带 /./，从磁盘读回规范路径可验证实际收到了选择结果。
+    initial = str(original) + "/./"
+    config.write_text(f"[paths]\ngame_dir={initial}\n", encoding="utf-8")
     with application() as (app, wid):
-        edit(wid, manual)
-        dialog = chooser(app, wid)
-        time.sleep(.3)
+        dialog = folder_picker(app, wid)
         frame = capture(dialog)
         frame.save(work/"system-chooser.png")
-        click(dialog, frame.width-35, frame.height-25)
+        click(dialog, frame.width - 35, frame.height - 25)
+        wait_for_picker_close(wid, dialog)
+        # GTK can close the window before SDL has consumed the chooser result.
         until = time.monotonic() + 4
-        while xdo("search", "--onlyvisible", "--class", "zenity", check=False):
-            if time.monotonic() >= until:
-                capture(dialog).save(work/"system-chooser-pending.png")
-                raise AssertionError("system chooser did not close")
-            time.sleep(.1)
-        time.sleep(.3)
-        xdo("windowfocus", "--sync", wid)
-        capture(wid).save(work/"after-chooser.png")
-        click(wid, 292, 507)
-        time.sleep(.3)
-        if app.poll() is None:
+        while app.poll() is None and time.monotonic() < until:
             click(wid, 292, 507)
-        assert app.wait(5) == 0
-        values.read(config, encoding="utf-8")
-        selected = values["paths"]["game_dir"]
-        assert selected != manual and Path(selected) == picked, selected
+            time.sleep(.15)
+        assert app.wait(1) == 0
+
+    saved = config.read_bytes()
+    values = configparser.ConfigParser(interpolation=None, strict=False)
+    values.read(config, encoding="utf-8")
+    selected = values["paths"]["game_dir"]
+    assert selected != initial and Path(selected) == original, selected
+    with application() as (app, wid):
+        dialog = folder_picker(app, wid)
+        xdo("key", "Escape")
+        wait_for_picker_close(wid, dialog)
+        time.sleep(.3)
+        xdo("key", "Escape")
+        assert app.wait(5) == 0 and config.read_bytes() == saved
+else:
+    print("Folder picker checks skipped: Zenity is unavailable.")
+    config.write_text(f"[paths]\ngame_dir={original}\n", encoding="utf-8")
 
 fixture = (original / "START.SAV").read_bytes()
 save.write_bytes(fixture)
 template = title_templates(original/"FDOTHER.DAT")[3][0]
 with application() as (app, wid):
-    edit(wid, original)
     click(wid, 104, 507)
     until = time.monotonic() + 30
     frame = None

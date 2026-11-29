@@ -2,6 +2,13 @@
 #include "launcher/launcher.c"
 #include <assert.h>
 
+static fd2_folder_request *picker;
+
+void fd2_platform_choose_data(SDL_Window *window, fd2_folder_request *request) {
+    assert(window);
+    picker = request;
+}
+
 static void mouse_click(setup *ui, int x, int y) {
     SDL_Event e = {0};
     e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -60,6 +67,29 @@ static void check_initial_language(void) {
     SDL_ResetHint(SDL_HINT_PREFERRED_LOCALES);
 }
 
+static void check_data_pickers(setup *ui) {
+    open_page(ui, PATHS);
+    mouse_click(ui, 490, ROW_Y + 8);
+    assert(ui->pending && ui->pending == picker && !picker->zip && !ui->editing);
+    fd2_folder_complete(picker, NULL, NULL);
+    assert(poll_folder(ui) && !ui->pending && !strcmp(fd2_get_settings()->game_dir, "."));
+
+    command(ui, SDL_SCANCODE_RETURN, 0);
+    assert(ui->pending && ui->pending == picker && !picker->zip);
+    fd2_folder_complete(picker, "路径/资料", NULL);
+    assert(poll_folder(ui) && !ui->available && !strcmp(fd2_get_settings()->game_dir, "路径/资料"));
+    char label[96], value[FD2_PATH_SIZE];
+    row_text(ui, &ui->rows[ui->index], label, value, sizeof(value));
+    assert(!strcmp(value, "路径/资料"));
+
+    command(ui, SDL_SCANCODE_DOWN, 0);
+    pad_command(ui, SDL_GAMEPAD_BUTTON_SOUTH);
+    assert(ui->pending && ui->pending == picker && picker->zip && !ui->editing);
+    fd2_folder_complete(picker, NULL, "Picker error");
+    assert(poll_folder(ui) && !strcmp(ui->status, "Picker error"));
+    assert(!strcmp(fd2_get_settings()->game_dir, "路径/资料"));
+}
+
 int main(void) {
     assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO));
     check_initial_language();
@@ -68,19 +98,7 @@ int main(void) {
     setup ui = {.config = &config, .stick = -1};
     assert(SDL_CreateWindowAndRenderer("controls", WIDTH, HEIGHT, SDL_WINDOW_HIDDEN, &ui.window, &ui.renderer));
     check_touch(&ui);
-    open_page(&ui, PATHS);
-    mouse_click(&ui, 490, ROW_Y + 8);
-    assert(ui.editing && ui.selected_all);
-    insert_text(&ui, "路径/资料");
-    assert(!ui.available && !strcmp(ui.edit, "路径/资料"));
-    edit_key(&ui, SDL_SCANCODE_BACKSPACE, 0);
-    assert(!strcmp(ui.edit, "路径/资"));
-    edit_key(&ui, SDL_SCANCODE_ESCAPE, 0);
-    assert(!ui.editing && !strcmp(fd2_get_settings()->game_dir, "."));
-    mouse_click(&ui, 490, ROW_Y + 8);
-    insert_text(&ui, "路径/资料");
-    edit_key(&ui, SDL_SCANCODE_RETURN, 0);
-    assert(!ui.editing && !strcmp(fd2_get_settings()->game_dir, "路径/资料"));
+    check_data_pickers(&ui);
     mouse_click(&ui, 40, 88 + VIDEO * 43 + 10);
     mouse_click(&ui, 755, ROW_Y + 10);
     assert(ui.page == VIDEO && fd2_get_settings()->window_scale == 4 && fd2_settings_gameplay_is_default());

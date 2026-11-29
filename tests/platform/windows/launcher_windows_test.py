@@ -1,5 +1,7 @@
 """Exercise the setup window and the resulting game using owned HWND input and WGC."""
 import configparser
+import ctypes
+from ctypes import wintypes as win
 import hashlib
 import json
 import os
@@ -18,6 +20,90 @@ from package_windows_release import DOCUMENTED_RESOURCE_FILES
 from run_original_comparison import Capture, driver_call, running
 
 
+def select_folder(process, report, directory=None):
+    """Drive the owned Windows folder dialog without activating the window."""
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    callback = ctypes.WINFUNCTYPE(win.BOOL, win.HWND, win.LPARAM)
+    user.EnumWindows.argtypes = [callback, win.LPARAM]
+    user.EnumChildWindows.argtypes = [win.HWND, callback, win.LPARAM]
+    user.GetWindowThreadProcessId.argtypes = [win.HWND, ctypes.POINTER(win.DWORD)]
+    user.GetWindow.argtypes = [win.HWND, win.UINT]
+    user.GetWindow.restype = win.HWND
+    user.IsWindowVisible.argtypes = [win.HWND]
+    user.GetWindowTextW.argtypes = user.GetClassNameW.argtypes = [win.HWND, win.LPWSTR, ctypes.c_int]
+    user.GetDlgItem.argtypes = [win.HWND, ctypes.c_int]
+    user.GetDlgItem.restype = win.HWND
+    user.PostMessageW.argtypes = [win.HWND, win.UINT, win.WPARAM, win.LPARAM]
+    user.SendMessageTimeoutW.argtypes = [win.HWND, win.UINT, win.WPARAM, win.LPARAM,
+                                         win.UINT, win.UINT, ctypes.POINTER(ctypes.c_size_t)]
+
+    def owned(hwnd):
+        pid = win.DWORD()
+        return bool(hwnd and user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)) and pid.value == process.pid)
+
+    def find(match, parent=None):
+        found = []
+
+        @callback
+        def check(hwnd, _):
+            if owned(hwnd) and user.IsWindowVisible(hwnd) and match(hwnd):
+                found.append(hwnd)
+                return False
+            return True
+
+        if parent is None:
+            user.EnumWindows(check, 0)
+        else:
+            user.EnumChildWindows(parent, check, 0)
+        return found[0] if found else None
+
+    def text(get, hwnd):
+        buf = ctypes.create_unicode_buffer(1024)
+        get(hwnd, buf, len(buf))
+        return buf.value
+
+    def wait_for(predicate):
+        deadline = time.monotonic() + 6
+        while process.poll() is None and time.monotonic() < deadline:
+            if result := predicate():
+                return result
+            time.sleep(.05)
+        raise AssertionError("Owned folder dialog did not reach the expected state")
+
+    dialog = wait_for(lambda: find(lambda hwnd:
+        owned(user.GetWindow(hwnd, 4)) and text(user.GetClassNameW, hwnd) == "#32770"))
+
+    def press(button_id):
+        button = user.GetDlgItem(dialog, button_id)
+        assert owned(dialog) and owned(button)
+        delivered = bool(user.PostMessageW(dialog, 0x0111, button_id, button))  # WM_COMMAND
+        report.append({"pid": process.pid, "dialog": dialog, "button_id": button_id, "delivered": delivered})
+        assert delivered
+
+    try:
+        if directory is None:
+            press(2)  # IDCANCEL
+        else:
+            edit = user.GetDlgItem(dialog, 1152)  # edt1 in the Windows common item dialog
+            assert owned(edit) and text(user.GetClassNameW, edit) == "Edit"
+            path = ctypes.create_unicode_buffer(str(directory))
+            result = ctypes.c_size_t()
+            delivered = bool(user.SendMessageTimeoutW(edit, 0x000C, 0, ctypes.addressof(path), 2, 2000,
+                                                      ctypes.byref(result)))  # WM_SETTEXT, SMTO_ABORTIFHUNG
+            report.append({"pid": process.pid, "dialog": dialog, "edit": edit, "delivered": delivered})
+            assert delivered and result.value
+            press(1)  # IDOK first navigates to the supplied directory.
+            wait_for(lambda: not user.IsWindowVisible(dialog) or find(
+                    lambda hwnd: text(user.GetClassNameW, hwnd) == "ToolbarWindow32" and
+                    text(user.GetWindowTextW, hwnd).endswith(str(directory)), dialog))
+            if user.IsWindowVisible(dialog):
+                press(1)
+        wait_for(lambda: not user.IsWindowVisible(dialog))
+    finally:
+        if owned(dialog) and user.IsWindowVisible(dialog):
+            user.PostMessageW(dialog, 0x0010, 0, 0)  # WM_CLOSE
+
+
 def run(game, driver, artifacts):
     if artifacts.resolve().is_relative_to((ROOT / "original_game").resolve()):
         raise ValueError("artifact path inside original resources")
@@ -25,7 +111,8 @@ def run(game, driver, artifacts):
     work = Path(tempfile.mkdtemp(prefix="launcher-", dir=artifacts))
     config = work / "启动设置.cfg"
     env = dict(os.environ, SDL_AUDIODRIVER="dummy", FD2SDL_SAVE_PATH=str(work / "FD2.SAV"))
-    report = {"processes": [], "checkpoints": [], "exe_sha256": hashlib.sha256(game.read_bytes()).hexdigest()}
+    report = {"processes": [], "checkpoints": [], "picker_input": [],
+              "exe_sha256": hashlib.sha256(game.read_bytes()).hexdigest()}
     font = {}
     for line in (ROOT / "src/third_party/setup-glyphs.hex").read_text().splitlines():
         cp, data = line.split(":")
@@ -195,25 +282,32 @@ def run(game, driver, artifacts):
         assert "config=none gameplay=default" in (work / "no-config.log").read_text(encoding="utf-8")
 
         custom_root = work / "custom-directory"
-        custom_dir = custom_root / "data"
+        custom_dir = custom_root / "游戏资料"
         copy_assets(custom_dir)
         custom = work / "custom.cfg"
         custom.write_text("[paths]\ngame_dir=xdata\n", encoding="utf-8")
         with launch("custom", ["--setup", "--map-preview", "0"], custom, cwd=custom_root) as p:
             controls = Capture(driver, p, work)
-            glyphs(frame(p, "custom-missing"), 206, 380, "已找到 0/12")
-            for key in ("ENTER", "ENTER", "HOME", "DELETE", "ENTER"):
+            image = frame(p, "custom-missing")
+            glyphs(image, 214, 135, "选择游戏数据目录")
+            glyphs(image, 214, 175, "选择游戏数据 ZIP")
+            glyphs(image, 206, 380, "已找到 0/12")
+            for key in ("ENTER", "ENTER"):
                 controls.key(key)
-            image = frame(p, "custom-ready")
-            glyphs(image, 464, 135, "data")
-            glyphs(image, 206, 380, "资源齐全")
+            select_folder(p, report["picker_input"])
+            image = frame(p, "custom-cancelled")
+            glyphs(image, 464, 135, "xdata")
+            glyphs(image, 206, 380, "已找到 0/12")
+            controls.key("ENTER")
+            select_folder(p, report["picker_input"], custom_dir)
+            glyphs(frame(p, "custom-ready"), 206, 380, "资源齐全")
             controls.key("TAB")
             controls.key("ENTER")
             image = frame(p, "custom-game", (960, 600))
             assert len(image.getcolors(960 * 600)) >= 32
         assert "map preview: stage=0" in (work / "custom.log").read_text(encoding="utf-8")
         values.read(custom, encoding="utf-8")
-        assert values["paths"]["game_dir"] == "data"
+        assert Path(values["paths"]["game_dir"]) == custom_dir
         archive = work / "原版.zip"
         with ZipFile(archive, "w", ZIP_DEFLATED) as package:
             for name in DOCUMENTED_RESOURCE_FILES:
@@ -224,7 +318,8 @@ def run(game, driver, artifacts):
         zip_config.write_text(f"[paths]\ngame_dir={archive.name}\n", encoding="utf-8")
         with launch("zip", ["--setup", "--map-preview", "0"], zip_config, cwd=work) as p:
             image = frame(p, "zip-ready")
-            glyphs(image, 214, 255, "选择游戏数据 ZIP")
+            glyphs(image, 214, 175, "选择游戏数据 ZIP")
+            glyphs(image, 464, 175, archive.name)
             glyphs(image, 206, 380, "资源齐全")
             controls = Capture(driver, p, work)
             controls.key("TAB")

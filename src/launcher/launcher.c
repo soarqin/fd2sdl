@@ -39,6 +39,7 @@ typedef struct {
     size_t caret;
 #ifdef FD2_FOLDER_PICKER
     fd2_folder_request *pending, *imported;
+    bool source_is_zip;
 #endif
 #ifdef FD2_IOS_LAUNCHER
     char saved_game_dir[FD2_PATH_SIZE];
@@ -111,7 +112,8 @@ static void text(setup *ui, int x, int y, int width, SDL_Color color, const char
 
 static void inspect_assets(setup *ui, const char *path, bool start_game) {
 #ifdef FD2_FOLDER_PICKER
-    if (fd2_asset_source_is_file(path)) {
+    ui->source_is_zip = fd2_asset_source_is_file(path);
+    if (ui->source_is_zip) {
         ui->available = fd2_zip_load(path, start_game) ? FD2_ASSET_COUNT : -1;
         SDL_strlcpy(ui->missing, ui->available < 0 ? SDL_GetError() : "", sizeof(ui->missing));
         return;
@@ -133,30 +135,30 @@ static void open_page(setup *ui, enum page page) {
     ui->page = page;
     ui->index = ui->top = ui->count = 0;
     ui->status[0] = 0;
+#ifdef FD2_FOLDER_PICKER
+    if (page == PATHS) {
+        ui->rows[ui->count++] = (row){.kind = FOLDER};
+        ui->rows[ui->count++] = (row){.kind = ZIP_FILE};
+    }
+#endif
     static const char *const sections[] = {"paths", "video", "audio", "keyboard", "input", "pacing"};
     size_t count;
     const fd2_setting *settings = fd2_settings_table(&count);
     for (size_t i = 0; i < count; ++i) {
-#if defined(FD2_MOBILE) || defined(SDL_PLATFORM_EMSCRIPTEN)
         const char *key = settings[i].key;
+#ifdef FD2_FOLDER_PICKER
+        if (!strcmp(key, "game_dir")) continue;
+#endif
+#if defined(FD2_MOBILE) || defined(SDL_PLATFORM_EMSCRIPTEN)
         if (!strcmp(key, "save_path") || !strcmp(key, "show_on_start") ||
             !strcmp(key, "renderer") || !strcmp(key, "device") ||
             !strcmp(key, "window_scale") || !strcmp(key, "fullscreen")) continue;
-#ifdef FD2_MOBILE
-        if (!strcmp(key, "game_dir")) continue;
-#endif
 #endif
         if (!strcmp(settings[i].section, sections[page]) ||
             (page == PATHS && !strcmp(settings[i].section, "launcher")) ||
             (page == PACING && !strcmp(settings[i].section, "rules")))
             ui->rows[ui->count++] = (row){SETTING, &settings[i], NULL};
     }
-#ifdef FD2_FOLDER_PICKER
-#ifndef SDL_PLATFORM_WINDOWS
-    if (page == PATHS) ui->rows[ui->count++] = (row){.kind = FOLDER};
-#endif
-    if (page == PATHS) ui->rows[ui->count++] = (row){.kind = ZIP_FILE};
-#endif
     if (page == SOUND) ui->rows[ui->count++] = (row){.kind = PREVIEW};
     if (page == KEYBOARD || page == GAMEPAD) {
         ui->rows[ui->count++] = (row){.kind = RESET_BINDINGS};
@@ -217,10 +219,13 @@ static void row_text(setup *ui, const row *r, char label[96], char *value, size_
         break;
     }
     case FOLDER:
-        SDL_strlcpy(label, tr(ui, "选择游戏数据目录", "選擇遊戲資料目錄"), 96);
-        break;
     case ZIP_FILE:
-        SDL_strlcpy(label, tr(ui, "选择游戏数据 ZIP", "選擇遊戲資料 ZIP"), 96);
+        SDL_strlcpy(label, r->kind == FOLDER ? tr(ui, "选择游戏数据目录", "選擇遊戲資料目錄") :
+                    tr(ui, "选择游戏数据 ZIP", "選擇遊戲資料 ZIP"), 96);
+#if defined(FD2_FOLDER_PICKER) && !defined(FD2_MOBILE)
+        if ((r->kind == ZIP_FILE) == ui->source_is_zip)
+            SDL_strlcpy(value, fd2_get_settings()->game_dir, size);
+#endif
         break;
     case PREVIEW: SDL_strlcpy(label, tr(ui, "试听", "試聽"), 96); break;
     case RESET_BINDINGS:
@@ -409,9 +414,6 @@ static void adjust(setup *ui, int direction) {
     }
 }
 
-static void check_edit_path(setup *ui) {
-    if (!strcmp(ui->rows[ui->index].setting->key, "game_dir")) inspect_assets(ui, ui->edit, false);
-}
 static void insert_text(setup *ui, const char *value) {
     size_t n = strlen(value), len = ui->selected_all ? 0 : strlen(ui->edit);
     const fd2_setting *s = ui->rows[ui->index].setting;
@@ -424,7 +426,6 @@ static void insert_text(setup *ui, const char *value) {
     memmove(ui->edit + ui->caret + n, ui->edit + ui->caret, len - ui->caret + 1);
     memcpy(ui->edit + ui->caret, value, n);
     ui->caret += n;
-    check_edit_path(ui);
 }
 static void erase_text(setup *ui, bool back) {
     if (ui->selected_all) { insert_text(ui, ""); return; }
@@ -433,7 +434,6 @@ static void erase_text(setup *ui, bool back) {
     else if (!back && *b) SDL_StepUTF8(&b, NULL);
     memmove(ui->edit + (a - ui->edit), b, strlen(b) + 1);
     ui->caret = (size_t)(a - ui->edit);
-    check_edit_path(ui);
 }
 static void end_edit(setup *ui, bool accept) {
     const fd2_setting *s = ui->rows[ui->index].setting;
@@ -449,7 +449,6 @@ static void end_edit(setup *ui, bool accept) {
     SDL_StopTextInput(ui->window);
     ui->editing = false;
     ui->status[0] = 0;
-    if (!strcmp(s->key, "game_dir")) inspect_assets(ui, fd2_get_settings()->game_dir, false);
 }
 static void edit_key(setup *ui, SDL_Scancode key, SDL_Keymod mods) {
     if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER) end_edit(ui, true);
@@ -484,7 +483,7 @@ static void activate_row(setup *ui) {
 #endif
 #ifdef SDL_PLATFORM_EMSCRIPTEN
     if (r->kind == SETTING && !strcmp(r->setting->key, "game_dir")) {
-        message(ui, "请在网页选择 ZIP", "請在網頁選擇 ZIP");
+        message(ui, "请在启动页选择目录或 ZIP", "請在啟動頁選擇目錄或 ZIP");
         return;
     }
 #endif

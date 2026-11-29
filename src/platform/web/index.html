@@ -11,9 +11,7 @@
         h1 { font-size: clamp(1.4rem, 4vw, 2rem); margin: 0 0 0.75rem; }
         p { line-height: 1.5; }
         #status { white-space: pre-wrap; overflow-wrap: anywhere; }
-        label { display: block; margin-bottom: 0.5rem; font-weight: 600; }
-        input, button { font: inherit; max-width: 100%; }
-        button { padding: 0.35rem 0.75rem; }
+        button { font: inherit; max-width: 100%; padding: 0.35rem 0.75rem; }
         canvas { max-width: 100%; height: auto; background: black; image-rendering: pixelated; }
     </style>
     <script defer src="./zip-core.min.js"></script>
@@ -23,14 +21,13 @@
     <main>
         <h1>炎龙骑士团 2：黄金城传说</h1>
         <div id="setup">
-            <div id="zip-picker">
-                <label for="game-zip">选择原版游戏数据 ZIP</label>
-                <input id="game-zip" type="file" accept=".zip,application/zip" aria-describedby="zip-help" disabled>
-                <p id="zip-help">将必需文件放在 ZIP 根目录或同一子目录。导入的游戏数据保存在当前浏览器。</p>
-            </div>
-            <button id="reupload" type="button" hidden>重新上传 ZIP</button>
+            <button id="choose-directory" type="button" aria-describedby="data-help" disabled hidden>选择游戏数据目录</button>
+            <button id="choose-zip" type="button" aria-describedby="data-help" disabled>选择游戏数据 ZIP</button>
+            <input id="game-directory" type="file" webkitdirectory hidden>
+            <input id="game-zip" type="file" accept=".zip,application/zip" hidden>
             <button id="settings" type="button" disabled>启动设置</button>
             <button id="start" type="button" disabled>开始游戏</button>
+            <p id="data-help">必需文件须放在同一目录。导入的游戏数据保存在当前浏览器。</p>
         </div>
         <p id="status" role="status">正在加载游戏程序……请通过 HTTP 或 HTTPS 打开本页。</p>
         <p id="save-warning" role="alert" hidden>浏览器存档不可用。本次存档仅在当前页面保留。</p>

@@ -120,7 +120,7 @@ python -m http.server 8000 --bind 127.0.0.1 --directory build/wasm/web
 
 Bash 下使用已安装的 `python3` 或虚拟环境中的 `python`。打开 `http://127.0.0.1:8000/`。服务器应使用 `application/wasm` 提供 `.wasm`，用 JavaScript MIME 类型提供 `.mjs`。Web 版需要支持 WebGL 和原始 Deflate 解压流的浏览器。`web/` 包含运行文件和许可文本。对外分发时还须提供与该构建匹配的源码及重新链接材料，见[许可与第三方声明](../../THIRD_PARTY_NOTICES.md)。
 
-将[必需资源](../user-guide.md#游戏资源和启动模式)放在同一个 ZIP 目录中。可选用 ZIP 根目录或任意同一子目录，资源文件名忽略 ASCII 大小写。选择文件后，页面会列出缺失或为空的必需文件，解压并校验通过后启用「开始游戏」。页面用 IndexedDB 保存这 12 个文件，刷新后自动恢复。点「重新上传 ZIP」可更换数据。浏览器无法保存时，本次导入仅在当前页面可用。
+选择直接包含[必需资源](../user-guide.md#游戏资源和启动模式)的目录，或选择 ZIP。ZIP 中的必需资源可放在根目录或任意同一子目录。资源文件名忽略 ASCII 大小写。校验通过后启用「开始游戏」，并用 IndexedDB 保存这 12 个文件，刷新后自动恢复。再次选择目录或 ZIP 可更换数据。浏览器无法保存时，本次导入仅在当前页面可用。
 
 Web 版使用默认规则和节奏。点击画布后用方向键、Enter 和 Esc 操作。浏览器占用 F1 或 F2 时，可用 Page Up 或 Home 执行相同的游戏操作。
 

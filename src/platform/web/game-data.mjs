@@ -1,4 +1,4 @@
-const maxZipBytes = 128 * 1024 * 1024;
+const maxGameDataBytes = 128 * 1024 * 1024;
 const maxEntries = 4096;
 const currentUpload = "current";
 
@@ -34,18 +34,50 @@ export async function restoreGameData(requiredNames) {
         if (!(bytes instanceof Uint8Array) || !bytes.length) throw new Error("已保存的游戏数据不完整。");
         total += bytes.length;
     }
-    if (total > maxZipBytes) throw new Error("已保存的游戏数据超过 128 MiB。");
+    if (total > maxGameDataBytes) throw new Error("已保存的游戏数据超过 128 MiB。");
     return saved;
 }
 
 export function rememberGameData(name, files) {
-    // 一次事务替换整套资源。只保存已解包的必需文件。
+    // 一次事务替换整套资源，只保存必需文件。
     return accessGameData("readwrite", store => store.put({ name, files }, currentUpload));
+}
+
+function assetName(name) {
+    // DOS 资源名只折叠 ASCII 大小写。
+    return name.replace(/[a-z]/g, letter => letter.toUpperCase());
+}
+
+export async function readGameDirectory(selection, requiredNames) {
+    const name = selection[0]?.webkitRelativePath.split("/")[0];
+    if (!name) throw new Error("请选择包含原版文件的目录。");
+    const required = new Set(requiredNames);
+    const entries = new Map();
+    for (const file of selection) {
+        if (file.webkitRelativePath !== `${name}/${file.name}`) continue;
+        const key = assetName(file.name);
+        if (!required.has(key)) continue;
+        if (entries.has(key)) throw new Error(`同一目录内有重复的资源文件 ${key}。`);
+        entries.set(key, file);
+    }
+
+    const missing = requiredNames.filter(key => !entries.has(key));
+    if (missing.length) throw new Error(`缺少必需文件 ${missing.join("、")}。`);
+    let total = 0;
+    for (const [key, file] of entries) {
+        if (!file.size) throw new Error(`必需文件为空 ${key}。`);
+        total += file.size;
+    }
+    if (total > maxGameDataBytes) throw new Error("必需文件的总大小超过 128 MiB。");
+
+    const files = new Map();
+    for (const [key, file] of entries) files.set(key, new Uint8Array(await file.arrayBuffer()));
+    return { name, files };
 }
 
 export async function readGameData(blob, requiredNames, zip) {
     if (!zip?.ZipReader) throw new Error("ZIP 读取器加载失败。请刷新页面后重试。");
-    if (blob.size > maxZipBytes) throw new Error("ZIP 超过 128 MiB。");
+    if (blob.size > maxGameDataBytes) throw new Error("ZIP 超过 128 MiB。");
     const reader = new zip.ZipReader(new zip.BlobReader(blob), { useWebWorkers: false });
     try {
         const required = new Set(requiredNames);
@@ -58,8 +90,7 @@ export async function readGameData(blob, requiredNames, zip) {
 
                 const path = entry.filename.replaceAll("\\", "/").replace(/^(\.\/)+/, "");
                 const parts = path.split("/");
-                // DOS 资源名只折叠 ASCII 大小写，目录名保留 ZIP 原文。
-                const name = parts.pop().replace(/[a-z]/g, letter => letter.toUpperCase());
+                const name = assetName(parts.pop());
                 if (!required.has(name) || /^[a-z]:/i.test(path) || path.includes("\0") ||
                     parts.some(part => !part || part === "." || part === "..")) continue;
 
@@ -102,7 +133,7 @@ export async function readGameData(blob, requiredNames, zip) {
             }
             totalBytes += entry.uncompressedSize;
         }
-        if (!Number.isSafeInteger(totalBytes) || totalBytes > maxZipBytes) {
+        if (!Number.isSafeInteger(totalBytes) || totalBytes > maxGameDataBytes) {
             throw new Error("必需文件解压后的总大小超过 128 MiB。");
         }
 

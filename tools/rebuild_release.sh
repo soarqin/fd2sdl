@@ -4,11 +4,11 @@ cd "$(dirname "$0")/.."
 
 platform=${1:-}
 configure=(cmake)
-target_flags=()
-app_flags=()
+flags=(-G Ninja -DCMAKE_BUILD_TYPE=Release)
+app_flags=(-DBUILD_TESTING=OFF -DFD2SDL_USE_SYSTEM_SDL3=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON)
 case "$platform" in
     linux) app_flags+=(-DFD2SDL_STATIC_RUNTIME=ON) ;;
-    macos) target_flags+=('-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0) ;;
+    macos) flags+=('-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0) ;;
     web)
         configure=(emcmake cmake)
         app_flags+=("-DFETCHCONTENT_SOURCE_DIR_FD2_ZIPJS=$PWD/vendor/zip.js")
@@ -18,7 +18,6 @@ esac
 
 sdk="$PWD/build/sdk-$platform"
 sdl_build="build/sdl-$platform"
-flags=(-G Ninja -DCMAKE_BUILD_TYPE=Release "${target_flags[@]}")
 "${configure[@]}" -S vendor/SDL -B "$sdl_build" "${flags[@]}" \
     -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_EXAMPLES=OFF \
     -DSDL_INSTALL=ON "-DCMAKE_INSTALL_PREFIX=$sdk"
@@ -31,6 +30,5 @@ if [[ ! -f "$sdl_config" ]]; then
 fi
 
 "${configure[@]}" -S . -B "build/$platform" "${flags[@]}" "${app_flags[@]}" \
-    -DBUILD_TESTING=OFF -DFD2SDL_USE_SYSTEM_SDL3=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
     "-DSDL3_DIR=$(dirname "$sdl_config")"
 cmake --build "build/$platform" --target fd2sdl --parallel

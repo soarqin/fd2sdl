@@ -7,8 +7,13 @@ extern "C" {
 /* 返回已解析且在资源树外的 PCM 取证目录；调用方用 free 释放。 */
 char *fd2_capture_directory(const char *path, const char *game_dir);
 FILE *fd2_open_read(const char *path);
-/* 同目录独占临时文件，拒绝写到实际资源树，成功后才替换目标。 */
-int fd2_replace_file(const char *path, const void *data, size_t size, const char *game_dir);
+typedef enum {
+    FD2_REPLACE_UNSYNCED = -2, /* 目标已替换，但目录同步失败。 */
+    FD2_REPLACE_FAILED = -1,   /* 目标未替换。 */
+    FD2_REPLACE_OK = 0
+} fd2_replace_result;
+/* 在资源树外，通过同目录独占临时文件替换目标。 */
+fd2_replace_result fd2_replace_file(const char *path, const void *data, size_t size, const char *game_dir);
 #ifdef __cplusplus
 }
 #endif

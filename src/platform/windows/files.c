@@ -107,17 +107,17 @@ unsigned fd2_process_id(void) {
     return (unsigned)GetCurrentProcessId();
 }
 
-int fd2_write_atomic(const char *path, const void *data, size_t size) {
+fd2_replace_result fd2_write_atomic(const char *path, const void *data, size_t size) {
     size_t path_len = strlen(path);
     static LONG temp_counter;
     size_t tmp_capacity = path_len + 48u;
     char *tmp_path = malloc(tmp_capacity);
     HANDLE file = INVALID_HANDLE_VALUE;
     if (!tmp_path) {
-        return -1;
+        return FD2_REPLACE_FAILED;
     }
     wchar_t *destination = wide_path(path), *temporary = NULL;
-    if (!destination) { free(tmp_path); return -1; }
+    if (!destination) { free(tmp_path); return FD2_REPLACE_FAILED; }
     /* CREATE_NEW 拒绝已有文件和符号链接；进程 ID 与原子序号也避免同一
      * 目录内并发 writer 共用固定 .tmp 名称。 */
     for (unsigned int attempt = 0; attempt < 128u; attempt++) {
@@ -141,28 +141,28 @@ int fd2_write_atomic(const char *path, const void *data, size_t size) {
         free(temporary);
         free(destination);
         free(tmp_path);
-        return -1;
+        return FD2_REPLACE_FAILED;
     }
     size_t offset = 0;
-    int result = 0;
+    fd2_replace_result result = FD2_REPLACE_OK;
     while (offset < size) {
         DWORD chunk = (DWORD)(size - offset);
         DWORD written = 0;
         if (!WriteFile(file, (const uint8_t *)data + offset, chunk, &written, NULL) ||
             written == 0) {
-            result = -1;
+            result = FD2_REPLACE_FAILED;
             break;
         }
         offset += written;
     }
-    if (result == 0 && !FlushFileBuffers(file)) result = -1;
-    if (!CloseHandle(file)) result = -1;
-    if (result == 0 &&
+    if (result == FD2_REPLACE_OK && !FlushFileBuffers(file)) result = FD2_REPLACE_FAILED;
+    if (!CloseHandle(file)) result = FD2_REPLACE_FAILED;
+    if (result == FD2_REPLACE_OK &&
         !MoveFileExW(temporary, destination,
                      MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         /* 已完整写入的临时文件保留作恢复；原目标仍然存在。 */
-        result = -1;
-    } else if (result != 0) {
+        result = FD2_REPLACE_FAILED;
+    } else if (result != FD2_REPLACE_OK) {
         (void)DeleteFileW(temporary);
     }
     free(temporary);

@@ -204,6 +204,14 @@ add_test(NAME launcher_controls COMMAND fd2_launcher_controls_test)
 set_tests_properties(launcher_controls PROPERTIES ENVIRONMENT
     "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;FD2SDL_TEST_AUDIO_QUIET=0")
 
+if(UNIX)
+    add_executable(fd2_mobile_imports_test tests/mobile_imports_test.c
+        src/launcher/folder.c src/platform/mobile/imports.c src/input.c)
+    target_compile_definitions(fd2_mobile_imports_test PRIVATE FD2_MOBILE FD2_FOLDER_PICKER FD2_IOS_LAUNCHER)
+    target_link_libraries(fd2_mobile_imports_test PRIVATE fd2_launcher)
+    add_test(NAME mobile_imports COMMAND fd2_mobile_imports_test)
+endif()
+
 add_executable(fd2_gamepad_test tests/gamepad_test.c src/input.c)
 add_test(NAME gamepad COMMAND fd2_gamepad_test)
 

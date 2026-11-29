@@ -48,7 +48,7 @@ class IdaCrosscheckArtifactTest(unittest.TestCase):
                     self.assertEqual(registry.main(), 0)
                 expected = (f"{hashlib.sha256(content).hexdigest()}  a.bin\n"
                             f"{hashlib.sha256(b'second').hexdigest()}  b.bin\n")
-                self.assertEqual((root / "SHA256SUMS").read_text(), expected)
+                self.assertEqual((root / "SHA256SUMS").read_bytes(), expected.encode("utf-8"))
 
     def test_verify_report_all_checks_passed(self):
         data = json.loads((CANON / "fd2-verify.json").read_text(encoding="utf-8"))

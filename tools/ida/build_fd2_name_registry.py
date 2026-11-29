@@ -2048,8 +2048,7 @@ def write_checksums(directory: Path) -> None:
     sums = [f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}"
             for path in sorted(directory.iterdir())
             if path.name != "SHA256SUMS" and path.is_file()]
-    (directory / "SHA256SUMS").write_text("\n".join(sums) + "\n",
-                                        encoding="utf-8", newline="\n")
+    (directory / "SHA256SUMS").write_bytes(("\n".join(sums) + "\n").encode("utf-8"))
 
 
 CORRECTIONS.setdefault(0x34F38, []).append({

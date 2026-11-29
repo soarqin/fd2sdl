@@ -148,9 +148,9 @@ int fd2_save_file_write(const fd2_save_file *save, const char *path) {
     memcpy(encrypted, save->data, save->size);
     fd2_save_xor_crypt(encrypted, save->size);
 
-    int result = fd2_replace_file(path, encrypted, save->size, fd2_get_settings()->game_dir);
+    fd2_replace_result result = fd2_replace_file(path, encrypted, save->size, fd2_get_settings()->game_dir);
     free(encrypted);
-    return result;
+    return result == FD2_REPLACE_OK ? 0 : -1;
 }
 
 int fd2_save_file_get_battle_snapshot(

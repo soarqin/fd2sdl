@@ -1,6 +1,6 @@
 # 跨平台构建与命令约定
 
-项目提供 Windows、Linux、macOS、Android、iOS 和 Web（WebAssembly）构建入口。Apple 两个目标待 Mac 编译和运行验证。除非另有说明，工作目录均为项目根目录。构建入口见[项目 README](../../README.md)，测试入口见[工具速查](README.md)。
+项目提供 Windows、Linux、macOS、Android、iOS 和 Web（WebAssembly）构建入口。除非另有说明，工作目录均为项目根目录。构建入口见[项目 README](../../README.md)，测试入口见[工具速查](README.md)。
 
 ## 解释器与构建目录
 
@@ -61,9 +61,22 @@ macOS／Linux 使用 `./src/platform/android/gradlew`。准备脚本取得固定
 
 ## macOS 与 iOS
 
-在安装 Xcode、CMake 和 Python 的 Mac 上，从仓库根目录执行。默认从固定版本的 SDL 源码静态链接，首次构建需要网络。先运行 `git rev-parse HEAD` 和 `xcodebuild -version`，便于将结果对应到同一提交和工具链。
+两个目标共用 CMake、宿主 Python 和固定版本的 SDL 源码。Apple 应用包默认静态链接 SDL，首次下载依赖需要网络。
+
+**macOS** 安装 Command Line Tools 即可构建。在仓库根目录执行以下命令，生成的 Release 应用包可以从 Finder 打开。
 
 ```bash
+cmake -S . -B build/macos -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build/macos --parallel
+ctest --test-dir build/macos -N
+ctest --test-dir build/macos --output-on-failure --no-tests=error
+open build/macos/fd2sdl.app
+```
+
+若已安装完整 Xcode，也可以用独立目录生成 Xcode 工程。若 `xcode-select -p` 仍指向 Command Line Tools，在本次终端会话指定 Xcode 的 Developer 目录即可。以下假设 Xcode 安装在「应用程序」中。
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 cmake -S . -B build/macos-xcode -G Xcode -DBUILD_TESTING=ON
 cmake --build build/macos-xcode --config Debug
 ctest --test-dir build/macos-xcode -C Debug -N
@@ -74,16 +87,19 @@ build/macos-xcode/Debug/fd2sdl.app/Contents/MacOS/fd2sdl --setup
 
 Finder 和终端各启动一次。在「路径」页选择原版文件夹，验证取消、保存和启动到标题。若要随 CTest 运行依赖本地原版文件的用例，将原版目录放在仓库的 `original_game/`，并在配置时加 `-DFD2SDL_TEST_ORIGINAL=ON`。
 
+**iOS** 需要完整 Xcode 和 iOS SDK，默认最低部署版本为 iOS 15.0。先用 `xcodebuild -version` 核对工具链。运行模拟器还需要对应的运行时，可用 `xcrun simctl list runtimes` 查看，缺少时用 `xcodebuild -downloadPlatform iOS` 安装。
+
 ```bash
 cmake -S . -B build/ios-sim -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator
 cmake --build build/ios-sim --config Debug --target fd2sdl
-open -a Simulator
-xcrun simctl list devices booted
-xcrun simctl install booted "$(find build/ios-sim -type d -name fd2sdl.app -print | head -n 1)"
-xcrun simctl launch booted org.fd2sdl.game
+xcrun simctl list devices available
+device="替换为测试 iPhone 模拟器的 UDID"
+xcrun simctl bootstatus "$device" -b
+xcrun simctl install "$device" build/ios-sim/Debug-iphonesimulator/fd2sdl.app
+xcrun simctl launch "$device" org.fd2sdl.game
 ```
 
-先在 Simulator 启动一个已安装的 iOS 设备。将自备资源文件夹放入该模拟器「文件」可访问的位置，验证触屏导入、取消、冷启动和切回前台。若还要检查 iPhoneOS 的编译和链接，可另建真机目录。
+将自备资源文件夹放入该模拟器「文件」可访问的位置，验证触屏导入、取消、冷启动和切回前台。检查 iPhoneOS 的编译和链接时，另建真机目录。
 
 ```bash
 cmake -S . -B build/iphoneos -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos

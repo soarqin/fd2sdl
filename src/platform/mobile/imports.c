@@ -1,9 +1,26 @@
 #include "imports.h"
 #include "settings.h"
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
+
+bool fd2_create_import(char *path, size_t size) {
+    char staging[] = "imports/data-XXXXXX";
+    if (size < sizeof(staging)) return false;
+    /* iOS 的 SDL_CreateDirectory 会重定向相对路径；创建与清理都以应用工作目录为准。 */
+    if (mkdir("imports", 0700) != 0) {
+        struct stat info;
+        if (errno != EEXIST || lstat("imports", &info) != 0 || !S_ISDIR(info.st_mode))
+            return false;
+    }
+    if (!mkdtemp(staging)) return false;
+    memcpy(path, staging, sizeof(staging));
+    return true;
+}
 
 static bool import_name(const char *name) {
     const char *alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";

@@ -27,7 +27,7 @@ typedef struct {
     SDL_Texture *font;
     SDL_Gamepad *pad;
     SDL_AudioStream *preview;
-    const fd2_config_file *config;
+    fd2_config_file *config;
     enum page page;
     enum focus focus;
     enum action action;
@@ -38,6 +38,9 @@ typedef struct {
     size_t caret;
 #ifdef FD2_FOLDER_PICKER
     fd2_folder_request *pending, *imported;
+#endif
+#ifdef FD2_IOS_LAUNCHER
+    char saved_game_dir[FD2_PATH_SIZE];
 #endif
     SDL_FingerID finger;
     bool touching;
@@ -50,7 +53,12 @@ static const char *const pages[][2] = {
     {"键盘", "鍵盤"}, {"手柄", "手把"}, {"节奏与规则", "節奏與規則"}
 };
 static const char *const buttons[][2] = {
-    {"启动游戏", "啟動遊戲"}, {"仅保存", "僅儲存"}, {"恢复默认", "恢復預設"}, {"退出", "離開"}
+    {"启动游戏", "啟動遊戲"}, {"仅保存", "僅儲存"}, {"恢复默认", "恢復預設"},
+#ifdef FD2_IOS_LAUNCHER
+    {"放弃修改", "放棄修改"}
+#else
+    {"退出", "離開"}
+#endif
 };
 static const char *const window_titles[] = {
     "FD2-SDL " FD2_VERSION " 启动设置",
@@ -494,8 +502,46 @@ static void clear_binding(setup *ui) {
     }
     message(ui, "已清除自定义绑定", "已清除自訂綁定");
 }
+#ifdef FD2_FOLDER_PICKER
+static bool poll_folder(setup *ui) {
+    fd2_folder_request *request = ui->pending;
+    if (!request || !SDL_GetAtomicInt(&request->done)) return false;
+    ui->pending = NULL;
+    if (*request->error) SDL_strlcpy(ui->status, request->error, sizeof(ui->status));
+    else if (*request->path) {
+        inspect_assets(ui, request->path);
+        if ((!*request->staging || ui->available == FD2_ASSET_COUNT) &&
+            fd2_set_game_directory(request->path)) {
+            fd2_folder_release(ui->imported);
+            ui->imported = request;
+            return true;
+        }
+    }
+    fd2_folder_release(request);
+    return true;
+}
+#endif
 static void perform(setup *ui, enum action action) {
-    if (action == EXIT) { ui->done = true; return; }
+    if (action == EXIT) {
+#ifdef FD2_IOS_LAUNCHER
+        if (!fd2_config_restore(ui->config)) {
+            message(ui, "无法恢复设置", "無法恢復設定");
+            return;
+        }
+        /* 拷贝可能还在后台进行。回调持有自己的引用，完成后清理暂存目录。 */
+        fd2_folder_release(ui->pending);
+        ui->pending = NULL;
+        fd2_folder_release(ui->imported);
+        ui->imported = NULL;
+        stop_preview(ui);
+        ui->chord = 0;
+        inspect_assets(ui, fd2_get_settings()->game_dir);
+        message(ui, "已放弃修改", "已放棄修改");
+#else
+        ui->done = true;
+#endif
+        return;
+    }
 #ifdef FD2_FOLDER_PICKER
     if (ui->pending) return;
 #endif
@@ -530,18 +576,36 @@ static void perform(setup *ui, enum action action) {
             return;
         }
     }
-    if (ui->config->path && !fd2_config_write(ui->config)) {
+    if (ui->config->path) {
+        fd2_replace_result result = fd2_config_write(ui->config);
 #ifdef FD2_MOBILE
-        /* rename 之后也可能同步失败，保留这组资源至下次读回实际配置。 */
-        if (ui->imported) ui->imported->staging[0] = 0;
+        const char *directory = fd2_get_settings()->game_dir;
+        /* 只有配置已经指向本次导入，才能把资源交给配置持有。 */
+        if (result != FD2_REPLACE_FAILED && ui->imported && !strcmp(ui->imported->staging, directory))
+            ui->imported->staging[0] = 0;
 #endif
-        SDL_Log("Cannot save %s: %s", ui->config->path, SDL_GetError());
-        message(ui, "保存失败，请检查配置文件路径和权限", "儲存失敗，請檢查設定檔路徑和權限");
+        if (result == FD2_REPLACE_UNSYNCED) {
+            SDL_Log("Cannot sync directory after replacing %s", ui->config->path);
+            message(ui, "配置已写入，同步失败，请重试", "設定已寫入，同步失敗，請重試");
+            return;
+        }
+        if (result == FD2_REPLACE_FAILED) {
+            SDL_Log("Cannot save %s: %s", ui->config->path, SDL_GetError());
+            message(ui, "保存失败，请检查配置文件大小、路径和权限", "儲存失敗，請檢查設定檔大小、路徑和權限");
+            return;
+        }
+#ifdef FD2_IOS_LAUNCHER
+        if (strcmp(ui->saved_game_dir, directory)) {
+            fd2_discard_import(ui->saved_game_dir);
+            SDL_strlcpy(ui->saved_game_dir, directory, sizeof(ui->saved_game_dir));
+        }
+#endif
+    }
+#ifdef FD2_IOS_LAUNCHER
+    if (action == SAVE) {
+        message(ui, "已保存设置", "已儲存設定");
         return;
     }
-#ifdef FD2_MOBILE
-    if (ui->imported && !strcmp(ui->imported->staging, fd2_get_settings()->game_dir))
-        ui->imported->staging[0] = 0;
 #endif
     ui->done = true;
     ui->result = action == START;
@@ -590,8 +654,11 @@ static void command(setup *ui, SDL_Scancode key, SDL_Keymod mods) {
 }
 
 static void click(setup *ui, int x, int y) {
+    enum action footer = ACTION_COUNT;
+    if (x >= 20 && x < 780 && y >= 489 && y < 525 && (x - 20) % 192 < 184)
+        footer = (enum action)((x - 20) / 192);
     if (ui->editing) {
-        end_edit(ui, true);
+        end_edit(ui, footer != EXIT);
         if (ui->editing) return;
     }
     ui->capture = false;
@@ -609,9 +676,9 @@ static void click(setup *ui, int x, int y) {
         ui->index = i;
         if (adjustable(&ui->rows[i]) && x >= 710) adjust(ui, x < 742 ? -1 : 1);
         else activate_row(ui);
-    } else if (x >= 20 && x < 780 && y >= 489 && y < 525 && (x - 20) % 192 < 184) {
+    } else if (footer != ACTION_COUNT) {
         ui->focus = FOOT;
-        ui->action = (enum action)((x - 20) / 192);
+        ui->action = footer;
         perform(ui, ui->action);
     }
 }
@@ -787,10 +854,13 @@ static bool confirm_held(const setup *ui) {
     return keys[SDL_SCANCODE_RETURN] || keys[SDL_SCANCODE_KP_ENTER] || keys[SDL_SCANCODE_SPACE] ||
            (ui->pad && SDL_GetGamepadButton(ui->pad, SDL_GAMEPAD_BUTTON_SOUTH));
 }
-int fd2_launcher_run(const fd2_config_file *config, SDL_Window **game_window) {
+int fd2_launcher_run(fd2_config_file *config, SDL_Window **game_window) {
     *game_window = NULL;
     setup ui = {.config = config, .stick = -1};
     if (!SDL_Init(SDL_INIT_VIDEO)) return -1;
+#ifdef FD2_IOS_LAUNCHER
+    SDL_strlcpy(ui.saved_game_dir, fd2_get_settings()->game_dir, sizeof(ui.saved_game_dir));
+#endif
 #ifdef FD2_MOBILE
     if (config->found) fd2_clean_old_imports(fd2_get_settings()->game_dir);
     SDL_AddEventWatch(fd2_mobile_foreground, NULL);
@@ -812,22 +882,7 @@ int fd2_launcher_run(const fd2_config_file *config, SDL_Window **game_window) {
     draw(&ui);
     while (!ui.done && !fd2_input_host_quit_requested()) {
 #ifdef FD2_FOLDER_PICKER
-        if (ui.pending && SDL_GetAtomicInt(&ui.pending->done)) {
-            fd2_folder_request *request = ui.pending;
-            ui.pending = NULL;
-            if (*request->error) SDL_strlcpy(ui.status, request->error, sizeof(ui.status));
-            else if (*request->path) {
-                inspect_assets(&ui, request->path);
-                if ((!*request->staging || ui.available == FD2_ASSET_COUNT) &&
-                    fd2_set_game_directory(request->path)) {
-                    fd2_folder_release(ui.imported);
-                    ui.imported = request;
-                    request = NULL;
-                }
-            }
-            fd2_folder_release(request);
-            draw(&ui);
-        }
+        if (poll_folder(&ui)) draw(&ui);
 #endif
         SDL_Event event;
         if (!SDL_WaitEventTimeout(&event, 100)) continue;

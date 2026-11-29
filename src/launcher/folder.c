@@ -2,7 +2,6 @@
 #ifdef FD2_MOBILE
 #include "platform/mobile/imports.h"
 #endif
-#include <stdlib.h>
 #include <string.h>
 
 void fd2_folder_release(fd2_folder_request *request) {
@@ -27,12 +26,10 @@ fd2_folder_request *fd2_folder_open(SDL_Window *window) {
     if (!request) return NULL;
     SDL_SetAtomicInt(&request->references, 2);
 #ifdef FD2_MOBILE
-    char path[] = "imports/data-XXXXXX";
-    if (!SDL_CreateDirectory("imports") || !mkdtemp(path)) {
+    if (!fd2_create_import(request->staging, sizeof(request->staging))) {
         fd2_folder_complete(request, NULL, "Cannot create import directory");
         return request;
     }
-    SDL_strlcpy(request->staging, path, sizeof(request->staging));
 #endif
     fd2_platform_choose_folder(window, request);
     return request;

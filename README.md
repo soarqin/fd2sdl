@@ -12,7 +12,7 @@ SDL 版在默认节奏与规则下沿用原版游戏流程，同时修正第 23 
 
 需要 CMake 3.21+、Python 3.9+ 和支持 C11／C++14 的编译器。Python 用于构建期生成数据。Windows 可使用 MSVC 19.28（v142）及以上，或 MSYS2 的 GCC／Clang。Linux 可使用 GCC／Clang。Web 使用 Emscripten 和 Ninja。
 
-Android 使用 Android Studio 的 SDK／NDK 和 Gradle Wrapper，可生成含 ARM64 和 x86-64 的 APK。macOS 与 iOS 提供 Xcode 应用目标，首次 Apple 构建和运行待 Mac 验证。[Android 和 Apple 构建步骤](docs/tools/platforms.md#android)
+Android 使用 Android Studio 的 SDK／NDK 和 Gradle Wrapper，可生成含 ARM64 和 x86-64 的 APK。macOS 应用可使用 Command Line Tools 或完整 Xcode 构建。iOS 使用 Xcode 构建，模拟器与 iPhoneOS 分别生成应用包，真机安装需要签名。[Android 构建步骤](docs/tools/platforms.md#android) · [Apple 构建步骤](docs/tools/platforms.md#macos-与-ios)
 
 从仓库根目录运行。不同平台、生成器和编译器使用独立构建目录；旧的 `cmake -S src` 构建目录不能复用。
 

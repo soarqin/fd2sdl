@@ -1,5 +1,6 @@
 #ifndef FD2_SETTINGS_H
 #define FD2_SETTINGS_H
+#include "host_files.h"
 #include <SDL3/SDL.h>
 
 #define FD2_PATH_SIZE 4096
@@ -37,7 +38,8 @@ const fd2_setting *fd2_settings_table(size_t *count);
 bool fd2_setting_set(const fd2_setting *item, const char *value);
 const char *fd2_setting_text(const fd2_setting *item, char number[32]);
 bool fd2_config_open(fd2_config_file *file, int *argc, char **argv);
-bool fd2_config_write(const fd2_config_file *file);
+fd2_replace_result fd2_config_write(fd2_config_file *file);
+bool fd2_config_restore(const fd2_config_file *file);
 void fd2_config_close(fd2_config_file *file);
 const char *fd2_save_path(void);
 SDL_AudioDeviceID fd2_output_device(const char *name);

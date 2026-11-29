@@ -3,12 +3,60 @@
 #include "host_files.h"
 #include <assert.h>
 #include <string.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 static fd2_config_file load(int argc, char **argv) {
     fd2_config_file file;
     assert(fd2_config_open(&file, &argc, argv));
     return file;
 }
+
+static void check_config_size_limit(void) {
+    const size_t limit = 4 * 1024 * 1024;
+    char *comment = SDL_malloc(limit);
+    assert(comment);
+    memset(comment, '#', limit);
+    assert(SDL_SaveFile("large.cfg", comment, limit));
+    char *args[] = {"app", "--config", "large.cfg", NULL};
+    fd2_config_file file = load(3, args);
+    assert(file.found && !file.unreadable && fd2_set_game_directory("edited"));
+    /* 补齐已知配置后超出读取上限，原文件和可恢复的快照必须保持一致。 */
+    assert(fd2_config_write(&file) == FD2_REPLACE_FAILED);
+    size_t size;
+    char *disk = SDL_LoadFile("large.cfg", &size);
+    assert(disk && size == limit && !memcmp(disk, comment, size));
+    assert(!strcmp(file.source, disk) && fd2_config_restore(&file));
+    assert(!strcmp(fd2_get_settings()->game_dir, "."));
+    SDL_free(disk);
+    SDL_free(comment);
+    fd2_config_close(&file);
+}
+
+#ifndef _WIN32
+static void check_directory_sync(void) {
+    assert(mkdir("write-only", 0700) == 0);
+    char *args[] = {"app", "--config", "write-only/settings.cfg", NULL};
+    fd2_config_file file = load(3, args);
+    assert(!file.found && fd2_set_game_directory("published"));
+    /* 写入和 rename 只需目录的写与执行权限；打开目录做 fsync 还需读权限。 */
+    assert(chmod("write-only", 0300) == 0);
+    int directory = open("write-only", O_RDONLY);
+    if (directory >= 0) assert(close(directory) == 0);
+    fd2_replace_result result = fd2_config_write(&file);
+    assert(chmod("write-only", 0700) == 0);
+    assert(result == (directory >= 0 ? FD2_REPLACE_OK : FD2_REPLACE_UNSYNCED));
+    char *disk = SDL_LoadFile(file.path, NULL);
+    assert(file.found && disk && !strcmp(file.source, disk));
+    assert(fd2_config_restore(&file) && !strcmp(fd2_get_settings()->game_dir, "published"));
+    assert(fd2_config_write(&file) == FD2_REPLACE_OK);
+    SDL_free(disk);
+    fd2_config_close(&file);
+}
+#endif
 
 int main(void) {
     const fd2_settings *s = fd2_get_settings();
@@ -32,7 +80,12 @@ int main(void) {
     fd2_binding enter = fd2_binding_parse("Enter");
     assert(fd2_keyboard_bind(SDL_SCANCODE_RETURN2, enter));
     assert(fd2_keyboard_bind(SDL_SCANCODE_KP_COMMA, enter));
-    assert(fd2_config_write(&file));
+    fd2_pad_bind(SDL_GAMEPAD_BUTTON_NORTH, enter);
+    assert(fd2_config_write(&file) == FD2_REPLACE_OK);
+    fd2_settings_defaults();
+    assert(fd2_config_restore(&file) && s->text_speed == 1 && !strcmp(s->game_dir, "resources"));
+    assert(fd2_pad_binding(SDL_GAMEPAD_BUTTON_NORTH).key == enter.key);
+    assert(fd2_keyboard_binding(SDL_SCANCODE_KP_COMMA).key == enter.key);
     fd2_config_close(&file);
     char *written = SDL_LoadFile("chosen.cfg", NULL);
     assert(written && strstr(written, "Other = Keep\r\n") &&
@@ -59,7 +112,16 @@ int main(void) {
     fd2_config_close(&file);
     assert(SDL_setenv_unsafe("FD2SDL_CONFIG", "new.cfg", 1) == 0);
     file = load(1, args);
-    assert(!file.found && !strcmp(file.path, "new.cfg") && fd2_config_write(&file));
+    assert(!file.found && !strcmp(file.path, "new.cfg"));
+    assert(fd2_set_game_directory("unsaved") && fd2_config_restore(&file) && !strcmp(s->game_dir, "."));
+    assert(fd2_set_game_directory("first") && fd2_config_write(&file) == FD2_REPLACE_OK && file.found);
+    assert(fd2_set_game_directory("second") && fd2_config_write(&file) == FD2_REPLACE_OK);
+    /* 将写入指向测试资源，保存失败后仍恢复到第二次成功保存的值。 */
+    char *saved_path = file.path;
+    file.path = "resources/keep";
+    assert(fd2_set_game_directory("resources") && fd2_config_write(&file) == FD2_REPLACE_FAILED);
+    file.path = saved_path;
+    assert(fd2_config_restore(&file) && !strcmp(s->game_dir, "second"));
     fd2_config_close(&file);
     const char rules[] = "[Rules]\nlevel_up_growth=MiN\nrodman_recruitment=AlWaYs\n"
         "fix_level_30_experience=off\nai_attack_high_defense=on\ndisable_rest_healing=on\n";
@@ -79,7 +141,7 @@ int main(void) {
     assert(!file.path && fd2_settings_gameplay_is_default() && s->level_up_growth == FD2_GROWTH_RANDOM &&
            s->rodman_recruitment == FD2_RODMAN_WITHOUT_MITTY && s->fix_level_30_experience &&
            !s->ai_attack_high_defense && !s->disable_rest_healing &&
-           !fd2_config_write(&file));
+           fd2_config_write(&file) == FD2_REPLACE_FAILED);
     fd2_config_close(&file);
     /* 本轮创建的目录别名指向资源树，原文件和新文件都不得覆盖。 */
     assert(fd2_replace_file("alias/new", "bad", 3, "resources") < 0);
@@ -99,13 +161,18 @@ int main(void) {
     assert(SDL_SaveFile("broken.cfg", broken, sizeof(broken)));
     char *broken_args[] = {"app", "--config", "broken.cfg", NULL};
     file = load(3, broken_args);
-    assert(file.unreadable && fd2_get_settings()->window_scale == 3 && !fd2_config_write(&file));
+    assert(file.unreadable && fd2_get_settings()->window_scale == 3 &&
+           fd2_config_write(&file) == FD2_REPLACE_FAILED);
     fd2_config_close(&file);
     assert(fd2_replace_file("用户.cfg", "first", 5, "resources") == 0);
     assert(fd2_replace_file("用户.cfg", "second", 6, "resources") == 0);
     FILE *unicode = fd2_open_read("用户.cfg");
     assert(unicode && fgetc(unicode) == 's' && fclose(unicode) == 0);
 
+    check_config_size_limit();
+#ifndef _WIN32
+    check_directory_sync();
+#endif
     assert(SDL_SaveFile("original_game/FDOTHER.DAT", "legacy", 6));
     fd2_settings_defaults();
     assert(!strcmp(s->game_dir, "original_game"));

@@ -112,8 +112,14 @@ int main(void) {
     assert(fd2_get_settings()->window_scale == 3 && fd2_pad_binding(SDL_GAMEPAD_BUTTON_NORTH).key == SDL_SCANCODE_F1);
     perform(&ui, SAVE);
     assert(!ui.done && !config.path && *ui.status);
-    perform(&ui, EXIT);
-    assert(ui.done && !ui.result);
+    open_page(&ui, SOUND);
+    mouse_click(&ui, 490, ROW_Y + 8);
+    assert(ui.editing);
+    insert_text(&ui, "invalid");
+    mouse_click(&ui, 300, 507);
+    assert(ui.editing && !ui.done);
+    mouse_click(&ui, 700, 507);
+    assert(!ui.editing && ui.done && !ui.result && fd2_get_settings()->volume == 100);
     SDL_DestroyRenderer(ui.renderer);
     SDL_DestroyWindow(ui.window);
     SDL_Quit();

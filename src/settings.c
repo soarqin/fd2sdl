@@ -1,6 +1,5 @@
 /* 宿主设置。等级、默认值、范围和界面共用同一张表；存档选项仍归游戏。 */
 #include "settings.h"
-#include "host_files.h"
 #include "bindings.h"
 #include <errno.h>
 #include <stdlib.h>
@@ -8,6 +7,7 @@
 
 static fd2_settings current;
 static bool initialized;
+enum { CONFIG_MAX_BYTES = 4 * 1024 * 1024 };
 #define INT(group, name, def, lo, hi, choices, grade, simplified, traditional) \
     {group, #name, simplified, traditional, grade, lo, hi, choices, def, &current.name, 0}
 #define STR(group, name, def, simplified, traditional) \
@@ -193,10 +193,10 @@ static bool write_item(SDL_IOStream *out, const fd2_setting *item) {
 }
 
 /* 同一词法用于读取和更新。未知行（包括注释和未知节）按原字节复制。 */
-static bool process_text(const char *source, SDL_IOStream *out) {
+static bool process_lines(const char *source, char *scratch, SDL_IOStream *out) {
     char section[64] = "";
     bool seen[SDL_arraysize(items)] = {false};
-    const char *line = source ? source : "";
+    const char *line = source;
     if (!strncmp(line, "\xef\xbb\xbf", 3)) {
         if (out && SDL_WriteIO(out, line, 3) != 3) return false;
         line += 3;
@@ -205,8 +205,8 @@ static bool process_text(const char *source, SDL_IOStream *out) {
     while (*line) {
         size_t len = strcspn(line, "\n");
         size_t bytes = len + (line[len] == '\n');
-        char *copy = SDL_strndup(line, len);
-        if (!copy) return false;
+        char *copy = scratch + (line - source);
+        copy[len] = 0;
         char *key = trim(copy);
         bool header = *key == '[', known = false;
         if (header) {
@@ -239,7 +239,6 @@ static bool process_text(const char *source, SDL_IOStream *out) {
                 }
             }
         }
-        SDL_free(copy);
         if (out && !known && SDL_WriteIO(out, line, bytes) != bytes) return false;
         if (out && header && *section) {
             /* 每个已知节原地写全，用户的部分配置也不会产生重复节头。 */
@@ -277,6 +276,23 @@ static bool process_text(const char *source, SDL_IOStream *out) {
     return true;
 }
 
+static bool process_text(const char *source, SDL_IOStream *out) {
+    if (!source) source = "";
+    char *scratch = SDL_strdup(source);
+    if (!scratch) return false;
+    /* 读回前备齐解析缓冲，以免分配失败只还原了部分选项或绑定。 */
+    if (!out) fd2_settings_defaults();
+    bool ok = process_lines(source, scratch, out);
+    SDL_free(scratch);
+    return ok;
+}
+
+bool fd2_config_restore(const fd2_config_file *file) {
+    if (file->source && !file->unreadable) return process_text(file->source, NULL);
+    fd2_settings_defaults();
+    return true;
+}
+
 static char *config_path(void) {
     const char *portable = "fd2sdl.cfg";
     if (SDL_GetPathInfo(portable, NULL)) return SDL_strdup(portable);
@@ -288,7 +304,6 @@ static char *config_path(void) {
 }
 
 bool fd2_config_open(fd2_config_file *file, int *argc, char **argv) {
-    fd2_settings_defaults();
     *file = (fd2_config_file){0};
     const char *path = SDL_getenv("FD2SDL_CONFIG");
     bool disabled = path && !SDL_strcasecmp(path, "none");
@@ -305,40 +320,54 @@ bool fd2_config_open(fd2_config_file *file, int *argc, char **argv) {
     }
     argv[keep] = NULL;
     *argc = keep;
-    if (disabled) return true;
+    if (disabled) return fd2_config_restore(file);
     file->path = path && *path ? SDL_strdup(path) : config_path();
     if (!file->path) return false;
     FILE *f = fd2_open_read(file->path);
-    if (!f && errno == ENOENT) return true;
+    if (!f && errno == ENOENT) return fd2_config_restore(file);
     file->found = true;
     if (f && !fseek(f, 0, SEEK_END)) {
         long size = ftell(f);
-        if (size >= 0 && size <= 4 * 1024 * 1024 && !fseek(f, 0, SEEK_SET)) {
+        if (size >= 0 && size <= CONFIG_MAX_BYTES && !fseek(f, 0, SEEK_SET)) {
             file->source = SDL_malloc((size_t)size + 1);
             if (file->source && fread(file->source, 1, size, f) == (size_t)size &&
                 !memchr(file->source, 0, size)) {
                 file->source[size] = 0;
                 fclose(f);
-                return process_text(file->source, NULL);
+                return fd2_config_restore(file);
             }
         }
     }
     if (f) fclose(f);
     file->unreadable = true;
     SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot read configuration %s; using defaults", file->path);
-    return true;
+    return fd2_config_restore(file);
 }
 
-bool fd2_config_write(const fd2_config_file *file) {
-    if (!file->path || file->unreadable) return SDL_SetError("configuration is read-only");
+fd2_replace_result fd2_config_write(fd2_config_file *file) {
+    if (!file->path || file->unreadable) {
+        SDL_SetError("configuration is read-only");
+        return FD2_REPLACE_FAILED;
+    }
     SDL_IOStream *out = SDL_IOFromDynamicMem();
-    if (!out) return false;
+    if (!out) return FD2_REPLACE_FAILED;
     bool ok = process_text(file->source, out);
     Sint64 size = SDL_GetIOSize(out);
+    if (size > CONFIG_MAX_BYTES) ok = SDL_SetError("configuration exceeds the 4 MiB limit");
     void *bytes = SDL_GetPointerProperty(SDL_GetIOProperties(out), SDL_PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER, NULL);
-    ok = ok && size >= 0 && bytes && fd2_replace_file(file->path, bytes, (size_t)size, current.game_dir) == 0;
+    char *saved = ok && size >= 0 && bytes ? SDL_strndup(bytes, (size_t)size) : NULL;
     SDL_CloseIO(out);
-    return ok;
+    if (!saved) return FD2_REPLACE_FAILED;
+    fd2_replace_result result = fd2_replace_file(file->path, saved, (size_t)size, current.game_dir);
+    if (result == FD2_REPLACE_FAILED) {
+        SDL_free(saved);
+        return result;
+    }
+    /* rename 后重新打开已能读到新配置；放弃编辑也必须恢复到同一份。 */
+    SDL_free(file->source);
+    file->source = saved;
+    file->found = true;
+    return result;
 }
 
 void fd2_config_close(fd2_config_file *file) {

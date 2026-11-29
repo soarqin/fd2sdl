@@ -68,6 +68,7 @@ if(ANDROID OR fd2_platform STREQUAL "ios")
         target_sources(fd2_launcher PRIVATE src/platform/android/folder.c)
     else()
         enable_language(OBJC)
+        target_compile_definitions(fd2_launcher PRIVATE FD2_IOS_LAUNCHER)
         target_sources(fd2_launcher PRIVATE src/platform/ios/folder.m)
         set_source_files_properties(src/platform/ios/folder.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
         target_link_libraries(fd2_launcher PRIVATE "-framework UIKit" "-framework UniformTypeIdentifiers")
@@ -148,6 +149,11 @@ add_library(fd2sdl_core OBJECT ${FD2SDL_CORE_SOURCES})
 add_dependencies(fd2sdl_core fd2_static_data)
 target_link_libraries(fd2sdl_core PUBLIC ${FD2SDL_SDL3_TARGET})
 target_include_directories(fd2sdl_core PRIVATE ${FD2_SRC})
+
+# Xcode 用 C 驱动链接下方的应用和测试；core 的 bgm.cpp 对象依赖 libc++。
+if(CMAKE_GENERATOR STREQUAL "Xcode")
+    link_libraries("$<$<LINK_LANGUAGE:CXX>:c++>")
+endif()
 
 set(fd2_app_sources
     src/platform/${fd2_platform}/main.c

@@ -4,17 +4,24 @@
 
 ## 实施与交接记录（2026-11-29）
 
-启动器和平台入口的实现提交为 `d074801`。Windows、Linux 和 macOS 共用桌面设置页；Android、iOS 在同一窗口中用触屏选目录和导入资源。Web 在同一画布中从设置进入游戏，设置和存档共用浏览器的存储锁。平台构建和 Apple 检查点见[构建说明](../tools/platforms.md#android)。
+启动器和平台入口的实现提交为 `d074801`。Windows、Linux 和 macOS 共用桌面设置页。Android、iOS 在同一窗口中用触屏选目录和导入资源。Web 在同一画布中从设置进入游戏，设置和存档共用浏览器的存储锁。Windows、WSL2、Android 和 WASM 的结果由 `0708915` 记录，Apple 平台在此基础上完成构建与验证。[平台构建说明](../tools/platforms.md)
 
-| 环境 | 本轮核对内容 |
+| 环境 | 验证结果 |
 |---|---|
 | Windows x64 | MSVC Release 完整 CTest 60/60。WGC 启动窗口和战场输入通过。白名单发布包在独立副本使用随包 SDL SDK 离线重建，生成的程序输出 `fd2sdl 0.2.1`。 |
 | WSL2 Ubuntu 24.04，X11／Xvfb | GCC 13.3、SDL 3.2.12，完整 CTest 57/57。启动器实测 Zenity 选择及取消、手输路径、仅保存和重开，标题与原版资源模板匹配。战场等待、普通攻击和致死攻击按游戏响应逐步核对。 |
 | Android | Gradle Debug APK 含 `arm64-v8a` 和 `x86_64`。在 API 35 的 x86-64 AVD `fd2sdl_api35_x64` 上验证缺件、取消重选、12 个导入文件的 SHA-256、保存重开、进入标题及连续两次回前台。隔离存档摘要保持一致。ARM64 已编译，未跑真机。 |
 | WASM | Emscripten 构建和两项 Node CTest 通过。Chromium 实测 ZIP 缺件与损坏、仅保存后读取配置、两页竞争存档锁、临时存储提示、画布交接后的键盘输入、战场存档与刷新恢复。 |
-| macOS、iOS | 已准备应用包、系统目录选择器和 Xcode 构建入口。由用户在 Mac 上执行 macOS、iOS Simulator 和 iPhoneOS 验证，并提供出错目标、命令及首条诊断。 |
+| macOS 26.3，arm64 | 基于 `0708915`，修复存档测试时间戳和 Python 3.9 校验清单写入后，以 Command Line Tools（Apple Clang 21.0.0、SDK 26.4.1）、CMake 4.5.1 和静态 SDL 3.4.20 构建 Release 应用包。完整 CTest 54/54，含 18 项本地原版资源测试。 |
+| macOS 27.2.1，arm64 | Xcode 27.2（27B52）构建 Debug 和 Release，Command Line Tools 配合 Unix Makefiles 独立构建 Release。三套构建的完整 CTest 均为 55/55，各含 18 项原版资源测试。启动器回归覆盖无效输入时放弃、配置大小上限、替换后目录同步失败及移动端导入回滚。 |
+| iOS Simulator | Xcode 27.2 构建 arm64 和 x86_64 通用 Debug 应用包。arm64 iPhone 17 Pro 模拟器运行 iOS 27.2（24B8117），实测「文件」选择器取消、缺件回滚、完整导入、保存和放弃修改，冷启动后从设置进入游戏标题。 |
+| iPhoneOS | iOS SDK 27.2，arm64 Debug 包已完成编译和链接，最低部署版本 15.0。未签名和安装到真机。 |
 
-本轮使用 SDL 自动化和原版资源模板验证启动与输入。DOSBox 运行对照和原机机器码比较未重跑。
+macOS 26.3 的 Command Line Tools Release 和 27.2.1 的 Xcode Release 均通过 LaunchServices 冷启动进入设置，工作目录为用户的 `Library/Application Support/fd2sdl/fd2sdl`。终端 `--setup` 保留启动目录。原生窗口验证了缺件提示、系统目录选择器取消和确认、仅保存、重开后启动到标题。隔离存档与输入副本逐字节一致。单窗口截图按显示器 ICC 转回 sRGB 后，63,985 个可见标题像素均落在原版资源模板的容差内。最大通道差在 macOS 26.3 上为 2，在 macOS 27.2.1 上为 3，窗口圆角遮挡 15 个像素。
+
+iOS 模拟器导入的 12 个文件逐一匹配原件的 SHA-256。连续保存后放弃编辑，设置会恢复到最近一次保存的值。放弃一次新导入会移除临时目录，保留已保存的资源。再次导入并保存时，旧目录被清理，隔离存档的 SHA-256 保持一致。冷启动进入标题后，在同一进程连续两次返回主屏幕再切回游戏。三次标题截图还原到 320×200 后，全部 64,000 个像素均与原版资源模板一致。macOS 原生窗口与 iOS 模拟器操作均在 CTest 之外验证。
+
+本轮 Apple 验证使用 SDL 自动化和原版资源模板。DOSBox 运行对照、原机机器码比较及 Windows、Linux、Android 和 Web 的回归未重跑。
 
 ## 各平台的启动方式
 
@@ -31,7 +38,7 @@ Android 使用与项目 SDL3 版本匹配的官方 AAR，通过 Prefab 向 CMake
 ## 共享行为
 
 - **资源与存档。** 以 `fd2_asset_names` 的 12 个必需文件为准。缺少或为空时列出文件名，允许重选。移动端先把文件复制到新的暂存目录，全部通过检查并确认保存后再切换资源目录。取消、权限失效或复制中断时，旧资源和存档仍可用。配置和 `FD2.SAV` 与导入资源分开存放。桌面继续支持工作目录和 `original_game/` 布局，以及 `FD2SDL_SAVE_PATH` 的覆盖顺序。
-- **设置与退出。** 沿用 `fd2_settings_table`、绑定、配置读写以及「启动游戏」「仅保存」「恢复默认」「退出」的既有语义。各端只显示可操作的宿主项，例如移动端和 Web 用资源选择入口代替手填宿主绝对路径。无配置时沿用项目默认节奏与规则。Web 的 `fd2_web_run` 目前固定传入 `--no-config`。实施时让普通启动和设置入口共用存档锁保护下的配置路径，使「仅保存」的设置能在下次启动生效，并保留原有存档及存储不可用时的本页模式。桌面保留 `--setup`、`--config` 和 `--no-config`。[配置与操作](../user-guide.md#启动设置)
+- **设置与退出。** 各端共用设置表、输入绑定和配置读写。iOS「仅保存」后留在设置页，「放弃修改」恢复最近保存的配置。其他平台「仅保存」后退出。各端只显示可操作的宿主项，无配置时沿用项目默认节奏与规则。Web 的普通启动和设置入口共用存档锁保护下的配置路径，存储不可用时使用本页模式。桌面保留 `--setup`、`--config` 和 `--no-config`。[配置与操作](../user-guide.md#启动设置)
 - **触屏与窗口。** 手机启动页保留可点的「启动游戏」「设置」入口，重开设置无需命令行。根据可用区域排版，支持触摸选择、滚动和返回，检查系统文件选择器取消、前后台恢复及安全区。手机在同一 SDL 窗口内从设置切到游戏，交接时释放试听和设置界面资源，并消费用于启动的最后一次触摸，避免标题误收一次确认。桌面保留现有窗口交接方式。
 
 ## 源码目录与构建
@@ -71,16 +78,6 @@ Android 使用与项目 SDL3 版本匹配的官方 AAR，通过 Prefab 向 CMake
 | 本机浏览器 | 激活 emsdk，在独立 Ninja 目录构建并运行 `web_game_data`、`web_game_save`。用回环 HTTP 服务在真实浏览器检查缺件 ZIP、成功启动、画布输入、配置与存档重载、两标签页竞争和临时存储提示。[Web 构建与预览](../tools/platforms.md#web-构建与本地预览) |
 | 用户的 Mac | 同一 SHA 建立独立的 macOS、iOS Simulator 和 iPhoneOS 构建目录。macOS 用 Finder 启动并跑适用 CTest。iOS 用模拟器安装、导入并重开，记录 Xcode、SDK、架构和运行目标。有签名及设备时再验真机；分别登记模拟器、设备构建和真机运行。 |
 
-Apple 交接时从仓库根目录给出可直接复跑的命令。预计的首轮构建入口如下，交接前按最终目标名更新。
+macOS 构建与 CTest、iOS 模拟器安装和 iPhoneOS 编译的复跑命令见 [Apple 构建步骤](../tools/platforms.md#macos-与-ios)。
 
-```bash
-cmake -S . -B build/macos-xcode -G Xcode -DBUILD_TESTING=ON
-cmake --build build/macos-xcode --config Debug
-ctest --test-dir build/macos-xcode -C Debug -N
-ctest --test-dir build/macos-xcode -C Debug --output-on-failure --no-tests=error
-
-cmake -S . -B build/ios-sim -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator
-cmake --build build/ios-sim --config Debug --target fd2sdl
-```
-
-各端用同一组场景记录结果：首次启动、缺件后重选、取消后旧配置与存档完好、启动进入标题、重开后读回。设备或浏览器另存运行日志与界面证据。图形用例串行，测试使用隔离存档，保留用户静音设置，原版资源仅作只读输入。若公共入口的调整影响片头或游戏输入时序，再对受影响路径做原版对照。Apple 两端的运行结论待用户在 Mac 上执行后填写。
+各端用同一组场景记录结果：首次启动、缺件后重选、取消后旧配置与存档完好、启动进入标题、重开后读回。设备或浏览器另存运行日志与界面证据。图形用例串行，测试使用隔离存档，保留用户静音设置，原版资源仅作只读输入。若公共入口的调整影响片头或游戏输入时序，再对受影响路径做原版对照。

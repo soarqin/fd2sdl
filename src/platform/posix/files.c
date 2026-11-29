@@ -79,15 +79,15 @@ static int sync_parent_directory(const char *path) {
     return sync_result == 0 && close_result == 0 ? 0 : -1;
 }
 
-int fd2_write_atomic(const char *path, const void *data, size_t size) {
+fd2_replace_result fd2_write_atomic(const char *path, const void *data, size_t size) {
     size_t path_len = strlen(path);
     static const char suffix[] = ".tmp.XXXXXX";
     if (path_len > SIZE_MAX - sizeof(suffix)) {
-        return -1;
+        return FD2_REPLACE_FAILED;
     }
     char *tmp_path = malloc(path_len + sizeof(suffix));
     if (!tmp_path) {
-        return -1;
+        return FD2_REPLACE_FAILED;
     }
     memcpy(tmp_path, path, path_len);
     memcpy(tmp_path + path_len, suffix, sizeof(suffix));
@@ -96,27 +96,21 @@ int fd2_write_atomic(const char *path, const void *data, size_t size) {
     int fd = mkstemp(tmp_path);
     if (fd < 0) {
         free(tmp_path);
-        return -1;
+        return FD2_REPLACE_FAILED;
     }
     FILE *file = fdopen(fd, "wb");
-    int result = 0;
+    fd2_replace_result result = FD2_REPLACE_FAILED;
     if (!file) {
         (void)close(fd);
-        result = -1;
     } else {
         size_t written = fwrite(data, 1, size, file);
         int sync_result = fflush(file);
         if (sync_result == 0) sync_result = fd2_sync_before_replace(fd);
         int close_result = fclose(file);
-        result = written == size && sync_result == 0 && close_result == 0 ? 0 : -1;
+        if (written == size && sync_result == 0 && close_result == 0 && rename(tmp_path, path) == 0)
+            result = sync_parent_directory(path) == 0 ? FD2_REPLACE_OK : FD2_REPLACE_UNSYNCED;
     }
-    if (result == 0 && rename(tmp_path, path) != 0) {
-        result = -1;
-    } else if (result == 0 && sync_parent_directory(path) != 0) {
-        /* 替换已完成，仍需向调用方报告持久化失败。 */
-        result = -1;
-    }
-    if (result != 0)
+    if (result == FD2_REPLACE_FAILED)
         (void)remove(tmp_path);
     free(tmp_path);
     return result;

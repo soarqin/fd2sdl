@@ -8,7 +8,7 @@ if(fd2_build_root STREQUAL fd2_source_root OR fd2_build_root STREQUAL fd2_source
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS" AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET "14.0" CACHE STRING "iOS deployment target")
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "iOS deployment target")
 endif()
 project(fd2sdl VERSION 0.2.1 LANGUAGES C CXX)
 configure_file(src/version.h.in generated/version.h @ONLY)

@@ -4,7 +4,9 @@
  * F3恢复写集：sub_10010@101c3整2211B metadata、10391写raw+2，
  * 11019按首次ID顺序返回class；2986f手工恢复没有raw+2写点。
  */
-#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#elif !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include <stdio.h>
@@ -1647,7 +1649,7 @@ static int test_batch_stage_snapshot_capability_and_growth(void) {
     fd2_save_file_close(&file);fd2_archive_close(&other);CHECK(remove(path)==0);
     return 0;
 }
-/* Win32保留100ns FILETIME；Linux保留纳秒，不能用粗秒mtime掩盖重写。 */
+/* Win32 保留 100ns FILETIME，macOS 和 Linux 保留纳秒修改时间。 */
 static int file_write_identity(const char *path,uint64_t identity[2]) {
 #if defined(_WIN32)
     WIN32_FILE_ATTRIBUTE_DATA info;
@@ -1658,7 +1660,12 @@ static int file_write_identity(const char *path,uint64_t identity[2]) {
     struct stat info;
     if(stat(path,&info)!=0)return -1;
     identity[0]=(uint64_t)info.st_size;
-    identity[1]=(uint64_t)info.st_mtim.tv_sec*UINT64_C(1000000000)+(uint64_t)info.st_mtim.tv_nsec;
+#if defined(__APPLE__)
+    struct timespec modified = info.st_mtimespec;
+#else
+    struct timespec modified = info.st_mtim;
+#endif
+    identity[1] = (uint64_t)modified.tv_sec * UINT64_C(1000000000) + (uint64_t)modified.tv_nsec;
 #endif
     return 0;
 }

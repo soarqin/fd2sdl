@@ -71,8 +71,8 @@ static bool writable_destination(const char *path, const char *game_dir) {
 }
 
 
-int fd2_replace_file(const char *path, const void *data, size_t size, const char *game_dir) {
+fd2_replace_result fd2_replace_file(const char *path, const void *data, size_t size, const char *game_dir) {
     if (!path || !*path || !data || !game_dir || !writable_destination(path, game_dir))
-        return -1;
+        return FD2_REPLACE_FAILED;
     return fd2_write_atomic(path, data, size);
 }

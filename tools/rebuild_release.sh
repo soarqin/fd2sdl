@@ -5,9 +5,13 @@ cd "$(dirname "$0")/.."
 platform=${1:-}
 configure=(cmake)
 flags=(-G Ninja -DCMAKE_BUILD_TYPE=Release)
+sdl_flags=(-DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_EXAMPLES=OFF)
 app_flags=(-DBUILD_TESTING=OFF -DFD2SDL_USE_SYSTEM_SDL3=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON)
 case "$platform" in
-    linux) app_flags+=(-DFD2SDL_STATIC_RUNTIME=ON) ;;
+    linux)
+        sdl_flags+=(-DSDL_X11_XTEST=OFF)
+        app_flags+=(-DFD2SDL_STATIC_RUNTIME=ON)
+        ;;
     macos) flags+=('-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0) ;;
     web)
         configure=(emcmake cmake)
@@ -18,8 +22,7 @@ esac
 
 sdk="$PWD/build/sdk-$platform"
 sdl_build="build/sdl-$platform"
-"${configure[@]}" -S vendor/SDL -B "$sdl_build" "${flags[@]}" \
-    -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_EXAMPLES=OFF \
+"${configure[@]}" -S vendor/SDL -B "$sdl_build" "${flags[@]}" "${sdl_flags[@]}" \
     -DSDL_INSTALL=ON "-DCMAKE_INSTALL_PREFIX=$sdk"
 cmake --build "$sdl_build" --parallel
 cmake --install "$sdl_build"

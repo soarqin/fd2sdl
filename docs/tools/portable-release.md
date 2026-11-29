@@ -27,7 +27,7 @@ Windows 的 ZIP 包内含自己的源码、SDL SDK 和 `rebuild.ps1`。其余发
 | macOS | `bash tools/rebuild_release.sh macos` | `build/macos/fd2sdl.app` |
 | Web | `bash tools/rebuild_release.sh web` | `build/web/web/` |
 
-Linux 的 SDL 图形与音频开发包见[发布工作流](../../.github/workflows/release.yml)的 `Install Linux build dependencies` 步骤。构建 macOS 版需要 Xcode Command Line Tools。构建 Web 版前，激活 Emscripten SDK 7.0.1，并将 `emcmake` 加入 `PATH`。
+Linux 发布构建关闭 SDL 的 XTest 扩展。SDL 图形与音频开发包见[发布工作流](../../.github/workflows/release.yml)的 `Install Linux build dependencies` 步骤。构建 macOS 版需要 Xcode Command Line Tools。构建 Web 版前，激活 Emscripten SDK 7.0.1，并将 `emcmake` 加入 `PATH`。
 
 Android 使用[指定版本的 SDK、NDK、CMake 与 JDK](platforms.md#android)。在 Bash 中运行 `src/platform/android/gradlew -p src/platform/android :app:assembleRelease`，在 Windows PowerShell 中改用 `./src/platform/android/gradlew.bat`。构建输出为 `src/platform/android/app/build/outputs/apk/release/app-release-unsigned.apk`。本地安装重建包时，用自己的签名密钥签署 APK。
 

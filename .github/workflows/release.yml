@@ -151,11 +151,13 @@ jobs:
           name="fd2sdl-$tag-source"
           root="build/$name"
           mkdir -p "$root/vendor/SDL" "$root/vendor/zip.js" dist
-          git archive "$commit" CMakeLists.txt CMake src data/static LICENSE THIRD_PARTY_NOTICES.md \
+          git archive "$commit" CMakeLists.txt CMake/{Application,BuildOptions,SDL3,StaticData,Web}.cmake \
+            src data/static LICENSE THIRD_PARTY_NOTICES.md \
             tools/rebuild_release.sh tools/static_data/{generate,table_schema,setup_font}.py \
             .github/workflows/release.yml CHANGELOG.md README.md \
             docs/tools/portable-release.md docs/tools/platforms.md docs/user-guide.md | tar -xf - -C "$root"
-          git -C build/sdl-source archive "$SDL_COMMIT" | tar -xf - -C "$root/vendor/SDL"
+          git -C build/sdl-source archive "$SDL_COMMIT" -- . ':!test' ':!src/test' ':!examples' |
+            tar -xf - -C "$root/vendor/SDL"
 
           # Same zip.js package and digest as CMake/Web.cmake.
           curl -fsSL --retry 3 'https://registry.npmjs.org/@zip.js/zip.js/-/zip.js-2.25.0.tgz' -o build/zip-js.tgz
@@ -202,7 +204,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libasound2-dev libpulse-dev libudev-dev \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
             libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libgl-dev libgles-dev
       - name: Build and verify the desktop package
         shell: bash
@@ -227,7 +229,7 @@ jobs:
             tar -xzf "../artifacts/$archive" -C verify
             executable="verify/$name/fd2sdl"
             ldd "$executable" | tee build/linux/runtime-dependencies.txt
-            if grep -q 'not found' build/linux/runtime-dependencies.txt; then
+            if grep -Eq 'not found|libXtst\.so' build/linux/runtime-dependencies.txt; then
               exit 1
             fi
           else

@@ -166,7 +166,7 @@ static int check_vga_integer_scale(void) {
     renderer = SDL_CreateSoftwareRenderer(surface);
     CHECK(renderer && SDL_SetRenderLogicalPresentation(renderer, VGA_W, VGA_H,
                                                         SDL_LOGICAL_PRESENTATION_INTEGER_SCALE));
-    CHECK(fd2_vga_init(&vga, NULL, renderer) == 0);
+    CHECK(fd2_vga_init(&vga, renderer, NULL) == 0);
     /* 内区角落的一个白像素应只覆盖 3×3，四周保持纯黑。 */
     vga.framebuffer[4 * VGA_STRIDE + 4] = 1;
     fd2_vga_set_palette(&vga, palette);

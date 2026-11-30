@@ -61,17 +61,20 @@ static void check_directory_sync(void) {
 int main(void) {
     const fd2_settings *s = fd2_get_settings();
     assert(!strcmp(s->game_dir, ".") && !strcmp(fd2_asset_path(FD2_FDOTHER), "./FDOTHER.DAT"));
+    assert(!*s->shader);
     assert(fd2_settings_gameplay_is_default() && s->level_up_growth == FD2_GROWTH_RANDOM);
     assert(s->rodman_recruitment == FD2_RODMAN_WITHOUT_MITTY && s->fix_level_30_experience &&
            !s->ai_attack_high_defense && !s->disable_rest_healing && s->fix_kaylas_promotion);
     char *explicit_args[] = {"fd2sdl", "--field-play", "2", "--config", "chosen.cfg", NULL};
     const char config[] = "# header\n[VIDEO]\nWindow_Scale=900\nfilter=bad\nOther = Keep\r\n"
+        "shader=滤镜/Sharp Bilinear.glsl\n"
         "[paths]\ngame_dir = resources\nsave_path = 用户.SAV\n[extra]\nUntouched= value \n"
         "[pacing]\ntext_speed=fast\n[keyboard]\nEnter = Space, J\nShift+F1 = K\nFutureKey = Q\n";
     assert(SDL_SaveFile("chosen.cfg", config, sizeof(config)-1));
     fd2_config_file file = load(5, explicit_args);
     assert(file.found && !strcmp(file.path, "chosen.cfg") && explicit_args[3] == NULL);
     assert(s->window_scale == 8 && s->filter == 0 && s->text_speed == 1);
+    assert(!strcmp(s->shader, "滤镜/Sharp Bilinear.glsl"));
     assert(s->level_up_growth == FD2_GROWTH_RANDOM);
     assert(!strcmp(fd2_asset_path(FD2_SAMPLE), "resources/SAMPLE.AD"));
     assert(!fd2_settings_gameplay_is_default());
@@ -83,7 +86,9 @@ int main(void) {
     fd2_pad_bind(SDL_GAMEPAD_BUTTON_NORTH, enter);
     assert(fd2_config_write(&file) == FD2_REPLACE_OK);
     fd2_settings_defaults();
+    assert(!*s->shader);
     assert(fd2_config_restore(&file) && s->text_speed == 1 && !strcmp(s->game_dir, "resources"));
+    assert(!strcmp(s->shader, "滤镜/Sharp Bilinear.glsl"));
     assert(fd2_pad_binding(SDL_GAMEPAD_BUTTON_NORTH).key == enter.key);
     assert(fd2_keyboard_binding(SDL_SCANCODE_KP_COMMA).key == enter.key);
     fd2_config_close(&file);
@@ -141,6 +146,7 @@ int main(void) {
     char *disable[] = {"app", "--no-config", NULL};
     file = load(2, disable);
     assert(!file.path && fd2_settings_gameplay_is_default() && s->level_up_growth == FD2_GROWTH_RANDOM &&
+           !*s->shader &&
            s->rodman_recruitment == FD2_RODMAN_WITHOUT_MITTY && s->fix_level_30_experience &&
            !s->ai_attack_high_defense && !s->disable_rest_healing && s->fix_kaylas_promotion &&
            fd2_config_write(&file) == FD2_REPLACE_FAILED);

@@ -21,17 +21,17 @@ void fd2_folder_complete(fd2_folder_request *request, const char *path, const ch
     fd2_folder_release(request);
 }
 
-fd2_folder_request *fd2_folder_open(SDL_Window *window, bool zip) {
+fd2_folder_request *fd2_folder_open(SDL_Window *window, fd2_picker_kind kind) {
     fd2_folder_request *request = SDL_calloc(1, sizeof(*request));
     if (!request) return NULL;
     SDL_SetAtomicInt(&request->references, 2);
-    request->zip = zip;
+    request->kind = kind;
 #ifdef FD2_MOBILE
-    if (!fd2_create_import(request->staging, sizeof(request->staging), zip)) {
+    if (!fd2_create_import(request->staging, sizeof(request->staging), kind == FD2_PICK_ZIP)) {
         fd2_folder_complete(request, NULL, "Cannot create import directory");
         return request;
     }
 #endif
-    fd2_platform_choose_data(window, request);
+    fd2_platform_open_picker(window, request);
     return request;
 }

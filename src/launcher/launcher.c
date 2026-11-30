@@ -19,7 +19,7 @@
 enum { WIDTH = 800, HEIGHT = 540, ROW_Y = 125, ROW_H = 40, VISIBLE = 6 };
 enum page { PATHS, VIDEO, SOUND, KEYBOARD, GAMEPAD, PACING, PAGE_COUNT };
 enum focus { NAV, ROWS, FOOT };
-enum kind { SETTING, PREVIEW, MODIFIERS, BIND, RESET_BINDINGS, FOLDER, ZIP_FILE };
+enum kind { SETTING, PREVIEW, MODIFIERS, BIND, RESET_BINDINGS, FOLDER, ZIP_FILE, SHADER_FILE, SHADER_OFF };
 enum action { START, SAVE, RESET, EXIT, ACTION_COUNT };
 typedef struct { enum kind kind; const fd2_setting *setting; const fd2_virtual_key *key; } row;
 typedef struct {
@@ -149,6 +149,15 @@ static void open_page(setup *ui, enum page page) {
 #ifdef FD2_FOLDER_PICKER
         if (!strcmp(key, "game_dir")) continue;
 #endif
+        if (!strcmp(key, "shader")) {
+#if defined(FD2_FOLDER_PICKER) && !defined(FD2_MOBILE)
+            if (page == VIDEO) {
+                ui->rows[ui->count++] = (row){SHADER_FILE, &settings[i], NULL};
+                ui->rows[ui->count++] = (row){.kind = SHADER_OFF};
+            }
+#endif
+            continue;
+        }
 #if defined(FD2_MOBILE) || defined(SDL_PLATFORM_EMSCRIPTEN)
         if (!strcmp(key, "save_path") || !strcmp(key, "show_on_start") ||
             !strcmp(key, "renderer") || !strcmp(key, "device") ||
@@ -218,6 +227,19 @@ static void row_text(setup *ui, const row *r, char label[96], char *value, size_
                     tr(ui, "系统默认", "系統預設"), size);
         break;
     }
+    case SHADER_FILE: {
+        const fd2_setting *s = r->setting;
+        const char *path = s->value;
+        const char *slash = strrchr(path, '/');
+#ifdef SDL_PLATFORM_WINDOWS
+        const char *backslash = strrchr(path, '\\');
+        if (backslash && (!slash || slash < backslash)) slash = backslash;
+#endif
+        SDL_strlcpy(label, tr(ui, s->label_simplified, s->label_traditional), 96);
+        SDL_strlcpy(value, *path ? (slash ? slash + 1 : path) : choice_label(ui, "off"), size);
+        break;
+    }
+    case SHADER_OFF: SDL_strlcpy(label, tr(ui, "关闭 GLSL", "關閉 GLSL"), 96); break;
     case FOLDER:
     case ZIP_FILE:
         SDL_strlcpy(label, r->kind == FOLDER ? tr(ui, "选择游戏数据目录", "選擇遊戲資料目錄") :
@@ -475,9 +497,17 @@ static void activate_row(setup *ui) {
     const row *r = &ui->rows[ui->index];
     ui->status[0] = 0;
 #ifdef FD2_FOLDER_PICKER
-    if (r->kind == FOLDER || r->kind == ZIP_FILE) {
-        if (!ui->pending) ui->pending = fd2_folder_open(ui->window, r->kind == ZIP_FILE);
+    if (r->kind == FOLDER || r->kind == ZIP_FILE || r->kind == SHADER_FILE) {
+        if (!ui->pending) {
+            fd2_picker_kind kind = r->kind == SHADER_FILE ? FD2_PICK_SHADER :
+                                  r->kind == ZIP_FILE ? FD2_PICK_ZIP : FD2_PICK_DIRECTORY;
+            ui->pending = fd2_folder_open(ui->window, kind);
+        }
         if (!ui->pending) SDL_strlcpy(ui->status, SDL_GetError(), sizeof(ui->status));
+        return;
+    }
+    if (r->kind == SHADER_OFF) {
+        if (!ui->pending) fd2_set_shader_path("");
         return;
     }
 #endif
@@ -525,9 +555,12 @@ static bool poll_folder(setup *ui) {
     if (!request || !SDL_GetAtomicInt(&request->done)) return false;
     ui->pending = NULL;
     if (*request->error) SDL_strlcpy(ui->status, request->error, sizeof(ui->status));
+    else if (request->kind == FD2_PICK_SHADER) {
+        if (*request->path) fd2_set_shader_path(request->path);
+    }
     else if (*request->path) {
         inspect_assets(ui, request->path, false);
-        if (((!request->zip && !*request->staging) || ui->available == FD2_ASSET_COUNT) &&
+        if (((request->kind == FD2_PICK_DIRECTORY && !*request->staging) || ui->available == FD2_ASSET_COUNT) &&
             fd2_set_game_directory(request->path)) {
             if (*request->staging) {
                 fd2_folder_release(ui->imported);

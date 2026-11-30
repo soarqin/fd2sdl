@@ -161,7 +161,7 @@ target_link_libraries(fd2_bios_clock_test PRIVATE ${FD2SDL_SDL3_TARGET})
 add_test(NAME bios_clock COMMAND fd2_bios_clock_test)
 
 # 同一fd2_clock的SOURCE owner/checked回执；不另编第二timer/Audio。
-add_executable(fd2_bios_wait_test tests/bios_wait_test.c   src/input.c src/field_page.c)
+add_executable(fd2_bios_wait_test tests/bios_wait_test.c src/input.c src/field_page.c src/glsl.c)
 target_link_libraries(fd2_bios_wait_test PRIVATE ${FD2SDL_SDL3_TARGET})
 add_test(NAME bios_wait COMMAND fd2_bios_wait_test)
 

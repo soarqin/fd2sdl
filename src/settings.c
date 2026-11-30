@@ -21,6 +21,7 @@ static const fd2_setting items[] = {
     INT("video", scale_mode, "integer", 0, 2, "integer|letterbox|stretch", 'H', "缩放模式", "縮放模式"),
     INT("video", filter, "nearest", 0, 1, "nearest|linear", 'H', "像素滤镜", "像素濾鏡"),
     INT("video", aspect_4_3, "off", 0, 1, "off|on", 'H', "校正到 4:3", "校正為 4:3"),
+    STR("video", shader, "", "GLSL 滤镜", "GLSL 濾鏡"),
     STR("video", renderer, "", "渲染驱动", "繪圖驅動"),
     INT("audio", volume, "100", 0, 100, NULL, 'H', "主音量", "主音量"),
     INT("audio", mute, "off", 0, 1, "off|on", 'H', "静音", "靜音"),
@@ -165,11 +166,19 @@ int fd2_check_asset_directory(const char *directory, const char **missing) {
     return count;
 }
 
-bool fd2_set_game_directory(const char *directory) {
-    if (!*directory || strlen(directory) >= sizeof(current.game_dir) || strpbrk(directory, "\r\n"))
+static bool set_path(char target[FD2_PATH_SIZE], const char *path) {
+    if (strlen(path) >= FD2_PATH_SIZE || strpbrk(path, "\r\n"))
         return false;
-    SDL_strlcpy(current.game_dir, directory, sizeof(current.game_dir));
+    SDL_strlcpy(target, path, FD2_PATH_SIZE);
     return true;
+}
+
+bool fd2_set_game_directory(const char *directory) {
+    return *directory && set_path(current.game_dir, directory);
+}
+
+bool fd2_set_shader_path(const char *path) {
+    return set_path(current.shader, path);
 }
 
 const char *fd2_asset_path(fd2_asset asset) {

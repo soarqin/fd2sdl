@@ -26,8 +26,8 @@ static NSString *copyResources(NSURL *selected, fd2_folder_request *request) {
     NSError *error = nil;
     NSArray *keys = @[NSURLIsRegularFileKey, NSURLIsSymbolicLinkKey, NSURLFileSizeKey];
     NSURL *destination = [NSURL fileURLWithPath:[NSString stringWithUTF8String:request->staging]
-                                    isDirectory:!request->zip];
-    if (request->zip) return copyFile(selected, destination, keys, true);
+                                    isDirectory:request->kind == FD2_PICK_DIRECTORY];
+    if (request->kind == FD2_PICK_ZIP) return copyFile(selected, destination, keys, true);
     NSArray<NSURL *> *children = [files contentsOfDirectoryAtURL:selected includingPropertiesForKeys:keys
                                                          options:0 error:&error];
     if (!children) return error.localizedDescription ?: @"Cannot read directory";
@@ -84,7 +84,7 @@ static NSString *copyResources(NSURL *selected, fd2_folder_request *request) {
 }
 @end
 
-void fd2_platform_choose_data(SDL_Window *window, fd2_folder_request *request) {
+void fd2_platform_open_picker(SDL_Window *window, fd2_folder_request *request) {
     UIWindow *native = (__bridge UIWindow *)SDL_GetPointerProperty(SDL_GetWindowProperties(window),
                                                     SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, NULL);
     void (^present)(void) = ^{
@@ -94,7 +94,7 @@ void fd2_platform_choose_data(SDL_Window *window, fd2_folder_request *request) {
             return;
         }
         UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-            initForOpeningContentTypes:@[request->zip ? UTTypeZIP : UTTypeFolder] asCopy:NO];
+            initForOpeningContentTypes:@[request->kind == FD2_PICK_ZIP ? UTTypeZIP : UTTypeFolder] asCopy:NO];
         FD2FolderPicker *delegate = [[FD2FolderPicker alloc] init];
         delegate.request = request;
         /* UIKit 的 delegate 是弱引用，由选择器持有至关闭。 */

@@ -3,7 +3,7 @@
 #include <jni.h>
 #include <stdint.h>
 
-void fd2_platform_choose_data(SDL_Window *window, fd2_folder_request *request) {
+void fd2_platform_open_picker(SDL_Window *window, fd2_folder_request *request) {
     (void)window;
     JNIEnv *env = SDL_GetAndroidJNIEnv();
     if (!env || (*env)->PushLocalFrame(env, FD2_ASSET_COUNT + 8) < 0) {
@@ -22,15 +22,16 @@ void fd2_platform_choose_data(SDL_Window *window, fd2_folder_request *request) {
     bool called = false;
     if (choose && path) {
         jstring output = (*env)->NewStringUTF(env, path);
-        jclass string = output && !request->zip ? (*env)->FindClass(env, "java/lang/String") : NULL;
+        bool zip = request->kind == FD2_PICK_ZIP;
+        jclass string = output && !zip ? (*env)->FindClass(env, "java/lang/String") : NULL;
         jobjectArray names = string ? (*env)->NewObjectArray(env, FD2_ASSET_COUNT, string, NULL) : NULL;
         for (int i = 0; names && i < FD2_ASSET_COUNT && !(*env)->ExceptionCheck(env); ++i) {
             jstring name = (*env)->NewStringUTF(env, fd2_asset_names[i]);
             if (name) (*env)->SetObjectArrayElement(env, names, i, name);
         }
-        if (output && (request->zip || names) && !(*env)->ExceptionCheck(env)) {
+        if (output && (zip || names) && !(*env)->ExceptionCheck(env)) {
             (*env)->CallVoidMethod(env, activity, choose, (jlong)(intptr_t)request, output,
-                                  names, (jint)(request->zip ? FD2_GAME_ZIP_MAX_BYTES : 0));
+                                  names, (jint)(zip ? FD2_GAME_ZIP_MAX_BYTES : 0));
             called = !(*env)->ExceptionCheck(env);
         }
     }

@@ -8,7 +8,7 @@
 #include <unistd.h>
 
 static fd2_folder_request *callback;
-void fd2_platform_choose_data(SDL_Window *window, fd2_folder_request *request) {
+void fd2_platform_open_picker(SDL_Window *window, fd2_folder_request *request) {
     (void)window;
     callback = request;
 }
@@ -17,7 +17,7 @@ static void select_import(setup *ui, char *path, size_t size) {
     open_page(ui, PATHS);
     activate_row(ui);
     assert(ui->pending && ui->pending == callback && *callback->staging);
-    assert(!callback->zip && !ui->editing);
+    assert(callback->kind == FD2_PICK_DIRECTORY && !ui->editing);
     SDL_strlcpy(path, callback->staging, size);
     for (int i = 0; i < FD2_ASSET_COUNT; ++i) {
         char asset[128];
@@ -41,7 +41,7 @@ static void check_save_and_discard(void) {
     assert(!ui.done && config.found && !strcmp(ui.saved_game_dir, first));
     ui.index = 1;
     activate_row(&ui);
-    assert(ui.pending && callback == ui.pending && callback->zip && !ui.editing);
+    assert(ui.pending && callback == ui.pending && callback->kind == FD2_PICK_ZIP && !ui.editing);
     char bad_zip[64];
     SDL_strlcpy(bad_zip, callback->staging, sizeof(bad_zip));
     assert(SDL_SaveFile(bad_zip, "bad", 3));
@@ -82,7 +82,7 @@ int main(void) {
     assert(strncmp(current, "imports/data-", 13) == 0);
     assert(stat(current, &info) == 0 && S_ISDIR(info.st_mode));
     fd2_config_file config = {0};
-    setup ui = {.config = &config, .pending = fd2_folder_open(NULL, false)};
+    setup ui = {.config = &config, .pending = fd2_folder_open(NULL, FD2_PICK_DIRECTORY)};
     assert(ui.pending && ui.pending == callback && strcmp(callback->staging, current));
     SDL_strlcpy(pending, callback->staging, sizeof(pending));
     perform(&ui, EXIT);

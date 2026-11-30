@@ -144,6 +144,7 @@ set(FD2SDL_CORE_SOURCES
     src/scene_cinematic.c
     src/animation.c
     src/vga.c
+    src/glsl.c
     src/palette.c
 )
 

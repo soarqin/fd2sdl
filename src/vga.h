@@ -8,6 +8,7 @@
 #include "dialog_flow.h"
 #include "field_page.h"
 #include "field_visual_state.h"
+#include "glsl.h"
 
 /* 虚拟 VGA 320x200 256色
  *
@@ -38,6 +39,7 @@ typedef struct {
     uint8_t  dac[VGA_PALETTE_SIZE];      /* 当前 DAC 输出(8-bit)，palette_expand 后 */
     SDL_Renderer *renderer;
     SDL_Texture   *texture;              /* ARGB8888 流式纹理 */
+    fd2_glsl *shader;
     int output_error; /* 此真实SDL输出owner的首错；离屏对象不借终端。 */
     fd2_input input;                     /* 唯一 SDL 键缓存/held/repeat owner */
     uint64_t frame_deadline_ns;          /* 宿主端绝对帧截止时间 */
@@ -66,8 +68,8 @@ typedef struct {
     uint8_t info_panel_right; /* 原51A0C横偏移1/242的bool投影：0=左，禁显时保留。 */
 } fd2_vga;
 
-/* 初始化 VGA + SDL 窗口/渲染器 */
-int  fd2_vga_init(fd2_vga *vga, SDL_Window *win, SDL_Renderer *ren);
+/* VGA 接管可选的 GLSL 上下文。未启用时借用 SDL 渲染器。 */
+int  fd2_vga_init(fd2_vga *vga, SDL_Renderer *ren, fd2_glsl *shader);
 
 /* 清屏 (对应 FUN_00035058: memset 0xa0000)
  * 复现: FUN_00035058(0xa0000, 0, &pattern) */

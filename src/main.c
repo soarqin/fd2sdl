@@ -1055,54 +1055,69 @@ static int run_app(int argc, char **argv) {
     int logical_height = settings->aspect_4_3 ? 240 : VGA_H;
     const char *title = fd2_settings_gameplay_is_default() ? "FD2-SDL " FD2_VERSION :
         "FD2-SDL " FD2_VERSION "（自定义节奏与规则）";
+    SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | (settings->fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
+    static const SDL_RendererLogicalPresentation modes[] = {
+        SDL_LOGICAL_PRESENTATION_INTEGER_SCALE, SDL_LOGICAL_PRESENTATION_LETTERBOX,
+        SDL_LOGICAL_PRESENTATION_STRETCH
+    };
+    SDL_RendererLogicalPresentation mode = modes[settings->scale_mode];
     if (win) {
         SDL_SetWindowTitle(win, title);
 #ifdef SDL_PLATFORM_EMSCRIPTEN
         SDL_SetWindowSize(win, VGA_W * settings->window_scale, logical_height * settings->window_scale);
 #endif
-    } else win = SDL_CreateWindow(title, VGA_W * settings->window_scale,
-        logical_height * settings->window_scale, SDL_WINDOW_RESIZABLE |
-        (settings->fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
+    }
+    fd2_glsl *shader = NULL;
+#ifdef FD2_DESKTOP_GLSL
+    if (!win && *settings->shader) {
+        shader = fd2_glsl_open(&win, title, logical_height, flags, mode);
+        if (!shader)
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "GLSL shader '%s': %s; using SDL renderer",
+                        settings->shader, SDL_GetError());
+    }
+#endif
+    if (!win) win = SDL_CreateWindow(title, VGA_W * settings->window_scale,
+        logical_height * settings->window_scale, flags);
     if (!win) {
         fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
         SDL_Quit();
         return 1;
     }
     SDL_Renderer *ren = NULL;
+    if (!shader) {
 #ifdef SDL_PLATFORM_EMSCRIPTEN
-    ren = SDL_GetRenderer(win);
+        ren = SDL_GetRenderer(win);
 #endif
-    if (!ren) ren = SDL_CreateRenderer(win, *settings->renderer ? settings->renderer : NULL);
-    if (!ren && *settings->renderer) {
-        SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "renderer %s: %s; trying default",
-                    settings->renderer, SDL_GetError());
-        ren = SDL_CreateRenderer(win, NULL);
-    }
-    if (!ren) {
-        fprintf(stderr, "SDL_CreateRenderer failed: %s\n", SDL_GetError());
-        SDL_DestroyWindow(win);
-        SDL_Quit();
-        return 1;
-    }
-    /* 游戏自身按原版毫秒/tick 时序调度；显式关闭 backend 隐式 vsync，
-     * 避免 RenderPresent 阻塞与固定 delay 在不同刷新率下重复叠加。 */
-    SDL_SetRenderVSync(ren, 0);
-    static const SDL_RendererLogicalPresentation modes[] = {
-        SDL_LOGICAL_PRESENTATION_INTEGER_SCALE, SDL_LOGICAL_PRESENTATION_LETTERBOX,
-        SDL_LOGICAL_PRESENTATION_STRETCH
-    };
-    if (!SDL_SetRenderLogicalPresentation(ren, VGA_W, logical_height, modes[settings->scale_mode])) {
-        SDL_Log("logical presentation: %s", SDL_GetError());
-        SDL_DestroyRenderer(ren);
-        SDL_DestroyWindow(win);
-        SDL_Quit();
-        return 1;
+        if (!ren) ren = SDL_CreateRenderer(win, *settings->renderer ? settings->renderer : NULL);
+        if (!ren && *settings->renderer) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "renderer %s: %s; trying default",
+                        settings->renderer, SDL_GetError());
+            ren = SDL_CreateRenderer(win, NULL);
+        }
+        if (!ren) {
+            fprintf(stderr, "SDL_CreateRenderer failed: %s\n", SDL_GetError());
+            SDL_DestroyWindow(win);
+            SDL_Quit();
+            return 1;
+        }
+        /* 游戏自行调度帧，避免 vsync 与固定等待叠加。 */
+        SDL_SetRenderVSync(ren, 0);
+        if (!SDL_SetRenderLogicalPresentation(ren, VGA_W, logical_height, mode)) {
+            SDL_Log("logical presentation: %s", SDL_GetError());
+            SDL_DestroyRenderer(ren);
+            SDL_DestroyWindow(win);
+            SDL_Quit();
+            return 1;
+        }
     }
 
     /* 打开 FDOTHER.DAT（对应 &DAT_00001a4d 全局槽初始化） */
     if (fd2_archive_open(&g_fdother, fd2_asset_path(FD2_FDOTHER)) != 0) {
         fprintf(stderr, "cannot open FDOTHER.DAT\n");
-        SDL_DestroyRenderer(ren);
+#ifdef FD2_DESKTOP_GLSL
+        fd2_glsl_close(shader);
+#endif
+        if (ren) SDL_DestroyRenderer(ren);
         SDL_DestroyWindow(win);
         SDL_Quit();
         return 1;
@@ -1111,10 +1126,10 @@ static int run_app(int argc, char **argv) {
 
     /* 初始化虚拟 VGA */
     fd2_vga vga;
-    if (fd2_vga_init(&vga, win, ren) != 0) {
+    if (fd2_vga_init(&vga, ren, shader) != 0) {
         fprintf(stderr, "VGA init failed\n");
         fd2_archive_close(&g_fdother);
-        SDL_DestroyRenderer(ren);
+        if (ren) SDL_DestroyRenderer(ren);
         SDL_DestroyWindow(win);
         SDL_Quit();
         return 1;
@@ -1350,7 +1365,7 @@ cleanup:
     fd2_pcm_bank_close(&ui_sfx_bank);
     fd2_vga_close(&vga);
     fd2_archive_close(&g_fdother);
-    SDL_DestroyRenderer(ren);
+    if (ren) SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
     return rc == 0 ? 0 : rc == 2 ? 2 : 1;

@@ -38,18 +38,18 @@ static void refresh_mobile_display(void *owner, bool reset) {
 }
 #endif
 
-int fd2_vga_init(fd2_vga *vga, SDL_Window *win, SDL_Renderer *ren) {
-    (void)win;
+int fd2_vga_init(fd2_vga *vga, SDL_Renderer *ren, fd2_glsl *shader) {
     memset(vga, 0, sizeof(*vga));
     fd2_input_init(&vga->input);
     fd2_input_connect_gamepad(&vga->input);
     vga->renderer = ren;
+    vga->shader = shader;
 #if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
     vga->input.refresh_display = refresh_mobile_display;
     vga->input.display_owner = vga;
     SDL_AddEventWatch(fd2_mobile_foreground, NULL);
 #endif
-    if (!create_display_texture(vga)) {
+    if (!shader && !create_display_texture(vga)) {
         fd2_vga_close(vga);
         vga->output_error = FD2_VGA_OUTPUT_CREATE;
         return -1;
@@ -142,12 +142,31 @@ void fd2_vga_palette_fade_to(fd2_vga *vga, int start, int steps,
 static void vga_output_fail(fd2_vga *vga,int error) {
     if(vga&&!vga->output_error)vga->output_error=error;
 }
-void fd2_vga_upload_current_frame(fd2_vga *vga) {
-    /* 离屏对象没有终端；普通App在同一renderer/texture上传当前逻辑页。 */
-    if(!vga || !vga->renderer || !vga->texture || vga->output_error)return;
+static void write_display_pixels(const fd2_vga *vga, uint8_t *pixels, int pitch) {
     uint32_t colors[256];
     for(int i=0;i<256;++i)colors[i]=0xff000000u |
         (uint32_t)vga->dac[i*3]<<16 | (uint32_t)vga->dac[i*3+1]<<8 | vga->dac[i*3+2];
+    for(int y=0;y<VGA_H;++y) {
+        uint32_t *dst=(uint32_t *)(pixels+(size_t)y*(size_t)pitch);
+        const uint8_t *src=vga->framebuffer+(size_t)y*VGA_STRIDE;
+        for(int x=0;x<VGA_W;++x)dst[x]=colors[src[x]];
+    }
+}
+
+void fd2_vga_upload_current_frame(fd2_vga *vga) {
+    if(!vga || vga->output_error)return;
+#ifdef FD2_DESKTOP_GLSL
+    if (vga->shader) {
+        write_display_pixels(vga, (uint8_t *)fd2_glsl_pixels(vga->shader), VGA_W * sizeof(uint32_t));
+        if (!fd2_glsl_present(vga->shader)) {
+            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "%s", SDL_GetError());
+            vga_output_fail(vga, FD2_VGA_OUTPUT_PRESENT);
+        }
+        return;
+    }
+#endif
+    /* 离屏对象没有终端；普通App在同一renderer/texture上传当前逻辑页。 */
+    if(!vga->renderer || !vga->texture)return;
     uint8_t *pixels;int pitch;
     if(!SDL_LockTexture(vga->texture,NULL,(void **)&pixels,&pitch)) {
         vga_output_fail(vga,FD2_VGA_OUTPUT_LOCK);return;
@@ -155,11 +174,7 @@ void fd2_vga_upload_current_frame(fd2_vga *vga) {
     if(!pixels || pitch<VGA_W*(int)sizeof(uint32_t)) {
         vga_output_fail(vga,FD2_VGA_OUTPUT_PITCH);SDL_UnlockTexture(vga->texture);return;
     }
-    for(int y=0;y<VGA_H;++y) {
-        uint32_t *dst=(uint32_t *)(pixels+(size_t)y*(size_t)pitch);
-        const uint8_t *src=vga->framebuffer+(size_t)y*VGA_STRIDE;
-        for(int x=0;x<VGA_W;++x)dst[x]=colors[src[x]];
-    }
+    write_display_pixels(vga, pixels, pitch);
     SDL_UnlockTexture(vga->texture);
     if(!SDL_RenderTexture(vga->renderer,vga->texture,NULL,NULL)) {
         vga_output_fail(vga,FD2_VGA_OUTPUT_RENDER);return;
@@ -328,4 +343,8 @@ void fd2_vga_close(fd2_vga *vga) {
     fd2_field_page_destroy(vga->field_page);vga->field_page=NULL;
     if (vga->texture) SDL_DestroyTexture(vga->texture);
     vga->texture = NULL;
+#ifdef FD2_DESKTOP_GLSL
+    fd2_glsl_close(vga->shader);
+    vga->shader = NULL;
+#endif
 }

@@ -12,7 +12,7 @@ import tempfile
 import time
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -20,8 +20,8 @@ from package_windows_release import DOCUMENTED_RESOURCE_FILES
 from run_original_comparison import Capture, driver_call, running
 
 
-def select_folder(process, report, directory=None):
-    """Drive the owned Windows folder dialog without activating the window."""
+def select_path(process, report, path=None):
+    """Drive the owned Windows picker without activating the window."""
     user = ctypes.WinDLL("user32", use_last_error=True)
     callback = ctypes.WINFUNCTYPE(win.BOOL, win.HWND, win.LPARAM)
     user.EnumWindows.argtypes = [callback, win.LPARAM]
@@ -29,10 +29,14 @@ def select_folder(process, report, directory=None):
     user.GetWindowThreadProcessId.argtypes = [win.HWND, ctypes.POINTER(win.DWORD)]
     user.GetWindow.argtypes = [win.HWND, win.UINT]
     user.GetWindow.restype = win.HWND
+    user.GetForegroundWindow.restype = win.HWND
+    user.IsWindow.argtypes = [win.HWND]
     user.IsWindowVisible.argtypes = [win.HWND]
+    user.ShowWindowAsync.argtypes = [win.HWND, ctypes.c_int]
     user.GetWindowTextW.argtypes = user.GetClassNameW.argtypes = [win.HWND, win.LPWSTR, ctypes.c_int]
     user.GetDlgItem.argtypes = [win.HWND, ctypes.c_int]
     user.GetDlgItem.restype = win.HWND
+    user.GetDlgCtrlID.argtypes = [win.HWND]
     user.PostMessageW.argtypes = [win.HWND, win.UINT, win.WPARAM, win.LPARAM]
     user.SendMessageTimeoutW.argtypes = [win.HWND, win.UINT, win.WPARAM, win.LPARAM,
                                          win.UINT, win.UINT, ctypes.POINTER(ctypes.c_size_t)]
@@ -68,10 +72,11 @@ def select_folder(process, report, directory=None):
             if result := predicate():
                 return result
             time.sleep(.05)
-        raise AssertionError("Owned folder dialog did not reach the expected state")
+        raise AssertionError("Owned dialog did not reach the expected state")
 
     dialog = wait_for(lambda: find(lambda hwnd:
         owned(user.GetWindow(hwnd, 4)) and text(user.GetClassNameW, hwnd) == "#32770"))
+    owner = user.GetWindow(dialog, 4)
 
     def press(button_id):
         button = user.GetDlgItem(dialog, button_id)
@@ -81,27 +86,38 @@ def select_folder(process, report, directory=None):
         assert delivered
 
     try:
-        if directory is None:
+        if path is None:
             press(2)  # IDCANCEL
         else:
-            edit = user.GetDlgItem(dialog, 1152)  # edt1 in the Windows common item dialog
-            assert owned(edit) and text(user.GetClassNameW, edit) == "Edit"
-            path = ctypes.create_unicode_buffer(str(directory))
+            is_directory = path.is_dir()
+            # Folder picker uses edt1. The file-name Edit is nested in cmb13.
+            edit_id = 1152 if is_directory else 1148
+            edit = find(lambda hwnd: text(user.GetClassNameW, hwnd) == "Edit" and
+                        user.GetDlgCtrlID(hwnd) == edit_id, dialog)
+            assert owned(edit), "Owned dialog has no visible file-name Edit"
+            value = ctypes.create_unicode_buffer(str(path))
             result = ctypes.c_size_t()
-            delivered = bool(user.SendMessageTimeoutW(edit, 0x000C, 0, ctypes.addressof(path), 2, 2000,
+            delivered = bool(user.SendMessageTimeoutW(edit, 0x000C, 0, ctypes.addressof(value), 2, 2000,
                                                       ctypes.byref(result)))  # WM_SETTEXT, SMTO_ABORTIFHUNG
             report.append({"pid": process.pid, "dialog": dialog, "edit": edit, "delivered": delivered})
             assert delivered and result.value
-            press(1)  # IDOK first navigates to the supplied directory.
-            wait_for(lambda: not user.IsWindowVisible(dialog) or find(
-                    lambda hwnd: text(user.GetClassNameW, hwnd) == "ToolbarWindow32" and
-                    text(user.GetWindowTextW, hwnd).endswith(str(directory)), dialog))
-            if user.IsWindowVisible(dialog):
-                press(1)
-        wait_for(lambda: not user.IsWindowVisible(dialog))
+            press(1)
+            if is_directory:
+                wait_for(lambda: not user.IsWindowVisible(dialog) or find(
+                        lambda hwnd: text(user.GetClassNameW, hwnd) == "ToolbarWindow32" and
+                        text(user.GetWindowTextW, hwnd).endswith(str(path)), dialog))
+                if user.IsWindowVisible(dialog):
+                    press(1)
+        wait_for(lambda: not user.IsWindow(dialog))
     finally:
         if owned(dialog) and user.IsWindowVisible(dialog):
             user.PostMessageW(dialog, 0x0010, 0, 0)  # WM_CLOSE
+    # The shell can restore focus to the launcher when the modal dialog closes.
+    if user.GetForegroundWindow() == owner:
+        assert owned(owner) and user.ShowWindowAsync(owner, 0)  # SW_HIDE
+        wait_for(lambda: not user.IsWindowVisible(owner) and user.GetForegroundWindow() != owner)
+        assert owned(owner) and user.ShowWindowAsync(owner, 8)  # SW_SHOWNA
+        wait_for(lambda: user.IsWindowVisible(owner) and user.GetForegroundWindow() != owner)
 
 
 def run(game, driver, artifacts):
@@ -265,10 +281,68 @@ def run(game, driver, artifacts):
             controls.key("TAB")
             controls.key("TAB")
             controls.key("ENTER")
-            image = frame(p, "game", (640, 400))
-            assert len(image.getcolors(640*400)) >= 32
+            baseline = frame(p, "game", (640, 400))
+            assert len(baseline.getcolors(640*400)) >= 32
             controls.key("A")
             assert p.wait(timeout=5) == 0
+        shader = work / "滤镜" / "channel swap.glsl"
+        shader.parent.mkdir()
+        shader.write_text("""// GLSL 缩放回归
+#version 130
+#ifdef VERTEX
+in vec4 VertexCoord;
+in vec2 TexCoord;
+uniform mat4 MVPMatrix;
+out vec2 uv;
+void main() { gl_Position = MVPMatrix * VertexCoord; uv = TexCoord; }
+#else
+in vec2 uv;
+uniform sampler2D Texture;
+uniform vec2 TextureSize, InputSize, OutputSize;
+out vec4 pixel;
+void main() {
+    if (TextureSize != vec2(320, 200) || InputSize != TextureSize ||
+        OutputSize != vec2(640, 400)) pixel = vec4(1, 0, 1, 1);
+    else pixel = vec4(texture(Texture, uv).bgr, 1);
+}
+#endif
+""", encoding="utf-8-sig", newline="\r\n")
+        shader_config = work / "shader.cfg"
+        shader_config.write_bytes(saved)
+        with launch("shader", ["--setup", "--map-preview", "0"], shader_config) as p:
+            controls = Capture(driver, p, work)
+            frame(p, "shader-launcher")
+            for key in ("PAGEDOWN", "ENTER", *("DOWN",) * 5):
+                controls.key(key)
+            image = frame(p, "shader-off")
+            glyphs(image, 214, 335, "GLSL 滤镜")
+            glyphs(image, 464, 335, "关闭")
+            controls.key("ENTER")
+            select_path(p, report["picker_input"], shader)
+            glyphs(frame(p, "shader-selected"), 464, 335, shader.name)
+            controls.key("ENTER")
+            select_path(p, report["picker_input"])
+            glyphs(frame(p, "shader-cancelled"), 464, 335, shader.name)
+            controls.key("TAB")
+            controls.key("ENTER")
+            image = frame(p, "shader-game", baseline.size)
+            swapped = Image.merge("RGB", baseline.split()[::-1])
+            assert ImageChops.difference(swapped, image).getbbox() is None
+        values.read(shader_config, encoding="utf-8")
+        assert Path(values["video"]["shader"]) == shader
+        assert "GLSL shader loaded:" in (work / "shader.log").read_text(encoding="utf-8")
+        report["shader_sha256"] = hashlib.sha256(shader.read_bytes()).hexdigest()
+
+        broken_shader = work / "broken.glsl"
+        broken_shader.write_text(shader.read_text(encoding="utf-8-sig").replace(
+            "#version 130", "#version 130invalid", 1), encoding="utf-8")
+        broken_config = work / "broken-shader.cfg"
+        broken_config.write_text(f"[video]\nwindow_scale = 2\nshader = {broken_shader}\n", encoding="utf-8")
+        with launch("shader-fallback", ["--map-preview", "0"], broken_config) as p:
+            image = frame(p, "shader-fallback", baseline.size)
+            assert ImageChops.difference(baseline, image).getbbox() is None
+        assert "using SDL renderer" in (work / "shader-fallback.log").read_text(encoding="utf-8")
+
         always = work / "always.cfg"
         always.write_text("[launcher]\nshow_on_start=on\n", encoding="utf-8")
         with launch("show-on-start", [], always) as p:
@@ -294,12 +368,12 @@ def run(game, driver, artifacts):
             glyphs(image, 206, 380, "已找到 0/12")
             for key in ("ENTER", "ENTER"):
                 controls.key(key)
-            select_folder(p, report["picker_input"])
+            select_path(p, report["picker_input"])
             image = frame(p, "custom-cancelled")
             glyphs(image, 464, 135, "xdata")
             glyphs(image, 206, 380, "已找到 0/12")
             controls.key("ENTER")
-            select_folder(p, report["picker_input"], custom_dir)
+            select_path(p, report["picker_input"], custom_dir)
             glyphs(frame(p, "custom-ready"), 206, 380, "资源齐全")
             controls.key("TAB")
             controls.key("ENTER")

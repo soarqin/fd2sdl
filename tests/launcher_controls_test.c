@@ -4,7 +4,7 @@
 
 static fd2_folder_request *picker;
 
-void fd2_platform_choose_data(SDL_Window *window, fd2_folder_request *request) {
+void fd2_platform_open_picker(SDL_Window *window, fd2_folder_request *request) {
     assert(window);
     picker = request;
 }
@@ -70,12 +70,12 @@ static void check_initial_language(void) {
 static void check_data_pickers(setup *ui) {
     open_page(ui, PATHS);
     mouse_click(ui, 490, ROW_Y + 8);
-    assert(ui->pending && ui->pending == picker && !picker->zip && !ui->editing);
+    assert(ui->pending && ui->pending == picker && picker->kind == FD2_PICK_DIRECTORY && !ui->editing);
     fd2_folder_complete(picker, NULL, NULL);
     assert(poll_folder(ui) && !ui->pending && !strcmp(fd2_get_settings()->game_dir, "."));
 
     command(ui, SDL_SCANCODE_RETURN, 0);
-    assert(ui->pending && ui->pending == picker && !picker->zip);
+    assert(ui->pending && ui->pending == picker && picker->kind == FD2_PICK_DIRECTORY);
     fd2_folder_complete(picker, "路径/资料", NULL);
     assert(poll_folder(ui) && !ui->available && !strcmp(fd2_get_settings()->game_dir, "路径/资料"));
     char label[96], value[FD2_PATH_SIZE];
@@ -84,10 +84,37 @@ static void check_data_pickers(setup *ui) {
 
     command(ui, SDL_SCANCODE_DOWN, 0);
     pad_command(ui, SDL_GAMEPAD_BUTTON_SOUTH);
-    assert(ui->pending && ui->pending == picker && picker->zip && !ui->editing);
+    assert(ui->pending && ui->pending == picker && picker->kind == FD2_PICK_ZIP && !ui->editing);
     fd2_folder_complete(picker, NULL, "Picker error");
     assert(poll_folder(ui) && !strcmp(ui->status, "Picker error"));
     assert(!strcmp(fd2_get_settings()->game_dir, "路径/资料"));
+}
+
+static void check_shader_picker(setup *ui) {
+    open_page(ui, VIDEO);
+    while (ui->index < ui->count && ui->rows[ui->index].kind != SHADER_FILE) ++ui->index;
+    assert(ui->index + 1 < ui->count);
+    assert(!*fd2_get_settings()->shader);
+    activate_row(ui);
+    assert(ui->pending == picker && picker->kind == FD2_PICK_SHADER);
+    fd2_folder_complete(picker, "filters/sharp bilinear.glsl", NULL);
+    assert(poll_folder(ui) && !strcmp(fd2_get_settings()->shader, "filters/sharp bilinear.glsl"));
+    assert(fd2_settings_gameplay_is_default());
+    char label[96], value[FD2_PATH_SIZE];
+    row_text(ui, &ui->rows[ui->index], label, value, sizeof(value));
+    assert(!strcmp(value, "sharp bilinear.glsl"));
+
+    activate_row(ui);
+    fd2_folder_complete(picker, NULL, NULL);
+    assert(poll_folder(ui) && !strcmp(fd2_get_settings()->shader, "filters/sharp bilinear.glsl"));
+    activate_row(ui);
+    fd2_folder_complete(picker, "invalid\npath.glsl", NULL);
+    assert(poll_folder(ui) && *ui->status &&
+           !strcmp(fd2_get_settings()->shader, "filters/sharp bilinear.glsl"));
+    ++ui->index;
+    assert(ui->rows[ui->index].kind == SHADER_OFF);
+    activate_row(ui);
+    assert(!*fd2_get_settings()->shader);
 }
 
 int main(void) {
@@ -99,6 +126,7 @@ int main(void) {
     assert(SDL_CreateWindowAndRenderer("controls", WIDTH, HEIGHT, SDL_WINDOW_HIDDEN, &ui.window, &ui.renderer));
     check_touch(&ui);
     check_data_pickers(&ui);
+    check_shader_picker(&ui);
     mouse_click(&ui, 40, 88 + VIDEO * 43 + 10);
     mouse_click(&ui, 755, ROW_Y + 10);
     assert(ui.page == VIDEO && fd2_get_settings()->window_scale == 4 && fd2_settings_gameplay_is_default());

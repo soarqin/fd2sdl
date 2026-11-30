@@ -15,7 +15,8 @@ typedef struct {
     int new_game_battle_effect, new_game_info_board, level_up_growth;
     int rodman_recruitment, fix_level_30_experience, ai_attack_high_defense, disable_rest_healing;
     int fix_kaylas_promotion;
-    char game_dir[FD2_PATH_SIZE], save_path[FD2_PATH_SIZE], renderer[128], device[512];
+    char game_dir[FD2_PATH_SIZE], save_path[FD2_PATH_SIZE], shader[FD2_PATH_SIZE];
+    char renderer[128], device[512];
 } fd2_settings;
 
 typedef struct {
@@ -52,6 +53,7 @@ typedef enum {
 } fd2_asset;
 int fd2_check_asset_directory(const char *directory, const char **missing);
 bool fd2_set_game_directory(const char *directory);
+bool fd2_set_shader_path(const char *path);
 const char *fd2_asset_path(fd2_asset asset);
 extern const char *const fd2_asset_names[FD2_ASSET_COUNT];
 #endif

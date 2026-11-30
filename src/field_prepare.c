@@ -3,7 +3,7 @@
  * field_church_revive_execute @0x2a43e（原sub_2A43E）、field_church_promote_execute
  * @0x2aa00（原sub_2AA00）、field_promotion_candidates_build @0x2ae0e（原sub_2AE0E）
  * 及field_growth_stat_present_apply @0x1e529（原sub_1E529）/2ac7d。
- * 凯拉斯转职修正依据简体最终版 sub_31793 @0x31793 的单位 ID 16 排除分支。
+ * 凯拉斯转职修正沿用简体最终版排除单位 ID 16 的规则，见 docs/user-guide.md。
  * 来源为G1完整Domain/strict LE读集，G3另核30byte选择位/共享招募尾。
  * 函数只保原字段写点，服务编排/资源预检/等待/取消归准备冷定义及Play。
  * G3规范命名（完整Domain函数/xref/原资源依据，非ABI推断）：

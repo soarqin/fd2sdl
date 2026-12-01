@@ -5,6 +5,7 @@
 - [测试与工具](tools/README.md)：跨平台回归、原版对照和数据工具。
 - [C 阶段计划](plans/c-config-input-launcher.md)：运行时配置、键位、手柄和启动引导。
 - [跨平台启动器实施计划](plans/cross-platform-launcher.md)覆盖 Linux、macOS、Android、iOS 和 WebAssembly 的启动方式、源码布局与验收分工。
+- [风之纹章支持计划](plans/fdpssdl.md)：`fdpssdl` 目标规划、目录重组、三目录与双 CD 切换、CD 音轨转储和 `stb_vorbis` 播放方案。
 - [历史证据索引](history.md)：已完成阶段、原版差异和历史验证记录。
 - [Agent 开发规则](../AGENTS.md)：实施、逆向和验证约束。
 

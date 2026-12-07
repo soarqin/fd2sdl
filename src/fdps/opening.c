@@ -410,6 +410,12 @@ fdps_opening *fdps_opening_begin_victory(const fdps_disc *disc, const fdps_activ
     return NULL;
 }
 
+/* sub_3B8F0 @0x3b8f0 在相同战场开始 WIN26 或 WINGA26。 */
+fdps_opening *fdps_opening_begin_stage26_result(const fdps_disc *disc, const fdps_active_snapshot *battle,
+                                               int camera_x, int camera_y, bool bad) {
+    return open_on_battle(disc, bad ? "WIN26.DAT" : "WINGA26.DAT", battle, camera_x, camera_y);
+}
+
 /* sub_3BA80 @0x3ba80 以 WIN29 的最终状态开始 GOODEND，脚本自行切到地图 64。 */
 fdps_opening *fdps_opening_begin_epilogue(const fdps_disc *disc, fdps_opening_view last) {
     if (!last.scene || last.scene->snapshot.header.stage != 29) {
@@ -419,14 +425,24 @@ fdps_opening *fdps_opening_begin_epilogue(const fdps_disc *disc, fdps_opening_vi
     return open_on_battle(disc, "GOODEND.DAT", &last.scene->snapshot, last.camera_x, last.camera_y);
 }
 
-fdps_opening *fdps_opening_begin_second(const fdps_disc *disc, const fdps_active_snapshot *party) {
-    fdps_opening *opening = open_script(disc, "ICON01.DAT");
+fdps_opening *fdps_opening_begin_chapter(const fdps_disc *disc, const fdps_active_snapshot *party, unsigned stage) {
+    if (stage >= 30) {
+        SDL_SetError("Invalid original chapter %u", stage);
+        return NULL;
+    }
+    char name[14];
+    SDL_snprintf(name, sizeof(name), "ICON%02u.DAT", stage);
+    fdps_opening *opening = open_script(disc, name);
     if (!opening) return NULL;
-    opening->battle_stage = 1;
+    opening->battle_stage = stage;
     opening->scene.snapshot = *party;
     if (enter_map(opening, opening->battle_stage)) return opening;
     fdps_opening_close(opening);
     return NULL;
+}
+
+fdps_opening *fdps_opening_begin_second(const fdps_disc *disc, const fdps_active_snapshot *party) {
+    return fdps_opening_begin_chapter(disc, party, 1);
 }
 
 fdps_opening *fdps_opening_begin_field_dialogue(fdps_opening_view field, unsigned fragment) {

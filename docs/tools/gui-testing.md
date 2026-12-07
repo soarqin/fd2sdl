@@ -263,6 +263,25 @@ ctest --test-dir build/windows-fdps-reference -C Release `
 
 最终关桌面运行对照使用同一份本地存档。从最后一击开始，核对胜利标志、角色展示顺序、CD2 曲目和 `END.VID`／`END.AUD` 的读取路径。对照时从镜头平移前采集，记录进入剧情时的地形循环相位。结尾影片开头有 183 帧黑画面，采集需覆盖后续有内容的画面及影片返回后 `GOODEND.DAT` 的实际显示。分别记录逐帧显存检查、运行状态和 640×400 原版窗口对照的结果。
 
+### FDPS 商店交易、玩家施法与坏结局
+
+这些用例使用原版资源，从标题载入 `fixture.sav` 的可写副本。用例按键跳过片头，第 27 关用例从启动时插入 CD2。取证目录默认位于 `build/test-artifacts/dosbox-reference/fdps/` 下，可通过对应的 CMake 变量指定其他本地位置。目录须包含 `report.json`、`SHA256SUMS` 和用例所需的原版截图与状态转储。
+
+| 目录 | CMake 变量 | 核对内容 |
+| --- | --- | --- |
+| `village-shops` | `FDPSSDL_ORIGINAL_SHOPS_RECORDING` | 首个村落的道具店和隐藏商店。核对隐藏入口、货表、选人、确认、款项和物品栏，另检查卖出后物品栏的紧缩顺序。 |
+| `village-services` | `FDPSSDL_ORIGINAL_VILLAGE_SERVICES_RECORDING` | 首个村落卖出道具、转交给另一名队员和折价购买武器。窗口用例核对两家商店的 12 个 WGC 检查点及音效来源。逻辑用例核对每笔交易前后的两条名册记录和资金。 |
+| `player-spell` | `FDPSSDL_ORIGINAL_PLAYER_SPELL_RECORDING` | 第 27 关玩家施放法术 0。核对列表、目标格、取消时的 MP、确认后的扣费与资源。无窗口用例从原版命中前的随机状态重放，核对 HP、经验和完整单位记录。 |
+| `stage26-bad-ending` | `FDPSSDL_ORIGINAL_BAD_ENDING_RECORDING` | 第 27 关按关键物品判定胜利分支。窗口用例核对坏结局对白、角色顺序、曲目与结局影片来源，并等待正常退出。对白首页以原版显存、调色板和原版色表生成 SDL 所在相位的完整画面，再逐像素核对。 |
+
+```powershell
+ctest --test-dir build/windows-fdps-reference -C Release `
+  -R '^fdps_original_(village_trades|shops_window|village_services(_window)?|stage26_result|bad_ending_window|player_spell(_window)?)$' `
+  --output-on-failure --no-tests=error
+```
+
+`village-services` 在首关残局存档副本中沿用 500 资金，并用 CD2 原版存档的角色 6 记录作为第二个名册成员。两端均通过最后一击和过关对白进入村落，卖出物品 180 后转交另一件同一物品，再在武器店以 225 折价买入标价 300 的武器 2。复用取证前检查 `SHA256SUMS` 和原版资源身份。缺少取证时，用相同的存档、原版介质和按键重新采集。
+
 ### FDPS 回合事件
 
 用 `FDPSSDL_ORIGINAL_FINAL_ARRIVAL_RECORDING` 指定 MAP29 事件 47 的本地取证目录 `arrival-event-47/`。`fdps_original_final_arrival` 从同一原版活动存档出发，核对行军落点、增援单位和对白后的状态。Windows 用例 `fdps_original_final_arrival_window` 另用 `paint-timing/` 记录核对 37 帧的镜头坐标、换色及相邻帧的重绘间隔，并用 `spawn-timing/` 记录核对增援耗时。用例预挂 CD2，按键跳过片头，按原版记录的换色相位确认行军。标题、战场、行军确认、两处增援镜头和两页对白共七个 WGC 检查点均须逐像素一致。片头及第 02、14 轨按实际播放来源核验。

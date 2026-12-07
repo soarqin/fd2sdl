@@ -32,7 +32,8 @@ typedef struct {
 typedef enum {
     FDPS_FIELD_FREE, FDPS_FIELD_SELECT_LANDING, FDPS_FIELD_WALK, FDPS_FIELD_UNIT_MENU, FDPS_FIELD_SYSTEM_MENU,
     FDPS_FIELD_TARGET, FDPS_FIELD_ITEM_MENU, FDPS_FIELD_ITEM_LIST, FDPS_FIELD_ITEM_TARGET,
-    FDPS_FIELD_PHASE, FDPS_FIELD_PHASE_CURSOR, FDPS_FIELD_PHASE_ITEM_CURSOR, FDPS_FIELD_PHASE_SPELL_CURSOR, FDPS_FIELD_HUD
+    FDPS_FIELD_PHASE, FDPS_FIELD_PHASE_CURSOR, FDPS_FIELD_PHASE_ITEM_CURSOR, FDPS_FIELD_PHASE_SPELL_CURSOR, FDPS_FIELD_HUD,
+    FDPS_FIELD_SPELL_LIST, FDPS_FIELD_SPELL_TARGET
 } fdps_field_mode;
 
 typedef struct {
@@ -108,6 +109,9 @@ bool fdps_opening_scene_draw_field_timed(fdps_opening_scene *scene, const fdps_s
                                          unsigned *ready_us, uint8_t pixels[VGA_W * VGA_H]);
 bool fdps_opening_scene_inventory(fdps_opening_scene *scene, const fdps_saved_unit *actor,
                                   const fdps_item_parameters *items, unsigned selected);
+bool fdps_opening_scene_spells(fdps_opening_scene *scene, const fdps_saved_unit *actor,
+                              const fdps_spell_parameters *spells, const uint8_t *ids,
+                              unsigned count, unsigned first, unsigned selected);
 void fdps_opening_scene_inventory_background(fdps_opening_scene *scene, const uint8_t *pixels);
 bool fdps_opening_scene_draw_inventory(const fdps_opening_scene *scene, uint8_t icon, unsigned clock,
                                        unsigned step, bool waiting, uint8_t *pixels);
@@ -142,8 +146,21 @@ bool fdps_opening_scene_load_village(fdps_opening_scene *scene);
 void fdps_opening_scene_unload_village(fdps_opening_scene *scene);
 bool fdps_opening_scene_draw_village(const fdps_opening_scene *scene, uint8_t icon,
                                      fdps_village_frame frame, uint8_t *pixels);
-bool fdps_opening_scene_draw_item_shop(const fdps_opening_scene *scene, uint32_t funds, unsigned option,
-                                       unsigned zoom, int window, bool menu, uint8_t *pixels);
+unsigned fdps_opening_scene_shop_commands(unsigned group);
+bool fdps_opening_scene_draw_shop(const fdps_opening_scene *scene, uint32_t funds, int option,
+                                  unsigned zoom, int window, unsigned group, bool show_funds,
+                                  bool returning, uint8_t *pixels);
+bool fdps_opening_scene_shop_stock(const fdps_opening_scene *scene, const fdps_village_stock *stock,
+                                   unsigned first, unsigned selection, unsigned clock, uint8_t *pixels);
+bool fdps_opening_scene_shop_members(const fdps_opening_scene *scene, const fdps_active_snapshot *party,
+                                     unsigned first, unsigned selection, unsigned clock, uint8_t *pixels);
+bool fdps_opening_scene_shop_equipment(const fdps_opening_scene *scene, const fdps_active_snapshot *party,
+                                       const fdps_village_equipment *equipment, unsigned first,
+                                       unsigned selection, unsigned clock, uint8_t *pixels);
+enum { FDPS_SHOP_TEXT_ONLY = -2, FDPS_SHOP_WAIT = -1 };
+bool fdps_opening_scene_shop_message(const fdps_opening_scene *scene, unsigned fragment,
+                                     const fdps_text_values *values, unsigned y,
+                                     int choice, unsigned clock, uint8_t *pixels);
 void fdps_opening_scene_village_palette(uint8_t palette[VGA_PALETTE_SIZE], unsigned clock);
 bool fdps_opening_scene_turn_number(const fdps_opening_scene *scene, const fdps_saf *saf,
                                    unsigned turn, unsigned slide, uint8_t *pixels);

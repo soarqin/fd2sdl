@@ -163,6 +163,16 @@ static bool read_item(FILE *file, const fdps_vfs_entry *table, unsigned id, uint
     return id < FDPS_ITEM_COUNT && read_at(file, (uint64_t)table->offset + id * ITEM_BYTES, row, ITEM_BYTES);
 }
 
+static fdps_item_parameters item_parameters(const uint8_t row[ITEM_BYTES]) {
+    return (fdps_item_parameters){.type = row[0], .attack = (int16_t)read_le_i16(row + 1),
+                                  .defense = (int16_t)read_le_i16(row + 5),
+                                  .accuracy = (int16_t)read_le_i16(row + 3),
+                                  .evasion = (int16_t)read_le_i16(row + 7), .effect = row[13],
+                                  .power = (int16_t)read_le_i16(row + 14), .range = row[16],
+                                  .ai_side_mode = row[17], .area = row[18], .price = (uint16_t)read_le_i16(row + 19),
+                                  .side_mode = row[21]};
+}
+
 bool fdps_resume_read_items(const fdps_disc *disc, const fdps_saved_unit *unit,
                             fdps_item_parameters parameters[FDPS_SAVED_ITEM_SLOTS]) {
     fdps_vfs index = {0};
@@ -176,15 +186,52 @@ bool fdps_resume_read_items(const fdps_disc *disc, const fdps_saved_unit *unit,
         if (item->flags & FDPS_SAVED_ITEM_EMPTY) break;
         uint8_t row[ITEM_BYTES];
         ok = read_item(file, table, item->id, row);
-        if (ok) next[i] = (fdps_item_parameters){.type = row[0], .attack = (int16_t)read_le_i16(row + 1),
-                                                .defense = (int16_t)read_le_i16(row + 5), .effect = row[13],
-                                                .power = (int16_t)read_le_i16(row + 14), .range = row[16],
-                                                .ai_side_mode = row[17], .area = row[18], .side_mode = row[21]};
+        if (ok) next[i] = item_parameters(row);
         else SDL_SetError("Cannot read item %u in slot %zu", (unsigned)item->id, i + 1);
     }
     fdps_vfs_close(&index);
     fclose(file);
     if (ok) SDL_memcpy(parameters, next, sizeof(next));
+    return ok;
+}
+
+/* sub_31540 @0x31540 读取本关 SHOP 表，sub_31700 @0x31700 按组扫描并跳过空槽。 */
+bool fdps_resume_read_village_stock(const fdps_disc *disc, unsigned stage, unsigned group,
+                                    fdps_village_stock *stock) {
+    if (!stock || stage >= 30 || group >= FDPS_SHOP_COUNT) return SDL_SetError("Invalid original shop table request");
+    char name[14];
+    SDL_snprintf(name, sizeof(name), "SHOP%02u.DAT", stage);
+    char *path = fdps_disc_hdd_path(disc, "FIELD.VFS");
+    FILE *field = path ? fd2_open_read(path) : NULL;
+    SDL_free(path);
+    if (!field) return SDL_SetError("Cannot open installation FIELD.VFS");
+    fdps_vfs index = {0};
+    uint8_t data[FDPS_SHOP_COUNT][FDPS_SHOP_OFFER_CAPACITY];
+    bool ok = fdps_vfs_open(&index, field) == 0;
+    const fdps_vfs_entry *entry = ok ? fdps_vfs_find(&index, name) : NULL;
+    ok = entry && entry->size == sizeof(data) && read_at(field, entry->offset, data, sizeof(data));
+    fdps_vfs_close(&index);
+    fclose(field);
+    if (!ok) return SDL_SetError("Missing or invalid FIELD.VFS/%s", name);
+
+    FILE *misc = open_misc(disc, &index);
+    if (!misc) return false;
+    const fdps_vfs_entry *table = item_table(&index, true);
+    fdps_village_stock selected = {0};
+    ok = table != NULL;
+    for (unsigned i = 0; ok && i < FDPS_SHOP_OFFER_CAPACITY; ++i) {
+        unsigned id = data[group][i];
+        if (id == UINT8_MAX) continue;
+        uint8_t row[ITEM_BYTES];
+        ok = read_item(misc, table, id, row);
+        if (ok) {
+            selected.ids[selected.count] = (uint8_t)id;
+            selected.items[selected.count++] = item_parameters(row);
+        } else SDL_SetError("Invalid item %u in %s group %u", id, name, group);
+    }
+    fdps_vfs_close(&index);
+    fclose(misc);
+    if (ok) *stock = selected;
     return ok;
 }
 
@@ -247,11 +294,59 @@ static bool valid_weapon_range(const uint8_t row[ITEM_BYTES]) {
 
 static bool read_class_categories(FILE *file, const fdps_vfs *index, unsigned class_id,
                                   uint8_t categories[EQUIPMENT_CATEGORIES]) {
+    if (class_id >= EQUIPMENT_CLASSES) return SDL_SetError("Class is outside PROEQU.DAT");
     const fdps_vfs_entry *entry = fdps_vfs_find(index, "PROEQU.DAT");
     if (!entry || entry->size != EQUIPMENT_CLASSES * EQUIPMENT_CATEGORIES ||
         !read_at(file, (uint64_t)entry->offset + class_id * EQUIPMENT_CATEGORIES, categories, EQUIPMENT_CATEGORIES))
         return SDL_SetError("Missing or invalid PROEQU.DAT in MISC.VFS");
     return true;
+}
+
+/* sub_25FE0 @0x25fe0 检查职业，sub_33570 @0x33570 预览基础值和异类装备加成。 */
+bool fdps_resume_village_equipment(const fdps_disc *disc, const fdps_saved_unit *unit,
+                                   const fdps_item_parameters *item, fdps_village_equipment *preview) {
+    *preview = (fdps_village_equipment){.replace_slot = FDPS_SAVED_ITEM_SLOTS};
+    if (!item->type || item->type > 39) return true;
+
+    fdps_vfs index = {0};
+    FILE *file = open_misc(disc, &index);
+    if (!file) return false;
+    uint8_t categories[EQUIPMENT_CATEGORIES];
+    const fdps_vfs_entry *table = item_table(&index, true);
+    bool ok = table ? read_class_categories(file, &index, unit->class_id, categories) :
+                     SDL_SetError("Missing or invalid ITEM.DAT in MISC.VFS");
+    if (ok && memchr(categories, item->type, sizeof(categories))) {
+        const fdps_base_stats base = fdps_save_unit_base_stats(unit);
+        preview->eligible = true;
+        preview->stats = (fdps_combat_stats){base.attack + item->attack, base.defense + item->defense,
+                                             base.accuracy + item->accuracy, base.accuracy + item->evasion};
+        const bool weapon = weapon_category(item->type);
+        for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i) {
+            const fdps_saved_item held = unit->items[i];
+            if (!(held.flags & FDPS_SAVED_ITEM_EQUIPPED)) continue;
+            uint8_t row[ITEM_BYTES];
+            if ((held.flags & FDPS_SAVED_ITEM_EMPTY) || !read_item(file, table, held.id, row)) {
+                ok = SDL_SetError("Invalid equipped item %u in slot %u", (unsigned)held.id, i + 1);
+                break;
+            }
+            const fdps_item_parameters equipped = item_parameters(row);
+            if ((equipped.type <= 21) != weapon) {
+                preview->stats.attack += equipped.attack;
+                preview->stats.defense += equipped.defense;
+                preview->stats.accuracy += equipped.accuracy;
+                preview->stats.evasion += equipped.evasion;
+            } else if (equipped.type) {
+                preview->replace_mask |= (uint8_t)(1u << i);
+                if (preview->replace_slot == FDPS_SAVED_ITEM_SLOTS && equipped.type <= 39) {
+                    preview->replace_slot = i;
+                    preview->old_price = equipped.price;
+                }
+            }
+        }
+    }
+    fdps_vfs_close(&index);
+    fclose(file);
+    return ok;
 }
 
 /* sub_25140 @0x25140 查装备类别，sub_18B40 @0x18b40 按 23 字节索引 ITEM.DAT。

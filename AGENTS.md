@@ -1,8 +1,10 @@
 # Agent Instructions
 
-This C11 / SDL3 rewrite of Flame Dragon 2: Legend of Golden Castle (炎龙骑士团 2：黄金城传说) uses C++14 for music. Match the original game's observable behavior and keep host services in SDL. Preserve Nuked OPL3's native timbre and loudness. Use `FD2.EXE` for reverse engineering and original-game comparisons. The SDL runtime reads the original game data directly. See the [README](README.md) and [documentation index](docs/README.md).
+All game projects in this repository are platform ports. Users supply their own original games, and the ports read the original game data directly. Release packages exclude original game data. Use locally supplied copies for original-game runtime comparisons.
 
-Since v0.2.0, original-game logic parity applies only with default pacing (P) and rule (R) settings, including when no configuration file is loaded. The documented Chapter 23 recruitment, level-30 experience, and Kaylas promotion fixes are enabled by default. Host (H) settings may vary. The documented Nuked OPL3 timbre and loudness exception remains.
+The ports use C11 and SDL3, with C++14 for music. Match the original games' observable behavior and keep host services in SDL. Preserve Nuked OPL3's native timbre and loudness. Use `FD2.EXE` and `FDPS.EXE` for reverse engineering and original-game comparisons of the respective ports. See the [README](README.md) and [documentation index](docs/README.md).
+
+For FD2SDL, original-game logic parity since v0.2.0 applies only with default pacing (P) and rule (R) settings, including when no configuration file is loaded. The documented Chapter 23 recruitment, level-30 experience, and Kaylas promotion fixes are enabled by default. Host (H) settings may vary. The documented Nuked OPL3 timbre and loudness exception remains.
 
 ## References by task
 

@@ -852,7 +852,8 @@ static bool check_victory_story(fdps_session *session, fdps_opening_scene *scene
         else if (!fdps_opening_scene_load_village(scene) ||
                  !fdps_opening_scene_draw_village(scene, member->icon_id, (fdps_village_frame){.travel = 6, .zoom = 8},
                                                   pixels) ||
-                 !fdps_opening_scene_draw_item_shop(scene, fdps_session_funds(session), 0, 8, 8, true, pixels))
+                 !fdps_opening_scene_draw_shop(scene, fdps_session_funds(session), 0, 8, 8, FDPS_SHOP_ITEM,
+                                               true, false, pixels))
             ok = false;
         else {
             const fdps_opening_frame_time before = fdps_opening_scene_tick(scene, 1000);
@@ -4413,6 +4414,236 @@ done:
     return ok;
 }
 
+static bool match_village_trades(const fdps_disc *disc, const char *directory) {
+    static const struct { const char *name; unsigned group, id, price; } cases[] = {
+        {"ITEM", 0, 180, 30}, {"HIDDEN", 2, 181, 60},
+    };
+    for (unsigned i = 0; i < SDL_arraysize(cases); ++i) {
+        const char *name = cases[i].name;
+        char before[40], after[40];
+        SDL_snprintf(before, sizeof(before), "%s-ITEMS-BEFORE", name);
+        SDL_snprintf(after, sizeof(after), "%s-ITEMS-AFTER", name);
+        fdps_active_snapshot party = {0};
+        party.header.roster_count = 1;
+        fdps_saved_unit member_after;
+        uint32_t funds_after;
+        char funds_name[40];
+        SDL_snprintf(funds_name, sizeof(funds_name), "%s-FUNDS", name);
+        fdps_village_stock stock;
+        if (!fdps_resume_read_village_stock(disc, 1, cases[i].group, &stock) ||
+            !read_reward_sample(directory, before, "-FIRST-MEMBER", &party.roster[0], sizeof(party.roster[0])) ||
+            !read_reward_sample(directory, after, "-FIRST-MEMBER", &member_after, sizeof(member_after)) ||
+            !read_reward_sample(directory, funds_name, "-BEFORE", party.header.funds_le, sizeof(funds_after)) ||
+            !read_reward_sample(directory, funds_name, "-AFTER", &funds_after, sizeof(funds_after))) return false;
+        if (stock.count != 2 || stock.ids[0] != cases[i].id || stock.items[0].price != cases[i].price)
+            return SDL_SetError("Original %s stock order or price differs", name);
+        const fdps_active_snapshot saved = party;
+        int quote;
+        if (fdps_session_village_trade(disc, &party, 0, stock.ids[0], false, false, false, &quote) != FDPS_VILLAGE_TRADE_READY ||
+            quote != (int)cases[i].price || SDL_memcmp(&party, &saved, sizeof(party)))
+            return SDL_SetError("Original %s quote changes inventory or funds", name);
+        if (fdps_session_village_trade(disc, &party, 0, stock.ids[0], false, false, true, &quote) != FDPS_VILLAGE_TRADE_READY ||
+            SDL_memcmp(party.roster[0].items, member_after.items, sizeof(member_after.items)) ||
+            fdps_session_village_funds(&party) != SDL_Swap32LE(funds_after))
+            return SDL_SetError("Original %s purchase differs from DOSBox records", name);
+
+        unsigned bought = 0;
+        while (bought < FDPS_SAVED_ITEM_SLOTS && !(saved.roster[0].items[bought].flags & FDPS_SAVED_ITEM_EMPTY)) ++bought;
+        if (!bought || bought >= FDPS_SAVED_ITEM_SLOTS) return SDL_SetError("Unexpected original inventory in %s", name);
+        /* 隐藏商店样本卖出上一格的道具，核对新购道具左移。 */
+        const unsigned sold = i ? bought - 1u : bought;
+        if (member_after.items[sold].id != cases[0].id ||
+            fdps_session_village_trade(disc, &party, 0, sold, true, false, true, &quote) != FDPS_VILLAGE_TRADE_READY ||
+            quote != (int)(cases[0].price * 3u / 4u) ||
+            fdps_session_village_funds(&party) != SDL_Swap32LE(funds_after) + (uint32_t)quote)
+            return SDL_SetError("Original %s sale price differs from sub_34000", name);
+        fdps_saved_item remaining[FDPS_SAVED_ITEM_SLOTS];
+        /* sub_25CC0 @0x25cc0 左移余下的槽，并保留最后一槽的 ID 字节。 */
+        for (unsigned slot = 0; slot < FDPS_SAVED_ITEM_SLOTS - 1; ++slot)
+            remaining[slot] = member_after.items[slot + (slot >= sold)];
+        remaining[FDPS_SAVED_ITEM_SLOTS - 1] = member_after.items[FDPS_SAVED_ITEM_SLOTS - 1];
+        remaining[FDPS_SAVED_ITEM_SLOTS - 1].flags = FDPS_SAVED_ITEM_EMPTY;
+        if (SDL_memcmp(party.roster[0].items, remaining, sizeof(remaining)))
+            return SDL_SetError("Original %s sale does not compact slots like sub_25CC0", name);
+        party = saved;
+        SDL_zeroa(party.header.funds_le);
+        const fdps_active_snapshot broke = party;
+        if (fdps_session_village_trade(disc, &party, 0, stock.ids[0], false, false, true, &quote) != FDPS_VILLAGE_TRADE_FUNDS ||
+            SDL_memcmp(&party, &broke, sizeof(party))) return SDL_SetError("Village accepted an unaffordable purchase");
+        printf("Original %s shop: group %u, purchased item %u at %u, inventory and balance exact\n",
+               name, cases[i].group, cases[i].id, cases[i].price);
+    }
+    return true;
+}
+
+static bool match_village_services(const fdps_disc *disc, const char *directory) {
+    static const char *const names[] = {"SALE", "TRANSFER", "WEAPON"};
+    static const int prices[] = {22, 0, 75};
+    fdps_active_snapshot party = {0};
+    fdps_saved_unit before[2], after[2];
+    party.header.roster_count = SDL_arraysize(before);
+    for (unsigned i = 0; i < SDL_arraysize(names); ++i) {
+        char start[24], end[24];
+        SDL_snprintf(start, sizeof(start), "%s-BEFORE", names[i]);
+        SDL_snprintf(end, sizeof(end), "%s-AFTER", names[i]);
+        uint8_t funds_before[4], funds_after[4];
+        if (!read_reward_sample(directory, start, "-MEMBERS", before, sizeof(before)) ||
+            !read_reward_sample(directory, start, "-FUNDS", funds_before, sizeof(funds_before)) ||
+            !read_reward_sample(directory, end, "-MEMBERS", after, sizeof(after)) ||
+            !read_reward_sample(directory, end, "-FUNDS", funds_after, sizeof(funds_after))) return false;
+        if (!i) {
+            SDL_memcpy(party.roster, before, sizeof(before));
+            SDL_memcpy(party.header.funds_le, funds_before, sizeof(funds_before));
+        }
+        if (SDL_memcmp(party.roster, before, sizeof(before)) ||
+            SDL_memcmp(party.header.funds_le, funds_before, sizeof(funds_before)))
+            return SDL_SetError("Village %s changed state between original checkpoints", names[i]);
+        int price = 0;
+        if (i == 1) {
+            fdps_active_snapshot full = party;
+            for (unsigned slot = 0; slot < FDPS_SAVED_ITEM_SLOTS; ++slot)
+                full.roster[1].items[slot].flags &= (uint8_t)~FDPS_SAVED_ITEM_EMPTY;
+            const fdps_active_snapshot saved = full;
+            if (fdps_session_village_transfer(disc, &full, 0, 3, 1) != FDPS_VILLAGE_TRADE_FULL ||
+                SDL_memcmp(&full, &saved, sizeof(full)))
+                return SDL_SetError("A full village transfer destination changed the roster");
+            if (fdps_session_village_transfer(disc, &party, 0, 3, 1) != FDPS_VILLAGE_TRADE_READY)
+                return false;
+        } else {
+            const bool sale = i == 0;
+            const unsigned selection = sale ? 4 : 2;
+            const fdps_active_snapshot saved = party;
+            if (fdps_session_village_trade(disc, &party, 0, selection, sale, !sale, false, &price) != FDPS_VILLAGE_TRADE_READY ||
+                price != prices[i] || SDL_memcmp(&party, &saved, sizeof(party)))
+                return SDL_SetError("Village %s quote differs or changes state", names[i]);
+            if (fdps_session_village_trade(disc, &party, 0, selection, sale, !sale, true, &price) != FDPS_VILLAGE_TRADE_READY)
+                return false;
+        }
+        if (SDL_memcmp(party.roster, after, sizeof(after)) ||
+            SDL_memcmp(party.header.funds_le, funds_after, sizeof(funds_after)))
+            return SDL_SetError("Original village %s roster or balance differs from DOSBox", names[i]);
+        printf("Original village %s: %zu roster bytes and balance %u exact\n",
+               names[i], sizeof(after), (unsigned)fdps_session_village_funds(&party));
+    }
+    return true;
+}
+
+static bool match_player_spell(fdps_disc *disc, const char *file, const char *directory) {
+    fdps_session session = {.disc = disc};
+    fdps_spell_parameters spells[FDPS_SAVE_SPELL_COUNT];
+    fdps_saved_unit expected[FDPS_SAVE_ACTOR_CAPACITY];
+    uint32_t args[3], seed, result_seed, exp;
+    bool ok = fdps_session_begin_load(&session, file, 0) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK &&
+        fdps_resume_read_spell_parameters(disc, spells) &&
+        read_reward_sample(directory, "SPELL-IMPACT-0", "-ARGS", args, sizeof(args)) &&
+        read_reward_sample(directory, "SPELL", "-SEED", &seed, sizeof(seed)) &&
+        read_reward_sample(directory, "SPELL-IMPACT-0", "-SEED", &result_seed, sizeof(result_seed)) &&
+        read_reward_sample(directory, "SPELL", "-EXPERIENCE", &exp, sizeof(exp));
+    if (!ok) goto done;
+    ok = false;
+    const unsigned caster = SDL_Swap32LE(args[0]), target = SDL_Swap32LE(args[1]), id = SDL_Swap32LE(args[2]);
+    fdps_active_snapshot *battle = &session.active.snapshot;
+    const unsigned count = battle->header.actor_count;
+    if (caster >= count || target >= count || id >= SDL_arraysize(spells) || count > SDL_arraysize(expected)) {
+        SDL_SetError("Invalid original player spell recording");
+        goto done;
+    }
+    const fdps_saved_cell center = battle->actors[target].cell;
+    if (!read_reward_sample(directory, "SPELL-ACTION", "-ACTORS", expected, count * sizeof(expected[0]))) goto done;
+    const fdps_active_snapshot saved = *battle;
+    if (!fdps_session_begin_field_route(&session) || !fdps_session_begin_field_spell(&session, id, spells[id]))
+        goto done;
+    const uint32_t before_cancel = session.field_random_state;
+    fdps_session_cancel_targets(&session);
+    if (!fdps_session_can_commit_wait(&session) || session.field_random_state != before_cancel ||
+        SDL_memcmp(&saved, battle, sizeof(saved))) {
+        SDL_SetError("Canceling player spell targeting changed the battle state");
+        goto done;
+    }
+    const fdps_saved_cell out_of_range = {UINT8_MAX, UINT8_MAX};
+    if (!fdps_session_begin_field_spell(&session, id, spells[id]) ||
+        fdps_session_select_field_spell(&session, out_of_range) ||
+        !fdps_session_select_field_spell(&session, center)) goto done;
+    const fdps_field_spell_choice *choice = fdps_session_field_spell(&session);
+    uint16_t mp, hp;
+    bool hit;
+    const uint8_t amount = (uint8_t)SDL_min(99u, SDL_Swap32LE(exp));
+    if (!choice || choice->count != 1 || choice->targets[0] != target) {
+        SDL_SetError("Original player spell target count or order differs");
+        goto done;
+    }
+    /* 原版样本在入场之后、命中抽签之前记录随机状态。 */
+    session.field_random_state = SDL_Swap32LE(seed);
+    if (!fdps_session_charge_field_spell(&session, &mp) ||
+        !fdps_session_roll_field_spell_hit(&session, target, &hp, &hit)) goto done;
+    if (mp != fdps_save_unit_mp(&expected[caster]) || hp != fdps_save_unit_hp(&expected[target]) ||
+        session.field_random_state != SDL_Swap32LE(result_seed) || fdps_session_field_spell_experience(&session) != amount) {
+        SDL_SetError("Original player spell results differ (MP %u/%u, HP %u/%u, RNG %08" PRIx32 "/%08" PRIx32 ", XP %u/%u)",
+                     (unsigned)mp, (unsigned)fdps_save_unit_mp(&expected[caster]), (unsigned)hp,
+                     (unsigned)fdps_save_unit_hp(&expected[target]), session.field_random_state, SDL_Swap32LE(result_seed),
+                     (unsigned)fdps_session_field_spell_experience(&session), (unsigned)amount);
+        goto done;
+    }
+    if (!fdps_session_commit_field_spell(&session)) goto done;
+    uint8_t balance;
+    if (amount && !fdps_session_apply_field_growth(&session, caster, amount, &balance)) goto done;
+    fdps_session_finish_field_attack(&session);
+    if (SDL_memcmp(battle->actors, expected, count * sizeof(expected[0]))) {
+        SDL_SetError("Original player spell actor records differ");
+        goto done;
+    }
+    printf("Original player spell %u: MP=%u, target HP=%u, XP=%u and %zu actor bytes exact\n",
+           id, (unsigned)mp, (unsigned)hp, (unsigned)amount, count * sizeof(expected[0]));
+    ok = true;
+done:
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_stage26_result(fdps_disc *disc, const char *file) {
+    fdps_session session = {.disc = disc};
+    bool ok = false;
+    fdps_active_snapshot *battle = &session.active.snapshot;
+    if (!fdps_save_load_active(file, battle)) goto done;
+    if (battle->header.stage != 26 || battle->header.actor_count <= 12 ||
+        fdps_session_field_outcome(&session) != FDPS_FIELD_UNRESOLVED || !fdps_session_stage26_bad_ending(battle)) {
+        SDL_SetError("Unexpected original stage-26 setup");
+        goto done;
+    }
+    battle->actors[12].flags |= FDPS_SAVED_UNIT_ABSENT;
+    if (fdps_session_field_outcome(&session) != FDPS_FIELD_WON) {
+        SDL_SetError("Stage 26 must end when its guard falls");
+        goto done;
+    }
+    battle->actors[0].flags |= FDPS_SAVED_UNIT_ABSENT;
+    if (fdps_session_field_outcome(&session) != FDPS_FIELD_LEADER_FALLEN) {
+        SDL_SetError("Stage 26 must prefer leader defeat");
+        goto done;
+    }
+    battle->actors[0].flags &= (uint8_t)~FDPS_SAVED_UNIT_ABSENT;
+    fdps_active_snapshot after;
+    if (!fdps_session_prepare_victory(&session, &after) || SDL_memcmp(&after, battle, sizeof(after))) {
+        SDL_SetError("WIN26 must not spend quest items before the bad ending");
+        goto done;
+    }
+    battle->actors[0].items[0] = (fdps_saved_item){.id = 179};
+    battle->actors[3].items[0] = (fdps_saved_item){.id = 220};
+    const fdps_saved_unit before[2] = {battle->actors[0], battle->actors[3]};
+    if (fdps_session_stage26_bad_ending(battle) || !fdps_session_prepare_victory(&session, &after) ||
+        SDL_memcmp(after.actors[0].items, before[0].items + 1, sizeof(before[0].items) - sizeof(fdps_saved_item)) ||
+        SDL_memcmp(after.actors[3].items, before[1].items + 1, sizeof(before[1].items) - sizeof(fdps_saved_item)) ||
+        !(after.actors[0].items[7].flags & FDPS_SAVED_ITEM_EMPTY) ||
+        !(after.actors[3].items[7].flags & FDPS_SAVED_ITEM_EMPTY)) {
+        SDL_SetError("WINGA26 must remove the two quest items exactly once");
+        goto done;
+    }
+    puts("Original stage 26: guard, leader priority, WIN26 without keys, WINGA26 consumes both keys");
+    ok = true;
+done:
+    fdps_session_close(&session);
+    return ok;
+}
+
 int main(int argc, char **argv) {
     if (argc != 3 && (argc < 5 || argc > 8)) return 2;
     const bool turn_event = argc >= 7 && !SDL_strcmp(argv[3], "--turn-event");
@@ -4447,14 +4678,20 @@ int main(int argc, char **argv) {
     const bool strategy_arrival = argc == 7 && !SDL_strcmp(argv[3], "--strategy-arrival");
     const bool map07_arrival = argc == 7 && !SDL_strcmp(argv[3], "--map07-arrival");
     const bool landing_event = argc == 7 && !SDL_strcmp(argv[3], "--landing-event");
+    const bool stage26_result = argc == 5 && !SDL_strcmp(argv[3], "--stage26-result");
+    const bool player_spell = argc == 6 && !SDL_strcmp(argv[3], "--player-spell");
     const bool cd2 = final_field || final_field_clock || final_target_clock || final_target_sequence || resumed_field_clock ||
                      final_victory || final_dialogue || final_raster ||
                      spell_damage || ai_attack || ai_reward || ai_round || ai_returns || round_rest ||
-                     march_open || march_reply || final_arrival ||
+                     march_open || march_reply || final_arrival || stage26_result || player_spell ||
                      ((turn_event || ordered_turn_event || ai_spell || strategy_arrival || reinforcement_arrival || landing_event) &&
                       SDL_atoi(argv[6]) > 25);
     bool ok = fdps_disc_init(&disc, argv[1], cd2 ? NULL : argv[2], cd2 ? argv[2] : NULL) == 0;
-    if (ok && argc == 6 && !SDL_strcmp(argv[3], "--first-victory-dialogue"))
+    if (ok && stage26_result) ok = match_stage26_result(&disc, argv[4]);
+    else if (ok && player_spell) ok = match_player_spell(&disc, argv[4], argv[5]);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--village-trades")) ok = match_village_trades(&disc, argv[4]);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--village-services")) ok = match_village_services(&disc, argv[4]);
+    else if (ok && argc == 6 && !SDL_strcmp(argv[3], "--first-victory-dialogue"))
         ok = match_first_victory_dialogue(&disc, argv[4], argv[5]);
     else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--first-target-raster"))
         ok = match_first_target_raster(&disc, argv[4]);

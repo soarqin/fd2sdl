@@ -99,7 +99,9 @@ typedef struct {
     bool saved, sized, fading, timed_out;
 } original_title;
 
-typedef enum { OPEN_BATTLE, FIRST_VICTORY, FINAL_VICTORY, ENDING_PAUSE, EPILOGUE, FIELD_EVENT } opening_flow;
+typedef enum {
+    OPEN_BATTLE, FIRST_VICTORY, FINAL_VICTORY, BAD_ENDING, STAGE26_CONTINUE, ENDING_PAUSE, EPILOGUE, FIELD_EVENT
+} opening_flow;
 enum { CAST_STAND, CAST_ACTION, CAST_BACK, CAST_CLIPS };
 typedef struct {
     fdps_saf clips[CAST_CLIPS];
@@ -140,8 +142,14 @@ typedef struct {
 } original_opening;
 
 typedef enum {
-    VILLAGE_ZOOM_IN, VILLAGE_READY, VILLAGE_PANEL_OPEN, VILLAGE_PANEL_CLOSE, VILLAGE_ZOOM_OUT
+    VILLAGE_ZOOM_IN, VILLAGE_READY, VILLAGE_PANEL_OPEN, VILLAGE_PANEL_CLOSE, VILLAGE_ZOOM_OUT,
+    VILLAGE_INVENTORY_OPEN, VILLAGE_INVENTORY_CLOSE
 } village_phase;
+
+typedef enum {
+    SHOP_COMMAND, SHOP_BUY_LIST, SHOP_BUY_PARTY, SHOP_EQUIPMENT_PARTY, SHOP_PICK_MEMBER, SHOP_PICK_ITEM,
+    SHOP_TRANSFER_TO, SHOP_TRADE_IN, SHOP_QUOTE, SHOP_NOTICE, SHOP_PAID
+} village_shop_phase;
 
 typedef struct {
     fd_vga_core view;
@@ -152,6 +160,15 @@ typedef struct {
     Uint64 next_frame;
     village_phase phase;
     unsigned member, shop_option, panel, menu_palette_phase;
+    fdps_village_stock stock;
+    fdps_village_equipment equipment[FDPS_SAVE_ROSTER_CAPACITY];
+    village_shop_phase trade, after_inventory;
+    unsigned secret_keys, offer, first_offer, recipient, first_recipient, item_slot, sender;
+    unsigned equipment_recipient, first_equipment_recipient, inventory_step;
+    unsigned notice, quoted_item, old_item;
+    int price;
+    Uint64 paid_until;
+    bool refused, trade_in, returning;
     bool shop, departing;
 } original_village;
 
@@ -287,6 +304,9 @@ typedef struct {
     unsigned menu_palette_phase, next_actor, menu_step, landing_actor;
     fdps_item_parameters inventory[FDPS_SAVED_ITEM_SLOTS];
     unsigned item_slot, item_count;
+    fdps_spell_parameters spells[FDPS_SAVE_SPELL_COUNT];
+    uint8_t spell_ids[FDPS_SAVE_SPELL_COUNT];
+    unsigned spell_slot, spell_first, spell_count;
     enum { FIELD_REST_NONE, FIELD_REST_DRAW, FIELD_REST_HOLD } rest;
     enum { FIELD_TARGET_SELECT, FIELD_TARGET_CONFIRM_DRAW, FIELD_TARGET_CONFIRM_WAIT } target_confirm;
     enum { FIELD_MENU_OPENING, FIELD_MENU_WAITING, FIELD_MENU_ACCEPT, FIELD_MENU_CLOSING, FIELD_MENU_RESTORE,
@@ -475,6 +495,9 @@ static bool advance_field_walk(setup *ui, Uint64 now);
 static bool start_field_victory(setup *ui);
 static bool start_script(setup *ui, fdps_opening *script, opening_flow flow);
 static void sync_field_camera(setup *ui);
+static void place_field_camera(setup *ui, fdps_saved_cell cell);
+static const fdps_saved_unit *route_mover(const fdps_session *session);
+static void queue_cell_event(setup *ui, const fdps_saved_unit *mover);
 
 static const SDL_Color canvas = {24, 31, 37, 255}, panel = {35, 44, 51, 255},
     highlight = {49, 66, 70, 255}, ink = {236, 231, 211, 255}, muted = {174, 187, 180, 255},
@@ -1651,8 +1674,7 @@ static bool draw_ending(setup *ui) {
 static bool original_field_stage(const setup *ui, unsigned stage) {
     return stage <= 1 || stage == 18 ||
            (ui->original_program_known && ((stage >= 2 && stage <= 4) || (stage >= 6 && stage <= 10) || stage == 13 ||
-                                           (stage >= 15 && stage <= 17) || (stage >= 19 && stage <= 25) ||
-                                           (stage >= 27 && stage <= 29)));
+                                           (stage >= 15 && stage <= 17) || (stage >= 19 && stage <= 29)));
 }
 
 static bool original_field_active(const setup *ui) {
@@ -1671,19 +1693,24 @@ static bool original_field_menu(const original_field *field) {
     return original_command_menu(field->frame.mode) || field->frame.mode == FDPS_FIELD_ITEM_MENU;
 }
 
+static bool original_field_panel(fdps_field_mode mode) {
+    return mode == FDPS_FIELD_ITEM_LIST || mode == FDPS_FIELD_SPELL_LIST;
+}
+
 static bool original_field_moving(const original_field *field) {
     return field->defeat || field->fall || field->cure || field->march || field->rest ||
            field->reward.phase != FIELD_REWARD_QUEUED ||
            (field->round && !field->round->failed) ||
            field->walk_queued || field->frame.mode == FDPS_FIELD_WALK ||
-           ((original_field_menu(field) || field->frame.mode == FDPS_FIELD_ITEM_LIST) &&
+           ((original_field_menu(field) || original_field_panel(field->frame.mode)) &&
             field->menu_motion != FIELD_MENU_WAITING);
 }
 
 static bool original_field_cursor_loop(const original_field *field) {
     const fdps_field_mode mode = field->frame.mode;
     return (mode == FDPS_FIELD_FREE || mode == FDPS_FIELD_SELECT_LANDING ||
-            mode == FDPS_FIELD_TARGET || mode == FDPS_FIELD_ITEM_TARGET) && !original_field_moving(field);
+            mode == FDPS_FIELD_TARGET || mode == FDPS_FIELD_ITEM_TARGET || mode == FDPS_FIELD_SPELL_TARGET) &&
+           !original_field_moving(field);
 }
 
 static bool field_banner(const field_round *round) {
@@ -2061,7 +2088,7 @@ static bool compose_original_field(setup *ui, Uint64 now, bool presenting, Uint6
     const bool menu_restore = command_menu && field->menu_motion == FIELD_MENU_RESTORE;
     const bool menu = original_field_menu(field) && !menu_restore;
     const bool timed_menu = menu && command_menu && presenting;
-    const bool inventory = field->frame.mode == FDPS_FIELD_ITEM_LIST;
+    const bool inventory = original_field_panel(field->frame.mode);
     const bool menu_waiting = (menu || inventory) &&
                               (field->menu_motion == FIELD_MENU_WAITING || field->menu_motion == FIELD_MENU_ACCEPT);
     const bool march_choice = march && march->step == FIELD_MARCH_WAIT;
@@ -2741,7 +2768,8 @@ static bool draw_original_field(setup *ui, Uint64 now) {
                 SDL_LogTrace(SDL_LOG_CATEGORY_APPLICATION,
                              "FDPS field target focus step=%d/%d cursor=(%d,%d) copy_ns=%" PRIu64 " ready_ns=%" PRIu64,
                              focus->step, focus->steps, field->frame.cursor_x, field->frame.cursor_y, copied_ns, ready_ns);
-            if (mode == FDPS_FIELD_TARGET && field->target_confirm == FIELD_TARGET_CONFIRM_DRAW) {
+            if ((mode == FDPS_FIELD_TARGET || mode == FDPS_FIELD_SPELL_TARGET) &&
+                field->target_confirm == FIELD_TARGET_CONFIRM_DRAW) {
                 field->target_confirm = FIELD_TARGET_CONFIRM_WAIT;
                 SDL_LogTrace(SDL_LOG_CATEGORY_APPLICATION, "FDPS field target confirmation frame copy_ns=%" PRIu64
                              " ready_ns=%" PRIu64 " palette=%u", copied_ns, ready_ns, ui->terrain_palette.phase);
@@ -3415,6 +3443,7 @@ static bool prepare_original_spell_duel(setup *ui, const fdps_field_spell_choice
     original_spell_duel *spell = duel->spell = SDL_calloc(1, sizeof(*spell) + choice->count * sizeof(*spell->targets));
     if (!spell) return SDL_OutOfMemory();
     duel->actors[0] = *caster;
+    if (caster->side == FDPS_PLAYER_SIDE) duel->actors[0].cell = ui->field.frame.walking_cell;
     spell->id = choice->id;
     spell->count = choice->count;
     spell->tint_base = ui->original_program.spell_tints[spell->id];
@@ -3423,7 +3452,8 @@ static bool prepare_original_spell_duel(setup *ui, const fdps_field_spell_choice
     bool ok = open_install_archive(&stand, &ui->disc, "FIGHT.VFS") &&
               open_install_archive(&back, &ui->disc, "BACKGRND.VFS") &&
               read_duel_stand(&stand, caster, &duel->stands[0], &duel->stand_bytes[0]) &&
-              read_duel_background(&ui->session.active.layers[0], caster->cell, &back, &duel->back[0], &duel->back_bytes[0]);
+              read_duel_background(&ui->session.active.layers[0], duel->actors[0].cell, &back, &duel->back[0],
+                                   &duel->back_bytes[0]);
     for (unsigned i = 0; ok && i < spell->count; ++i) {
         duel_spell_target *target = &spell->targets[i];
         target->slot = choice->targets[i];
@@ -4148,12 +4178,30 @@ static bool poll_scene_phase(setup *ui) {
             const Uint64 started = spell ? 0 : duel->draw_ns;
             fdps_attack_animation result = {0};
             if (spell) {
+                const bool player = !ui->field.round;
+                const fdps_saved_unit *mover = player ? route_mover(&ui->session) : NULL;
+                if (player) {
+                    const fdps_saved_unit *actor = fdps_session_route_actor(&ui->session);
+                    if (!actor) {
+                        phase_error(ui, kind);
+                        return true;
+                    }
+                    result.experience_actor = result.loot_actor = (uint8_t)(actor - ui->session.active.snapshot.actors);
+                    result.experience = fdps_session_field_spell_experience(&ui->session);
+                }
                 if (!fdps_session_commit_field_spell(&ui->session)) {
                     phase_error(ui, kind);
                     return true;
                 }
-                ++ui->field.round->actor;
-                ui->field.frame.mode = FDPS_FIELD_PHASE;
+                if (player) {
+                    ui->field.frame.walking = NULL;
+                    ui->field.frame.mode = FDPS_FIELD_FREE;
+                    place_field_camera(ui, fdps_session_cursor(&ui->session));
+                    queue_cell_event(ui, mover);
+                } else {
+                    ++ui->field.round->actor;
+                    ui->field.frame.mode = FDPS_FIELD_PHASE;
+                }
                 SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field spell committed");
             } else if (!commit_original_duel(ui, &result)) {
                 phase_error(ui, kind);
@@ -4863,6 +4911,13 @@ static void finish_ending(setup *ui) {
     if (original) {
         /* sub_30F40 @0x30f40 清屏恢复地图 DAC，sub_3BA80 @0x3ba80 等待 30 秒。 */
         original_opening *opening = ui->opening;
+        if (opening->flow == BAD_ENDING) {
+            /* sub_3B8F0 @0x3b981 在演员及 END 影片返回后直接结束。 */
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS bad ending WIN26.DAT completed");
+            ui->result = DESKTOP_CLOSED;
+            ui->done = true;
+            return;
+        }
         const fdps_opening_view view = fdps_opening_current(opening->script);
         fd_vga_core_clear(&opening->view, 0);
         fd_vga_core_set_palette(&opening->view, view.scene->palette);
@@ -5569,7 +5624,8 @@ static bool check_field_outcome(setup *ui) {
     if (result == FDPS_FIELD_UNRESOLVED) return true;
     if (result == FDPS_FIELD_WON) {
         if (!finish_field_outcome_round(ui)) return false;
-        if (ui->session.active.snapshot.header.stage == 29) {
+        const unsigned stage = ui->session.active.snapshot.header.stage;
+        if (stage == 26 || stage == 29) {
             fdps_session_finish_final_enemies(&ui->session);
             if (!begin_field_fall(ui, 0)) return false;
             if (ui->field.fall) return true;
@@ -6780,6 +6836,29 @@ static bool start_field_inventory(setup *ui, unsigned slot) {
     return true;
 }
 
+/* sub_27C20 @0x27c20 保留同次选择中的清单游标和首行。 */
+static bool draw_field_spells(original_field *field) {
+    return fdps_opening_scene_spells(field->scene, field->frame.walking, field->spells, field->spell_ids,
+                                     field->spell_count, field->spell_first, field->spell_slot);
+}
+
+static bool start_field_spell_list(setup *ui, bool reset) {
+    original_field *field = &ui->field;
+    if (reset) {
+        const fdps_saved_unit *actor = field->frame.walking;
+        field->spell_slot = field->spell_first = field->spell_count = 0;
+        if (!fdps_resume_read_spell_parameters(&ui->disc, field->spells)) return false;
+        for (unsigned id = 0; id < FDPS_SAVE_SPELL_COUNT; ++id)
+            if (actor->learned_spells[id / 8] & (1u << (id % 8))) field->spell_ids[field->spell_count++] = (uint8_t)id;
+    }
+    if (!field->spell_count || !draw_field_spells(field) || !prepare_field_inventory_background(ui)) return false;
+    field->frame.mode = FDPS_FIELD_SPELL_LIST;
+    field->menu_motion = FIELD_MENU_OPENING;
+    field->menu_step = 0;
+    field->next_motion = SDL_GetTicks() + 2 * FIELD_RETRACE_MS;
+    return true;
+}
+
 /* sub_14AB0 @0x14ab0 先提交菜单关闭后的地图，sub_205B0 @0x205b0 再在这张底图上开框。 */
 static bool start_field_march(setup *ui) {
     original_field *field = &ui->field;
@@ -6926,6 +7005,11 @@ static void finish_target_focus(setup *ui) {
     const Uint64 tick_ns = SDL_GetTicksNS();
     const Uint64 counter = SDL_GetPerformanceCounter();
     advance_game_clock(ui, tick_ns);
+    if (field->frame.mode == FDPS_FIELD_SPELL_TARGET) {
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field spell target ready at (%d,%d)",
+                     field->frame.cursor_x / FDPS_TILE_PREVIEW_SIDE, field->frame.cursor_y / FDPS_TILE_PREVIEW_SIDE);
+        return;
+    }
     SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION,
                  "FDPS field target ready at (%u,%u) RNG=0x%08" PRIx32 " tick=%" PRIu64
                  " time_ns=%" PRIu64 " counter=%" PRIu64 "/%" PRIu64 " clock_ns=%" PRIu64,
@@ -7004,9 +7088,14 @@ static void finish_field_menu(setup *ui) {
         field->cursor_draw_ns = field->menu_copy_ns + SDL_US_TO_NS(search_us);
         if (!field->target_focus.steps) finish_target_focus(ui);
         return;
-    } else if (command == FIELD_LEFT && confirm_scene_spell(ui)) {
-        view->walking = NULL;
-        return;
+    } else if (command == FIELD_LEFT) {
+        if (!ui->battle.spell.mp_cost && !ui->battle.spell_count) {
+            if (start_field_spell_list(ui, true)) return;
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", SDL_GetError());
+        } else if (confirm_scene_spell(ui)) {
+            view->walking = NULL;
+            return;
+        }
     } else if (command == FIELD_RIGHT) {
         if (!ui->battle.heal_item.kind) {
             start_field_menu(ui, FDPS_FIELD_ITEM_MENU);
@@ -7150,18 +7239,41 @@ static bool advance_field_cure(setup *ui, Uint64 now) {
 static bool advance_field_inventory(setup *ui, Uint64 now) {
     original_field *field = &ui->field;
     fdps_field_view *view = &field->frame;
+    const bool spell = view->mode == FDPS_FIELD_SPELL_LIST;
     field->next_motion = now + 2 * FIELD_RETRACE_MS;
     if (field->menu_motion == FIELD_MENU_OPENING) {
         if (++field->menu_step == FIELD_INVENTORY_STEPS) {
-            if (field->item_slot && !fdps_opening_scene_inventory(field->scene, view->walking, field->inventory,
-                                                                  field->item_slot)) return false;
+            if (!spell && field->item_slot &&
+                !fdps_opening_scene_inventory(field->scene, view->walking, field->inventory, field->item_slot)) return false;
             field->menu_motion = FIELD_MENU_WAITING;
-            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field inventory ready slot=%u", field->item_slot);
+            if (spell) SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field spells ready count=%u selected=%u",
+                                    field->spell_count, (unsigned)field->spell_ids[field->spell_slot]);
+            else SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field inventory ready slot=%u", field->item_slot);
         }
         return true;
     }
     if (field->menu_step > 0) {
         --field->menu_step;
+        return true;
+    }
+    if (spell) {
+        if (!field->menu_confirmed) {
+            start_field_menu(ui, FDPS_FIELD_UNIT_MENU);
+        } else {
+            view->mode = FDPS_FIELD_SPELL_TARGET;
+            view->spell_area = field->spells[field->spell_ids[field->spell_slot]].area;
+            const fdps_saved_cell target = fdps_session_cursor(&ui->session);
+            const fdps_saved_unit *unit = fdps_session_actor_at(&ui->session, target.x, target.y);
+            const int tile = FDPS_TILE_PREVIEW_SIDE;
+            view->cursor_x = view->walking_cell.x * tile;
+            view->cursor_y = view->walking_cell.y * tile;
+            const fdps_opening_view origin = {&ui->session.active, view->camera_x, view->camera_y,
+                                              view->cursor_x, view->cursor_y};
+            field->target_focus = fdps_opening_focus_path(origin, unit && unit->icon_id == 121 ?
+                                                         view->walking_cell : target);
+            fdps_opening_scene_begin_range(field->scene);
+            if (!field->target_focus.steps) finish_target_focus(ui);
+        }
         return true;
     }
     if (field->reward.phase == FIELD_REWARD_LOOT_SELECT) {
@@ -7211,6 +7323,16 @@ static bool advance_original_field(setup *ui, Uint64 now) {
         if (now < field->next_frame) return false;
         field->target_confirm = FIELD_TARGET_SELECT;
         /* sub_15D00 @0x15f4b 仅在 sub_2B4F0 的确认帧和等待返回后进入攻防。 */
+        if (view->mode == FDPS_FIELD_SPELL_TARGET) {
+            const fdps_field_spell_choice *spell = fdps_session_field_spell(&ui->session);
+            if (!spell || !prepare_original_spell_duel(ui, spell)) {
+                phase_error(ui, SCENE_PHASE_ATTACK);
+                fdps_session_cancel_targets(&ui->session);
+                place_field_camera(ui, view->walking_cell);
+                if (!start_field_spell_list(ui, false)) start_field_menu(ui, FDPS_FIELD_UNIT_MENU);
+            }
+            return true;
+        }
         const bool handled = confirm_scene_target(ui);
         if (!ui->session.route) {
             view->walking = NULL;
@@ -7282,10 +7404,10 @@ static bool advance_original_field(setup *ui, Uint64 now) {
     if (now < field->next_motion) return false;
     if (field->walk_queued || view->mode == FDPS_FIELD_WALK) return advance_field_walk(ui, now);
     if (field->round) return advance_field_round(ui, now);
-    if (view->mode == FDPS_FIELD_ITEM_LIST) {
+    if (original_field_panel(view->mode)) {
         if (!advance_field_inventory(ui, now)) {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", SDL_GetError());
-            start_field_menu(ui, FDPS_FIELD_ITEM_MENU);
+            start_field_menu(ui, view->mode == FDPS_FIELD_SPELL_LIST ? FDPS_FIELD_UNIT_MENU : FDPS_FIELD_ITEM_MENU);
         }
     }
     else if (field->menu_motion == FIELD_MENU_OPENING) {
@@ -7332,10 +7454,13 @@ static bool field_target_key(setup *ui, SDL_Scancode key, bool confirm, bool can
     fdps_session *session = &ui->session;
     const int tile = FDPS_TILE_PREVIEW_SIDE;
     const bool item = view->mode == FDPS_FIELD_ITEM_TARGET;
+    const bool spell = view->mode == FDPS_FIELD_SPELL_TARGET;
     if (cancel) {
         fdps_session_cancel_targets(session);
         place_field_camera(ui, view->walking_cell);
-        if (!item) start_field_menu(ui, FDPS_FIELD_UNIT_MENU);
+        if (spell) {
+            if (!start_field_spell_list(ui, false)) start_field_menu(ui, FDPS_FIELD_UNIT_MENU);
+        } else if (!item) start_field_menu(ui, FDPS_FIELD_UNIT_MENU);
         else if (!start_field_inventory(ui, ui->field.item_slot)) {
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", SDL_GetError());
             start_field_menu(ui, FDPS_FIELD_ITEM_MENU);
@@ -7343,7 +7468,9 @@ static bool field_target_key(setup *ui, SDL_Scancode key, bool confirm, bool can
         return true;
     }
     if (confirm) {
-        if (!fdps_session_select_target(session, (unsigned)(view->cursor_x / tile), (unsigned)(view->cursor_y / tile)))
+        const fdps_saved_cell center = {(uint8_t)(view->cursor_x / tile), (uint8_t)(view->cursor_y / tile)};
+        if (spell ? !fdps_session_select_field_spell(session, center) :
+                    !fdps_session_select_target(session, center.x, center.y))
             return false;
         if (item) {
             if (start_field_cure(ui)) return true;
@@ -7419,6 +7546,36 @@ static bool field_inventory_key(setup *ui, SDL_Scancode key, bool confirm, bool 
     return true;
 }
 
+/* sub_28130 @0x28130 检查 MP，取消不提交落点或行动位。 */
+static bool field_spell_key(setup *ui, SDL_Scancode key, bool confirm, bool cancel) {
+    original_field *field = &ui->field;
+    if (field->menu_motion != FIELD_MENU_WAITING) return false;
+    if (confirm || cancel) {
+        const unsigned id = field->spell_ids[field->spell_slot];
+        if (confirm && !fdps_session_begin_field_spell(&ui->session, id, field->spells[id])) {
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field spell %u not selected: %s", id, SDL_GetError());
+            return false;
+        }
+        if (!prepare_field_inventory_background(ui)) {
+            fdps_session_cancel_targets(&ui->session);
+            return false;
+        }
+        field->menu_confirmed = confirm;
+        field->menu_motion = FIELD_MENU_CLOSING;
+        field->menu_step = FIELD_INVENTORY_CLOSE;
+        field->next_motion = SDL_GetTicks() + 2 * FIELD_RETRACE_MS;
+        return true;
+    }
+    if (key == SDL_SCANCODE_UP && field->spell_slot) --field->spell_slot;
+    else if (key == SDL_SCANCODE_DOWN && field->spell_slot + 1 < field->spell_count) ++field->spell_slot;
+    else return false;
+    field->spell_first = SDL_clamp(field->spell_first, (unsigned)SDL_max(0, (int)field->spell_slot - 7), field->spell_slot);
+    if (!draw_field_spells(field)) return false;
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field spell selected id=%u",
+                 (unsigned)field->spell_ids[field->spell_slot]);
+    return true;
+}
+
 static bool original_field_key(setup *ui, SDL_Scancode key) {
     original_field *field = &ui->field;
     fdps_field_view *view = &field->frame;
@@ -7470,9 +7627,10 @@ static bool original_field_key(setup *ui, SDL_Scancode key) {
         return true;
     }
     if (field->walk_queued || view->mode == FDPS_FIELD_WALK) return false;
-    if (view->mode == FDPS_FIELD_TARGET || view->mode == FDPS_FIELD_ITEM_TARGET)
+    if (view->mode == FDPS_FIELD_TARGET || view->mode == FDPS_FIELD_ITEM_TARGET || view->mode == FDPS_FIELD_SPELL_TARGET)
         return field_target_key(ui, key, confirm, cancel);
     if (view->mode == FDPS_FIELD_ITEM_LIST) return field_inventory_key(ui, key, confirm, cancel);
+    if (view->mode == FDPS_FIELD_SPELL_LIST) return field_spell_key(ui, key, confirm, cancel);
     if (original_field_menu(field)) {
         if (field->menu_motion != FIELD_MENU_WAITING) return false;
         if (confirm || cancel) {
@@ -7782,7 +7940,8 @@ static bool start_script(setup *ui, fdps_opening *script, opening_flow flow) {
         close_opening(opening);
         return false;
     }
-    if (flow == FIRST_VICTORY || flow == FINAL_VICTORY || flow == FIELD_EVENT) {
+    if (flow == FIRST_VICTORY || flow == FINAL_VICTORY || flow == BAD_ENDING || flow == STAGE26_CONTINUE ||
+        flow == FIELD_EVENT) {
         /* sub_21650 @0x21650 沿用战场绘图时钟和地形栏位置。 */
         opening->scene = ui->field.scene;
         ui->field.scene = NULL;
@@ -7807,11 +7966,17 @@ static bool start_opening(setup *ui) {
 }
 
 static bool start_field_victory(setup *ui) {
+    const unsigned stage = ui->session.active.snapshot.header.stage;
+    const bool bad = stage == 26 && fdps_session_stage26_bad_ending(&ui->session.active.snapshot);
     fdps_active_snapshot snapshot;
     if (!fdps_session_prepare_victory(&ui->session, &snapshot)) return false;
     const original_field *field = &ui->field;
-    fdps_opening *script = fdps_opening_begin_victory(&ui->disc, &snapshot, field->frame.camera_x, field->frame.camera_y);
-    if (!start_script(ui, script, snapshot.header.stage == 29 ? FINAL_VICTORY : FIRST_VICTORY)) return false;
+    fdps_opening *script = stage == 26 ? fdps_opening_begin_stage26_result(&ui->disc, &snapshot, field->frame.camera_x,
+                                                                         field->frame.camera_y, bad) :
+                           fdps_opening_begin_victory(&ui->disc, &snapshot, field->frame.camera_x, field->frame.camera_y);
+    const opening_flow flow = stage == 26 ? (bad ? BAD_ENDING : STAGE26_CONTINUE) :
+                              stage == 29 ? FINAL_VICTORY : FIRST_VICTORY;
+    if (!start_script(ui, script, flow)) return false;
     SDL_memcpy(ui->opening->view.framebuffer, field->view.framebuffer, sizeof(field->view.framebuffer));
     SDL_memcpy(ui->opening->view.dac, field->view.dac, sizeof(field->view.dac));
     if (ui->opening->flow == FINAL_VICTORY) {
@@ -7819,8 +7984,8 @@ static bool start_field_victory(setup *ui) {
         ui->opening->next_tick_ns = field->reward.draw_ns + SDL_US_TO_NS(5310);
     }
     SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION,
-                 "FDPS field victory ICONANI.VFS/WIN%02u.DAT roster=%u spell=%u experience=%u palette=%u actors_crc=%08" PRIx32,
-                 (unsigned)snapshot.header.stage, (unsigned)snapshot.header.roster_count,
+                 "FDPS field victory ICONANI.VFS/WIN%s%02u.DAT roster=%u spell=%u experience=%u palette=%u actors_crc=%08" PRIx32,
+                 flow == STAGE26_CONTINUE ? "GA" : "", stage, (unsigned)snapshot.header.roster_count,
                  snapshot.roster[0].learned_spells[0] & 1u,
                  (unsigned)snapshot.roster[0].experience, ui->terrain_palette.phase,
                  SDL_crc32(0, ui->session.active.snapshot.actors,
@@ -7936,21 +8101,118 @@ static bool enter_original_village(setup *ui) {
     return true;
 }
 
+static unsigned village_shop_group(const original_village *village) {
+    return village->frame.option == 4 ? FDPS_SHOP_WEAPON :
+           village->frame.option == 5 ? FDPS_SHOP_HIDDEN : FDPS_SHOP_ITEM;
+}
+
+static bool shop_equipment_offer(const original_village *village) {
+    const unsigned type = village->stock.items[village->offer].type;
+    return type > 0 && type <= 39;
+}
+
+static unsigned shop_trade_member(const original_village *village) {
+    return village->shop_option == 1 && shop_equipment_offer(village) ?
+           village->equipment_recipient : village->recipient;
+}
+
+static bool draw_village_shop(original_village *village, bool zooming, bool ready) {
+    const fdps_village_frame *frame = &village->frame;
+    const fdps_active_snapshot *party = &village->party;
+    const village_shop_phase trade = village->trade;
+    uint8_t *pixels = village->view.framebuffer;
+    const int option = ready && trade == SHOP_COMMAND ? (int)village->shop_option : -1;
+    const bool funds = ready && trade != SHOP_PICK_MEMBER && trade != SHOP_TRANSFER_TO &&
+                       trade != SHOP_PICK_ITEM &&
+                       !(trade == SHOP_NOTICE && (village->notice == 507 || village->shop_option == 3));
+    if (!fdps_opening_scene_draw_shop(village->scene, fdps_session_village_funds(party), option, frame->zoom,
+                                      zooming || trade == SHOP_PICK_ITEM ? -1 : (int)village->panel,
+                                      village_shop_group(village), funds, village->returning, pixels)) return false;
+    if (trade == SHOP_PICK_ITEM) {
+        fdps_opening_scene_inventory_background(village->scene, pixels);
+        return fdps_opening_scene_draw_inventory(village->scene, party->roster[village->sender].icon_id,
+                                                 frame->clock, village->inventory_step, ready, pixels);
+    }
+    if (!ready) return true;
+    switch (trade) {
+    case SHOP_BUY_LIST:
+        return fdps_opening_scene_shop_stock(village->scene, &village->stock, village->first_offer, village->offer,
+                                             frame->clock, pixels);
+    case SHOP_BUY_PARTY:
+    case SHOP_PICK_MEMBER:
+        return fdps_opening_scene_shop_members(village->scene, party, village->first_recipient, village->recipient,
+                                               frame->clock, pixels);
+    case SHOP_EQUIPMENT_PARTY:
+        return fdps_opening_scene_shop_equipment(village->scene, party, village->equipment,
+                                                 village->first_equipment_recipient, village->equipment_recipient,
+                                                 frame->clock, pixels);
+    case SHOP_TRANSFER_TO: {
+        const fdps_text_values values = {
+            .common = {{party->roster[village->sender].character_id + 1u, true}, {village->quoted_item + 201u, true}}
+        };
+        return fdps_opening_scene_shop_message(village->scene, 509, &values, 131, FDPS_SHOP_TEXT_ONLY,
+                                                frame->clock, pixels) &&
+               fdps_opening_scene_shop_members(village->scene, party, village->first_recipient, village->recipient,
+                                                frame->clock, pixels);
+    }
+    case SHOP_TRADE_IN:
+    case SHOP_QUOTE:
+    case SHOP_NOTICE:
+    case SHOP_PAID: {
+        const unsigned member = shop_trade_member(village);
+        static const uint16_t digits[11] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+        const fdps_text_values values = {
+            .common = {{village->shop_option == 2 && village->notice == 508 ?
+                        village->quoted_item + 201u : party->roster[member].character_id + 1u,
+                        true}, {village->old_item + 201u, true}},
+            .decimal_glyphs = &digits, .number = SDL_abs(village->price)
+        };
+        unsigned y = 131;
+        if (village->old_item != FDPS_ITEM_COUNT) {
+            const int choice = trade == SHOP_TRADE_IN ? village->refused : FDPS_SHOP_TEXT_ONLY;
+            if (!fdps_opening_scene_shop_message(village->scene, 502, &values, y, choice, frame->clock, pixels))
+                return false;
+            if (trade == SHOP_TRADE_IN) return true;
+            y += 38;
+        }
+        return fdps_opening_scene_shop_message(village->scene, village->notice, &values,
+                                               y, trade == SHOP_NOTICE ? FDPS_SHOP_WAIT : village->refused,
+                                               frame->clock, pixels);
+    }
+    default: return true;
+    }
+}
+
+static void finish_village_trade(original_village *village) {
+    village->old_item = FDPS_ITEM_COUNT;
+    village->trade_in = false;
+    village->trade = village->shop_option == 1 ? SHOP_BUY_LIST : SHOP_PICK_MEMBER;
+}
+
+static void village_inventory_ready(original_village *village) {
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop %s inventory member=%u slot=%u",
+                 village->shop_option == 2 ? "sale" : "transfer", village->sender, village->item_slot);
+}
+
 static bool advance_village(setup *ui, Uint64 now) {
     original_village *village = ui->village;
     fdps_village_frame *frame = &village->frame;
     const bool zooming = village->phase == VILLAGE_ZOOM_IN || village->phase == VILLAGE_ZOOM_OUT;
     const bool panel_moving = village->phase == VILLAGE_PANEL_OPEN || village->phase == VILLAGE_PANEL_CLOSE;
+    const bool inventory_moving = village->phase == VILLAGE_INVENTORY_OPEN || village->phase == VILLAGE_INVENTORY_CLOSE;
     frame->clock = (unsigned)field_tick(&ui->field, now);
     frame->transition = zooming;
     uint8_t palette[VGA_PALETTE_SIZE];
     SDL_memcpy(palette, village->palette, sizeof(palette));
     if (village->shop) {
-        uint32_t funds_le;
-        SDL_memcpy(&funds_le, village->party.header.funds_le, sizeof(funds_le));
-        if (!fdps_opening_scene_draw_item_shop(village->scene, SDL_Swap32LE(funds_le), village->shop_option,
-                                               frame->zoom, zooming ? -1 : (int)village->panel,
-                                               village->phase == VILLAGE_READY, village->view.framebuffer)) return false;
+        if (village->trade == SHOP_PAID && now >= village->paid_until) {
+            finish_village_trade(village);
+            if (village->trade == SHOP_BUY_LIST)
+                SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop purchase finished group=%u",
+                             village_shop_group(village));
+            else SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop sale roster");
+        }
+        if (!draw_village_shop(village, zooming, village->phase == VILLAGE_READY)) return false;
         if (village->phase == VILLAGE_READY) {
             fdps_opening_scene_menu_palette(palette, village->menu_palette_phase);
             village->menu_palette_phase = (village->menu_palette_phase + 15u) & 15u;
@@ -7963,7 +8225,8 @@ static bool advance_village(setup *ui, Uint64 now) {
     fd_vga_core_set_palette(&village->view, palette);
     if (zooming && fd_vga_core_palette_subtract(&village->view, 0, 255, 3 * (8 - (int)frame->zoom)) != 0)
         return false;
-    village->next_frame = panel_moving ? now + FIELD_RETRACE_MS : next_field_tick_ms(&ui->field, now);
+    village->next_frame = inventory_moving ? now + 15 + FIELD_RETRACE_MS :
+                          panel_moving ? now + FIELD_RETRACE_MS : next_field_tick_ms(&ui->field, now);
 
     switch (village->phase) {
     case VILLAGE_ZOOM_IN:
@@ -7981,7 +8244,9 @@ static bool advance_village(setup *ui, Uint64 now) {
             ++village->panel;
         } else {
             village->phase = VILLAGE_READY;
-            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS item shop ITEM.CEL selection=%u", village->shop_option);
+            static const char *const names[] = {"item shop ITEM.CEL", "weapon shop WEAPON.CEL", "hidden shop SECRET.CEL"};
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS %s selection=%u",
+                         names[village_shop_group(village)], village->shop_option);
         }
         break;
     case VILLAGE_PANEL_CLOSE:
@@ -8001,6 +8266,9 @@ static bool advance_village(setup *ui, Uint64 now) {
         } else {
             village->shop = !village->shop;
             village->shop_option = 0;
+            village->trade = SHOP_COMMAND;
+            village->old_item = FDPS_ITEM_COUNT;
+            village->returning = false;
             village->phase = VILLAGE_ZOOM_IN;
         }
         break;
@@ -8008,36 +8276,274 @@ static bool advance_village(setup *ui, Uint64 now) {
         if (!village->shop && frame->travel < 6 && ++frame->travel == 6)
             SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS village selection=%u", frame->option);
         break;
+    case VILLAGE_INVENTORY_OPEN:
+        if (village->inventory_step < 8) ++village->inventory_step;
+        else {
+            village->phase = VILLAGE_READY;
+            village_inventory_ready(village);
+        }
+        break;
+    case VILLAGE_INVENTORY_CLOSE:
+        if (village->inventory_step) --village->inventory_step;
+        else {
+            village->phase = VILLAGE_READY;
+            village->trade = village->after_inventory;
+            if (village->trade == SHOP_TRANSFER_TO)
+                SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop transfer recipient=%u", village->recipient);
+            else if (village->trade == SHOP_QUOTE)
+                SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop quote member=%u price=%d",
+                             village->sender, village->price);
+        }
+        break;
     }
     return true;
 }
 
-/* sub_323E0 @0x323e0 的商店命令导航。 */
-static void item_shop_key(setup *ui, SDL_Scancode key) {
+static bool village_confirm_key(SDL_Scancode key) {
+    return key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER || key == SDL_SCANCODE_SPACE;
+}
+
+static bool village_cancel_key(SDL_Scancode key) {
+    return key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_DELETE;
+}
+
+/* sub_32710 @0x32710、sub_32C40 @0x32c40 和 sub_336D0 @0x336d0 的列表页宽。 */
+static bool move_shop_selection(SDL_Scancode key, unsigned count, unsigned columns, unsigned page,
+                                unsigned *selected, unsigned *first) {
+    const int offset = key == SDL_SCANCODE_LEFT ? -1 : key == SDL_SCANCODE_RIGHT ? 1 :
+                       key == SDL_SCANCODE_UP ? -(int)columns : key == SDL_SCANCODE_DOWN ? (int)columns : 0;
+    const int next = (int)*selected + offset;
+    if (!offset || next < 0 || (unsigned)next >= count) return false;
+    *selected = (unsigned)next;
+    if (*selected < *first) *first -= columns;
+    if (*selected >= *first + page) *first += columns;
+    return true;
+}
+
+static bool prepare_shop_item(setup *ui) {
     original_village *village = ui->village;
+    const fdps_saved_unit *unit = &village->party.roster[village->sender];
+    fdps_item_parameters items[FDPS_SAVED_ITEM_SLOTS];
+    return fdps_resume_read_items(&ui->disc, unit, items) &&
+           fdps_opening_scene_inventory(village->scene, unit, items, village->item_slot);
+}
+
+static bool prepare_shop_quote(setup *ui) {
+    original_village *village = ui->village;
+    const bool sell = village->shop_option == 2;
+    const unsigned member = shop_trade_member(village);
+    const unsigned item = sell ? village->item_slot : village->stock.ids[village->offer];
+    const fdps_village_trade_result quote = fdps_session_village_trade(&ui->disc, &village->party, member,
+                                                                       item, sell, village->trade_in, false,
+                                                                       &village->price);
+    if (quote == FDPS_VILLAGE_TRADE_ERROR) return false;
+    village->refused = false;
+    if (quote == FDPS_VILLAGE_TRADE_READY) {
+        village->notice = sell ? 508u : village->price > 0 ? 504u : 505u;
+        village->trade = SHOP_QUOTE;
+        if (village->phase == VILLAGE_READY)
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop quote member=%u price=%d", member, village->price);
+    } else {
+        village->notice = quote == FDPS_VILLAGE_TRADE_FULL ? 506u : 531u;
+        village->trade = SHOP_NOTICE;
+    }
+    return true;
+}
+
+/* sub_33B80 @0x33b80、sub_34000 @0x34000 和 sub_34210 @0x34210 的确认与返回。 */
+static bool village_trade_key(setup *ui, SDL_Scancode key) {
+    original_village *village = ui->village;
+    const bool confirm = village_confirm_key(key), cancel = village_cancel_key(key);
+    const bool sell = village->shop_option == 2;
+    const unsigned member = shop_trade_member(village), count = village->party.header.roster_count;
+    SDL_ClearError();
+    switch (village->trade) {
+    case SHOP_BUY_LIST:
+        if (cancel) {
+            village->trade = SHOP_COMMAND;
+            village->returning = true;
+        }
+        else if (confirm && village->stock.count) {
+            village->quoted_item = village->stock.ids[village->offer];
+            if (shop_equipment_offer(village)) {
+                for (unsigned i = 0; i < count; ++i)
+                    if (!fdps_resume_village_equipment(&ui->disc, &village->party.roster[i],
+                                                       &village->stock.items[village->offer],
+                                                       &village->equipment[i])) return false;
+                village->trade = SHOP_EQUIPMENT_PARTY;
+            } else {
+                village->trade = SHOP_BUY_PARTY;
+            }
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop offer item=%u", village->stock.ids[village->offer]);
+        } else if (move_shop_selection(key, village->stock.count, 2, 6, &village->offer, &village->first_offer))
+            play_field_sfx(ui, preview_wav, "shop offer");
+        return true;
+    case SHOP_EQUIPMENT_PARTY:
+        if (cancel) village->trade = SHOP_BUY_LIST;
+        else if (confirm) {
+            const unsigned slot = village->equipment[member].replace_slot;
+            if (slot == FDPS_SAVED_ITEM_SLOTS) return prepare_shop_quote(ui);
+            village->old_item = village->party.roster[member].items[slot].id;
+            village->refused = false;
+            village->trade = SHOP_TRADE_IN;
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop trade-in member=%u item=%u", member, village->old_item);
+        } else if (move_shop_selection(key, count, 3, 3, &village->equipment_recipient,
+                                       &village->first_equipment_recipient)) {
+            play_field_sfx(ui, preview_wav, "shop member");
+        }
+        return true;
+    case SHOP_TRADE_IN:
+        if (key == SDL_SCANCODE_LEFT) village->refused = false;
+        if (key == SDL_SCANCODE_RIGHT) village->refused = true;
+        if (confirm || cancel) {
+            village->trade_in = confirm && !village->refused;
+            return prepare_shop_quote(ui);
+        }
+        return true;
+    case SHOP_BUY_PARTY:
+    case SHOP_PICK_MEMBER:
+    case SHOP_TRANSFER_TO:
+        if (cancel) {
+            if (village->trade == SHOP_PICK_MEMBER) {
+                village->trade = SHOP_COMMAND;
+                village->returning = true;
+                SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop returned selection=%u", village->shop_option);
+            } else {
+                finish_village_trade(village);
+            }
+        } else if (confirm) {
+            if (village->trade == SHOP_BUY_PARTY) return prepare_shop_quote(ui);
+            if (village->trade == SHOP_TRANSFER_TO) {
+                const fdps_village_trade_result result = fdps_session_village_transfer(
+                    &ui->disc, &village->party, village->sender, village->item_slot, member);
+                if (result == FDPS_VILLAGE_TRADE_ERROR) return false;
+                if (result == FDPS_VILLAGE_TRADE_FULL) {
+                    village->notice = 506;
+                    village->trade = SHOP_NOTICE;
+                } else {
+                    finish_village_trade(village);
+                    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop transferred item=%u from=%u to=%u",
+                                 village->quoted_item, village->sender, member);
+                }
+                return true;
+            }
+            if (village->party.roster[member].items[0].flags & FDPS_SAVED_ITEM_EMPTY) {
+                village->notice = 507;
+                village->trade = SHOP_NOTICE;
+            } else {
+                village->sender = member;
+                village->item_slot = village->inventory_step = 0;
+                if (!prepare_shop_item(ui)) return false;
+                village->trade = SHOP_PICK_ITEM;
+                village->phase = VILLAGE_INVENTORY_OPEN;
+                village->next_frame = SDL_GetTicks();
+                play_field_sfx(ui, "OPWIN1.WAV", "shop inventory");
+            }
+        } else if (move_shop_selection(key, count, 3, 6, &village->recipient, &village->first_recipient)) {
+            play_field_sfx(ui, preview_wav, "shop member");
+            if (village->trade == SHOP_TRANSFER_TO)
+                SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop transfer recipient=%u", village->recipient);
+        }
+        return true;
+    case SHOP_PICK_ITEM: {
+        const fdps_saved_unit *sender = &village->party.roster[village->sender];
+        if (confirm || cancel) {
+            village->after_inventory = SHOP_PICK_MEMBER;
+            village->phase = VILLAGE_INVENTORY_CLOSE;
+            village->inventory_step = 5;
+            village->next_frame = SDL_GetTicks();
+            play_field_sfx(ui, "OPWIN1.WAV", "shop inventory");
+            if (confirm) {
+                village->quoted_item = sender->items[village->item_slot].id;
+                if (sell) {
+                    if (!prepare_shop_quote(ui)) return false;
+                    village->after_inventory = village->trade;
+                    village->trade = SHOP_PICK_ITEM;
+                } else {
+                    village->after_inventory = SHOP_TRANSFER_TO;
+                }
+            }
+        } else if (key == SDL_SCANCODE_UP || key == SDL_SCANCODE_DOWN) {
+            unsigned occupied = 0;
+            while (occupied < FDPS_SAVED_ITEM_SLOTS && !(sender->items[occupied].flags & FDPS_SAVED_ITEM_EMPTY))
+                ++occupied;
+            const unsigned step = key == SDL_SCANCODE_UP ? occupied - 1 : 1;
+            village->item_slot = (village->item_slot + step) % occupied;
+            if (!prepare_shop_item(ui)) return false;
+            play_field_sfx(ui, preview_wav, "shop inventory cursor");
+            village_inventory_ready(village);
+        }
+        return true;
+    }
+    case SHOP_NOTICE:
+        if (confirm || cancel) finish_village_trade(village);
+        return true;
+    case SHOP_QUOTE:
+        if (key == SDL_SCANCODE_LEFT) village->refused = false;
+        if (key == SDL_SCANCODE_RIGHT) village->refused = true;
+        if (cancel || (confirm && village->refused)) {
+            finish_village_trade(village);
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop trade canceled");
+        } else if (confirm) {
+            const unsigned selection = sell ? village->item_slot : village->quoted_item;
+            int price;
+            if (fdps_session_village_trade(&ui->disc, &village->party, member, selection, sell, village->trade_in,
+                                           true, &price) != FDPS_VILLAGE_TRADE_READY) return false;
+            play_field_sfx(ui, "INCOM.WAV", "shop trade");
+            village->trade = SHOP_PAID;
+            village->paid_until = SDL_GetTicks() + 200;
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop %s item=%u member=%u price=%d funds=%" PRIu32,
+                         sell ? "sold" : "bought", village->quoted_item, member, price,
+                         fdps_session_village_funds(&village->party));
+        }
+        return true;
+    default: return true;
+    }
+
+}
+
+/* sub_323E0 @0x323e0 的商店命令导航。 */
+static bool item_shop_key(setup *ui, SDL_Scancode key) {
+    original_village *village = ui->village;
+    if (village->trade != SHOP_COMMAND) return village_trade_key(ui, key);
+    const unsigned group = village_shop_group(village);
+    const unsigned commands = fdps_opening_scene_shop_commands(group);
     switch (key) {
     case SDL_SCANCODE_ESCAPE:
     case SDL_SCANCODE_DELETE:
         village->phase = VILLAGE_PANEL_CLOSE;
-        return;
+        return true;
     case SDL_SCANCODE_RETURN:
     case SDL_SCANCODE_KP_ENTER:
     case SDL_SCANCODE_SPACE:
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Original item shop command %u requires a handler",
-                    village->shop_option);
-        return;
+        if (village->shop_option == 1) {
+            if (!fdps_resume_read_village_stock(&ui->disc, village->party.header.stage, group,
+                                                &village->stock)) return false;
+            if (village->offer >= village->stock.count) village->offer = village->first_offer = 0;
+            village->trade = SHOP_BUY_LIST;
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop stock group=%u offers=%u", group,
+                         village->stock.count);
+        } else if (village->shop_option == 2 || village->shop_option == 3) {
+            village->trade = SHOP_PICK_MEMBER;
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop %s roster",
+                         village->shop_option == 2 ? "sale" : "transfer");
+        } else SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Original item shop command %u requires a handler",
+                           village->shop_option);
+        return true;
     case SDL_SCANCODE_LEFT:
     case SDL_SCANCODE_DOWN:
-        village->shop_option = (village->shop_option + 4) % 5;
+        village->shop_option = (village->shop_option + commands - 1) % commands;
         break;
     case SDL_SCANCODE_RIGHT:
     case SDL_SCANCODE_UP:
-        village->shop_option = (village->shop_option + 1) % 5;
+        village->shop_option = (village->shop_option + 1) % commands;
         break;
     default:
-        return;
+        return true;
     }
     play_field_sfx(ui, preview_wav, "item shop");
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop command selection=%u", village->shop_option);
+    return true;
 }
 
 static bool village_event(setup *ui, const SDL_Event *event) {
@@ -8046,9 +8552,21 @@ static bool village_event(setup *ui, const SDL_Event *event) {
     fdps_village_frame *frame = &village->frame;
     if (village->phase != VILLAGE_READY || frame->travel < 6) return false;
     if (village->shop) {
-        item_shop_key(ui, event->key.scancode);
+        if (!item_shop_key(ui, event->key.scancode))
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "FDPS shop: %s", SDL_GetError());
         return false;
     }
+    /* sub_357A0 @0x357a0 的首个村落按 0x310c0 的扫描码序列打开隐藏入口。 */
+    static const SDL_Scancode secret[] = {SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_A};
+    if (village->secret_keys == SDL_arraysize(secret)) village->secret_keys = 0;
+    if (event->key.scancode == secret[village->secret_keys]) {
+        if (++village->secret_keys == SDL_arraysize(secret)) {
+            frame->previous = frame->option;
+            frame->option = 5;
+            frame->travel = 0;
+            return false;
+        }
+    } else village->secret_keys = event->key.scancode == secret[0];
     switch (event->key.scancode) {
     case SDL_SCANCODE_LEFT:
     case SDL_SCANCODE_UP:
@@ -8066,7 +8584,7 @@ static bool village_event(setup *ui, const SDL_Event *event) {
     case SDL_SCANCODE_RETURN:
     case SDL_SCANCODE_KP_ENTER:
     case SDL_SCANCODE_SPACE:
-        if (!frame->option || frame->option == 3) {
+        if (!frame->option || frame->option >= 3) {
             village->departing = !frame->option;
             village->phase = VILLAGE_ZOOM_OUT;
         }
@@ -8098,7 +8616,9 @@ static bool load_cast_member(setup *ui) {
         (void)close_install_archive(&archive);
         if (!loaded) return false;
     }
-    if (!fdps_opening_scene_dialogue(opening->scene, 29, 32 + cast->slot)) return false;
+    const bool bad = opening->flow == BAD_ENDING;
+    if (!fdps_opening_scene_dialogue(opening->scene, bad ? 26u : 29u,
+                                     (bad ? 25u : 32u) + cast->slot)) return false;
     cast->phase = CAST_ENTER;
     cast->tick = 0;
     SDL_zeroa(cast->frames);
@@ -8156,7 +8676,10 @@ static bool advance_final_cast(setup *ui) {
     original_opening *opening = ui->opening;
     original_cast *cast = opening->cast;
     if (cast->phase == CAST_NEXT) {
-        if (++cast->slot > fdps_opening_current(opening->script).scene->snapshot.header.roster_count) {
+        ++cast->slot;
+        /* sub_1BA40 @0x1bb4a 在 WIN26 片尾跳过名册槽 3。 */
+        if (opening->flow == BAD_ENDING && cast->slot == 3) ++cast->slot;
+        if (cast->slot > fdps_opening_current(opening->script).scene->snapshot.header.roster_count) {
             close_cast(opening);
             return start_scene_ending(ui, fdps_media_cutscene("END"), true);
         }
@@ -8238,7 +8761,16 @@ static bool finish_opening(setup *ui) {
         return true;
     }
     if (ui->opening->flow == FIRST_VICTORY) return enter_original_village(ui);
-    if (ui->opening->flow == FINAL_VICTORY) return start_final_cast(ui);
+    if (ui->opening->flow == FINAL_VICTORY || ui->opening->flow == BAD_ENDING) return start_final_cast(ui);
+    if (ui->opening->flow == STAGE26_CONTINUE) {
+        original_opening *finished = ui->opening;
+        const fdps_active_snapshot *party = &fdps_opening_current(finished->script).scene->snapshot;
+        fdps_opening *next = fdps_opening_begin_chapter(&ui->disc, party, 27);
+        if (!start_script(ui, next, OPEN_BATTLE)) return false;
+        close_opening(finished);
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS chapter entry ICONANI.VFS/ICON27.DAT");
+        return true;
+    }
     if (ui->opening->flow == EPILOGUE) {
         SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS epilogue ICONANI.VFS/GOODEND.DAT completed");
         ui->result = DESKTOP_CLOSED;

@@ -97,6 +97,19 @@ if(WIN32)
                     set_tests_properties(fdps_original_first_victory_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 365 LABELS "e2e;graphics;original-resources")
                 endif()
+                foreach(case IN ITEMS shops village_services bad_ending player_spell)
+                    set(supplemental_recording "${fdps_${case}_recording}")
+                    if(FDPSSDL_TEST_ORIGINAL AND supplemental_recording)
+                        string(REPLACE "_" "-" case_arg "${case}")
+                        add_test(NAME fdps_original_${case}_window COMMAND fd2_field_play_input_driver run-job 520000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_supplemental_window.py" ${case_arg}
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-original-supplemental" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${supplemental_recording}")
+                        set_tests_properties(fdps_original_${case}_window PROPERTIES
+                            RUN_SERIAL TRUE TIMEOUT 535 LABELS "e2e;graphics;original-resources")
+                    endif()
+                endforeach()
                 if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_ALLIED_VICTORY_RECORDING)
                     add_test(NAME fdps_original_allied_victory_window COMMAND fd2_field_play_input_driver run-job 95000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_allied_victory_window.py"

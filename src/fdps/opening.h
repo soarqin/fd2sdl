@@ -33,9 +33,12 @@ fdps_opening *fdps_opening_begin(const fdps_disc *disc);
 /* 由首关或最终关胜利战场进入安装归档中的过关演出。 */
 fdps_opening *fdps_opening_begin_victory(const fdps_disc *disc, const fdps_active_snapshot *battle,
                                         int camera_x, int camera_y);
+fdps_opening *fdps_opening_begin_stage26_result(const fdps_disc *disc, const fdps_active_snapshot *battle,
+                                               int camera_x, int camera_y, bool bad);
 fdps_opening *fdps_opening_begin_epilogue(const fdps_disc *disc, fdps_opening_view last);
 /* 从关间准备携带名册与设置进入 ICON01.DAT。 */
 fdps_opening *fdps_opening_begin_second(const fdps_disc *disc, const fdps_active_snapshot *party);
+fdps_opening *fdps_opening_begin_chapter(const fdps_disc *disc, const fdps_active_snapshot *party, unsigned stage);
 /* 按当前战场的模板与安装归档的 COD 加入增援。失败保留当前状态。 */
 bool fdps_opening_spawn_field_group(const fdps_disc *disc, fdps_resume_state *active, unsigned group,
                                    unsigned minimum_actors);

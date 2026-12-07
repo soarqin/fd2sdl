@@ -29,6 +29,21 @@ set(FDPSSDL_ORIGINAL_FIELD_AI_ROUND_RECORDING "" CACHE PATH "Local DOSBox-X full
 set(FDPSSDL_ORIGINAL_FIELD_AI_RETURN_RECORDING "" CACHE PATH "Local DOSBox-X battlefield redraws after the first two event 44 attacks")
 set(FDPSSDL_ORIGINAL_FIELD_ROUND_REST_RECORDING "" CACHE PATH "Local DOSBox-X round rest fixture, actor records and flash frame")
 set(FDPSSDL_ORIGINAL_EVENT44_READY_RECORDING "" CACHE PATH "Local DOSBox-X CD1 to CD2 reload of the event 44 turn-3 save")
+set(FDPSSDL_ORIGINAL_SHOPS_RECORDING "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fdps/village-shops"
+    CACHE PATH "Local DOSBox-X village item shop and hidden shop recording")
+set(FDPSSDL_ORIGINAL_VILLAGE_SERVICES_RECORDING "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fdps/village-services"
+    CACHE PATH "Local DOSBox-X village sale, transfer and equipment recording")
+set(FDPSSDL_ORIGINAL_BAD_ENDING_RECORDING "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fdps/stage26-bad-ending"
+    CACHE PATH "Local DOSBox-X stage 26 bad ending recording")
+set(FDPSSDL_ORIGINAL_PLAYER_SPELL_RECORDING "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fdps/player-spell"
+    CACHE PATH "Local DOSBox-X player spell selection and settlement")
+foreach(case IN ITEMS SHOPS VILLAGE_SERVICES BAD_ENDING PLAYER_SPELL)
+    string(TOLOWER "${case}" case_name)
+    set(fdps_${case_name}_recording "")
+    if(EXISTS "${FDPSSDL_ORIGINAL_${case}_RECORDING}/SHA256SUMS")
+        set(fdps_${case_name}_recording "${FDPSSDL_ORIGINAL_${case}_RECORDING}")
+    endif()
+endforeach()
 
 foreach(disc IN ITEMS 1 2)
     set(fdps_reference_cd${disc} "${FDPSSDL_ORIGINAL_CD${disc}}")
@@ -42,6 +57,27 @@ target_link_libraries(fdps_opening_reference_test PRIVATE fdps_app fd_vga_core)
 add_test(NAME fdps_original_opening COMMAND fdps_opening_reference_test
     "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}")
 set_tests_properties(fdps_original_opening PROPERTIES LABELS "original-resources" TIMEOUT 60)
+if(fdps_shops_recording)
+    add_test(NAME fdps_original_village_trades COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --village-trades "${fdps_shops_recording}")
+    set_tests_properties(fdps_original_village_trades PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(fdps_village_services_recording)
+    add_test(NAME fdps_original_village_services COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --village-services "${fdps_village_services_recording}")
+    set_tests_properties(fdps_original_village_services PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(fdps_bad_ending_recording)
+    add_test(NAME fdps_original_stage26_result COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --stage26-result "${fdps_bad_ending_recording}/fixture.sav")
+    set_tests_properties(fdps_original_stage26_result PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(fdps_player_spell_recording)
+    add_test(NAME fdps_original_player_spell COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --player-spell
+        "${fdps_player_spell_recording}/fixture.sav" "${fdps_player_spell_recording}")
+    set_tests_properties(fdps_original_player_spell PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
 set(fdps_first_round_hud_recording "${FDPSSDL_ORIGINAL_FIRST_ROUND_HUD_RECORDING}")
 if(NOT fdps_first_round_hud_recording AND FDPSSDL_ORIGINAL_FIRST_ROUND_RECORDING AND
    EXISTS "${FDPSSDL_ORIGINAL_FIRST_ROUND_RECORDING}/clocked-hud-sequence/SHA256SUMS")

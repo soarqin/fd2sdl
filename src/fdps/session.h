@@ -221,12 +221,16 @@ typedef struct {
 } fdps_field_spell_choice;
 /* 从单位当前位置评分。零分表示无候选，读取失败时保留输出。 */
 bool fdps_session_score_field_spell(const fdps_session *session, unsigned index, fdps_field_spell_choice *choice);
+/* 原版玩家从行走落点取施法射程，再从中心格取作用对象。 */
+bool fdps_session_begin_field_spell(fdps_session *session, unsigned id, fdps_spell_parameters spell);
+bool fdps_session_select_field_spell(fdps_session *session, fdps_saved_cell center);
 /* 战斗演出读取已选中心和有序目标。 */
 const fdps_field_spell_choice *fdps_session_field_spell(const fdps_session *session);
 /* 扣费与每个命中点分开处理，演出结束前保留活动记录。 */
 bool fdps_session_charge_field_spell(fdps_session *session, uint16_t *mp);
 bool fdps_session_roll_field_spell_hit(fdps_session *session, unsigned target, uint16_t *hp, bool *hit);
 bool fdps_session_commit_field_spell(fdps_session *session);
+uint8_t fdps_session_field_spell_experience(const fdps_session *session);
 /* 敌方优先遍历只为高分道具及法术候选准备行动，零分的扫描耗时也会返回。 */
 bool fdps_session_begin_field_ai(fdps_session *session, unsigned index, bool priority, uint64_t *work_ns);
 uint64_t fdps_session_take_field_pursuit_work(fdps_session *session);
@@ -245,6 +249,7 @@ typedef enum {
     FDPS_FIELD_DEFEATED_BY_EVENT
 } fdps_field_outcome;
 fdps_field_outcome fdps_session_field_outcome(const fdps_session *session);
+bool fdps_session_stage26_bad_ending(const fdps_active_snapshot *snapshot);
 /* 最终关的胜利事件已执行后，原版让仍在场的敌人进入倒地演出。 */
 void fdps_session_finish_final_enemies(fdps_session *session);
 /* 生成胜利演出使用的队伍副本，保留原战场直至演出资源就绪。 */
@@ -388,6 +393,16 @@ bool fdps_session_adjust_funds(fdps_session *session, int32_t delta);
 const fdps_saved_unit *fdps_session_preparation_actor(const fdps_session *session, unsigned index);
 /* 自定义战前商店操作活动单位区。负值买入，正值卖出。预览只校验。 */
 bool fdps_session_shop_trade(fdps_session *session, unsigned index, unsigned id, int32_t delta, bool commit);
+typedef enum {
+    FDPS_VILLAGE_TRADE_ERROR, FDPS_VILLAGE_TRADE_READY, FDPS_VILLAGE_TRADE_FULL, FDPS_VILLAGE_TRADE_FUNDS
+} fdps_village_trade_result;
+uint32_t fdps_session_village_funds(const fdps_active_snapshot *party);
+/* 买入时选择货品编号，卖出时选择名册成员的实际物品槽。 */
+fdps_village_trade_result fdps_session_village_trade(const fdps_disc *disc, fdps_active_snapshot *party,
+                                                     unsigned member, unsigned selection, bool sell,
+                                                     bool trade_in, bool commit, int *price);
+fdps_village_trade_result fdps_session_village_transfer(const fdps_disc *disc, fdps_active_snapshot *party,
+                                                        unsigned sender, unsigned slot, unsigned recipient);
 /* 预览写出实际回复量，确认时复核这份报价再提交扣款与回复。 */
 bool fdps_session_preparation_recover(fdps_session *session, unsigned index, fdps_recovery_service service,
                                       fdps_recovery *quote, bool commit);

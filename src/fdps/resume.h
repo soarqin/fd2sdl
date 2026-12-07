@@ -88,12 +88,30 @@ typedef struct {
 /* 按原始编号读取法术参数。失败保留输出。 */
 bool fdps_resume_read_spell_parameters(const fdps_disc *disc, fdps_spell_parameters parameters[FDPS_SAVE_SPELL_COUNT]);
 typedef struct {
-    int16_t attack, defense, power;
+    int16_t attack, defense, accuracy, evasion, power;
+    uint16_t price;
     uint8_t type, effect, range, ai_side_mode, area, side_mode;
 } fdps_item_parameters;
 /* sub_252B0 @0x252b0 和 sub_13040 @0x13040 按持有的物品编号读表。 */
 bool fdps_resume_read_items(const fdps_disc *disc, const fdps_saved_unit *unit,
                             fdps_item_parameters parameters[FDPS_SAVED_ITEM_SLOTS]);
+enum { FDPS_SHOP_ITEM, FDPS_SHOP_WEAPON, FDPS_SHOP_HIDDEN, FDPS_SHOP_COUNT, FDPS_SHOP_OFFER_CAPACITY = 12 };
+typedef struct {
+    unsigned count;
+    uint8_t ids[FDPS_SHOP_OFFER_CAPACITY];
+    fdps_item_parameters items[FDPS_SHOP_OFFER_CAPACITY];
+} fdps_village_stock;
+bool fdps_resume_read_village_stock(const fdps_disc *disc, unsigned stage, unsigned group,
+                                    fdps_village_stock *stock);
+typedef struct {
+    fdps_combat_stats stats;
+    unsigned replace_slot;
+    uint16_t old_price;
+    uint8_t replace_mask;
+    bool eligible;
+} fdps_village_equipment;
+bool fdps_resume_village_equipment(const fdps_disc *disc, const fdps_saved_unit *unit,
+                                   const fdps_item_parameters *item, fdps_village_equipment *preview);
 /* 从安装表投影活动单位和名册记录。两个输出全部成功后才写回。 */
 bool fdps_resume_project_promotion(const fdps_disc *disc, unsigned slot,
                                    const fdps_saved_unit before[2], fdps_saved_unit after[2]);

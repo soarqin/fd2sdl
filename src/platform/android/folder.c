@@ -1,10 +1,12 @@
 #include "launcher/folder.h"
-#include "game_zip.h"
+#include "common/fs/game_zip.h"
+#include "settings.h"
 #include <jni.h>
 #include <stdint.h>
 
-void fd2_platform_open_picker(SDL_Window *window, fd2_folder_request *request) {
+void fd2_platform_open_picker(SDL_Window *window, fd2_folder_request *request, const char *directory) {
     (void)window;
+    (void)directory;
     JNIEnv *env = SDL_GetAndroidJNIEnv();
     if (!env || (*env)->PushLocalFrame(env, FD2_ASSET_COUNT + 8) < 0) {
         if (env) (*env)->ExceptionClear(env);

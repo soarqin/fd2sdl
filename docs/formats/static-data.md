@@ -107,7 +107,7 @@ cmake --build build/linux-mod --parallel
 | `magic_fx.json` 的 `effects` | 按 FULL 特效 ID `0..9` 取 `hostile_clip`、`sfx_bank`、`hp_denominator`、最小样本和片段数量、命中帧及返回帧基值。ID `0..8` 有 `friendly_clip` |
 | `rain0`、`rain1`、`shower`、`orbit` | 依对应特效的粒子序号或相位索引原坐标和演出参数。`dust_x`、`surge_x` 和 `burst_offsets` 是单列序列 |
 
-其余演出参数和资源预检见 [`battle_animation.c`](../../src/battle_animation.c) 和 [`magic_fx.c`](../../src/magic_fx.c)。
+其余演出参数和资源预检见 [`battle_animation.c`](../../src/fd2/battle_animation.c) 和 [`magic_fx.c`](../../src/fd2/magic_fx.c)。
 
 ### 准备和战场表现
 
@@ -124,7 +124,7 @@ cmake --build build/linux-mod --parallel
 | `runtime.json` 的 `range_frames`、`auxiliary_color_by_side` | 20 个相位各引用一个 `0..22` 的帧。辅助色按阵营 `0..2` 查色基值，再加闪烁相位 |
 | `common_event.json` 的 `nested_drops`、`cell_items` | 嵌套掉落记录含 `mode` 和 16 位 `parameter`，现有记录使用模式 0，参数为物品 ID。格子物品按原地图格第三字节完整值 `0..4` 索引 |
 
-城镇服务、转职条件和参考资源见[准备服务语义](../reverse-engineering/common-preparation-semantics.md)。战场音效枚举见 [`field_audio.h`](../../src/field_audio.h)。
+城镇服务、转职条件和参考资源见[准备服务语义](../reverse-engineering/common-preparation-semantics.md)。战场音效枚举见 [`field_audio.h`](../../src/fd2/field_audio.h)。
 
 ## 过场移动脚本
 

@@ -365,8 +365,8 @@ jobs:
           bash "$source/tools/rebuild_release.sh" web
 
           web="$source/build/web/web"
-          node tests/web_game_data_test.mjs "$web"
-          node tests/web_game_save_test.mjs "$web"
+          node tests/fd2/web_game_data_test.mjs "$web"
+          node tests/fd2/web_game_save_test.mjs "$web"
           for file in index.html fd2sdl.mjs fd2sdl.wasm game.mjs game-data.mjs game-save.mjs zip-core.min.js; do
             test -s "$web/$file"
           done

@@ -2,7 +2,7 @@
 """IDA 复核产物的回归测试。
 
 不依赖 idalib：只校验已发布到 `docs/generated/ida-canonical/` 的证据产物自洽，
-以及 `src/` 注释里的函数地址已全部迁移到 canonical relbase VA。
+以及 FD2 源码和共用层的函数地址注释已迁移到 canonical relbase VA。
 """
 
 import hashlib
@@ -177,12 +177,13 @@ class SrcAddressMigrationTest(unittest.TestCase):
         self.assertEqual(len(addresses), len(set(addresses)),
                          "同一规范函数的更正应合并到一个列表，重复dict键会静默覆盖证据")
 
-    def test_build_candidates_and_third_party_are_outside_the_source_audit(self):
+    def test_fdps_build_copies_and_third_party_are_outside_the_fd2_source_audit(self):
         import check_src_addresses as chk
         with tempfile.TemporaryDirectory() as directory:
             # 导出的真实源码本身位于build之下，只有src内部构建副本应排除。
             root = Path(directory) / "build" / "candidate" / "src"
-            paths = ("main.c", "include/main.h", "support/build_options.c",
+            paths = ("main.c", "include/main.h", "support/build_options.c", "fd2/launcher.c",
+                     "common/audio/clock.c", "fdps/launcher.c",
                      "build/cache.c", "build-win/candidate/font.c",
                      "nested/build-linux/cache.h", "third_party/vendor.c")
             for relative in paths:
@@ -190,7 +191,9 @@ class SrcAddressMigrationTest(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("/* @0x4edc0 candidate instruction */", encoding="utf-8")
             self.assertEqual({path.relative_to(root).as_posix() for path in chk.source_files(root)},
-                             {"main.c", "include/main.h", "support/build_options.c"})
+                             {"main.c", "include/main.h", "support/build_options.c", "fd2/launcher.c",
+                              "common/audio/clock.c"})
+            self.assertEqual(list(chk.source_files(root / "fdps")), [])
 
     def test_no_stale_legacy_addresses_left_in_src(self):
         import check_src_addresses as chk

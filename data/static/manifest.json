@@ -7,6 +7,48 @@
         "dimensions": [3, 3]
       }
     },
+    "fdps_turn_events.json": {
+      "k_fdps_field_turn_sequences": {
+        "c_type": "fdps_field_turn_sequence",
+        "dimensions": [30]
+      },
+      "k_fdps_field_turn_scripts": {
+        "c_type": "fdps_field_turn_script",
+        "dimensions": [2]
+      },
+      "k_fdps_field_turn_followups": {
+        "c_type": "fdps_field_turn_followup",
+        "dimensions": [4]
+      },
+      "k_fdps_field_turn_steps": {
+        "c_type": "fdps_field_turn_step",
+        "dimensions": [44]
+      },
+      "k_fdps_field_arrival_sequences": {
+        "c_type": "fdps_field_arrival_sequence",
+        "dimensions": [6]
+      },
+      "k_fdps_field_arrival_strategies": {
+        "c_type": "fdps_field_arrival_strategy",
+        "dimensions": [3]
+      },
+      "k_fdps_field_arrival_scripts": {
+        "c_type": "fdps_field_arrival_script",
+        "dimensions": [1]
+      },
+      "k_fdps_field_arrival_departures": {
+        "c_type": "fdps_field_arrival_departure",
+        "dimensions": [1]
+      },
+      "k_fdps_field_landings": {
+        "c_type": "fdps_field_landing",
+        "dimensions": [8]
+      },
+      "k_fdps_field_landing_steps": {
+        "c_type": "fdps_field_landing_step",
+        "dimensions": [67]
+      }
+    },
     "attack.json": {
       "k_terrain_attack_percent": {
         "c_type": "int32_t",
@@ -19,6 +61,14 @@
         "dimensions": [
           6
         ]
+      },
+      "k_fdps_extra_terrain_attack_percent": {
+        "c_type": "int32_t",
+        "dimensions": [1]
+      },
+      "k_fdps_extra_terrain_defense_percent": {
+        "c_type": "int32_t",
+        "dimensions": [1]
       },
       "k_critical_by_profile": {
         "c_type": "uint8_t",

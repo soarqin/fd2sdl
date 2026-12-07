@@ -1,14 +1,17 @@
 /* 宿主文件边界。配置与 FD2.SAV 共用 UTF-8 路径及同目录原子替换。 */
 #define _XOPEN_SOURCE 700
-#include "host_files.h"
+#include "common/fs/host_files.h"
 #include "platform/host.h"
 #include "sync.h"
 #include <SDL3/SDL.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 FILE *fd2_open_read(const char *path) {
@@ -26,7 +29,24 @@ char *fd2_resolved_path(const char *path, bool *missing) {
 bool fd2_path_within(const char *path, const char *root) {
     size_t n = strlen(root);
     while (n && root[n-1] == '/') --n;
-    return strncmp(path, root, n) == 0 && (path[n] == '/' || !path[n]);
+    if (strncmp(path, root, n) == 0 && (path[n] == '/' || !path[n])) return true;
+
+    /* 大小写不敏感的挂载会保留 realpath 的输入拼写，按目录身份核对别名。 */
+    struct stat root_info;
+    char ancestor[PATH_MAX];
+    size_t length = strlen(path);
+    if (length >= sizeof(ancestor) || stat(root, &root_info) != 0) return false;
+    memcpy(ancestor, path, length + 1);
+
+    for (;;) {
+        struct stat info;
+        if (stat(ancestor, &info) == 0 && info.st_dev == root_info.st_dev && info.st_ino == root_info.st_ino)
+            return true;
+        char *separator = strrchr(ancestor, '/');
+        if (!separator || separator == ancestor) break;
+        *separator = '\0';
+    }
+    return false;
 }
 
 const char *fd2_filename(const char *path) {
@@ -57,6 +77,22 @@ bool fd2_publish_exclusive(const char *tmp, const char *path) {
     if (link(tmp, path)) return false;
     unlink(tmp);
     return true;
+}
+
+intptr_t fd2_try_lock_file(const char *path) {
+    int file = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0600);
+    if (file >= 0) {
+        struct stat info;
+        if (fstat(file, &info) == 0 && S_ISREG(info.st_mode) && info.st_size == 0 &&
+            flock(file, LOCK_EX | LOCK_NB) == 0) return file;
+        close(file);
+    }
+    SDL_SetError("Cannot lock save for update (%s)", path);
+    return -1;
+}
+
+void fd2_unlock_file(intptr_t lock) {
+    close((int)lock);
 }
 
 unsigned fd2_process_id(void) {

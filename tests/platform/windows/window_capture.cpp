@@ -377,7 +377,7 @@ void series_png(IWICImagingFactory *factory,const fs::path &path,
 } // namespace
 
 extern "C" int fd2_capture_window_series(HWND window,DWORD pid,const wchar_t *outdir,
-                                          unsigned long max_ms,unsigned long interval_ms) {
+                                          unsigned long max_ms,unsigned long interval_ms,unsigned long frame_limit) {
     fs::path directory;
     bool created=false,started=false,ready=false;
     unsigned frames=0,duplicates=0,interval_skips=0;
@@ -422,7 +422,7 @@ extern "C" int fd2_capture_window_series(HWND window,DWORD pid,const wchar_t *ou
         winrt::com_ptr<ID3D11Texture2D> staging;
         D3D11_TEXTURE2D_DESC staging_desc{};
         capture.session.StartCapture();started=true;begin=GetTickCount64();
-        while (frames<600) {
+        while (frames<frame_limit) {
             DWORD stop_attributes=GetFileAttributesW((directory/L"stop").c_str());
             if (stop_attributes!=INVALID_FILE_ATTRIBUTES) {
                 series_check(!(stop_attributes&FILE_ATTRIBUTE_DIRECTORY),"stop is a directory");reason="stop";break;
@@ -504,7 +504,7 @@ extern "C" int fd2_capture_window_series(HWND window,DWORD pid,const wchar_t *ou
                 series_ready(directory,text.str());ready=true;
             }
         }
-        if (frames==600) reason="frame_limit";
+        if (frames==frame_limit) reason="frame_limit";
         series_check(frames || std::string(reason)=="stop","capture-series ended without a valid frame");
         if (!FlushFileBuffers(index.value)) winrt::throw_last_error();
     } catch (const winrt::hresult_error &e) {status=e.code().value;error=winrt::to_string(e.message());}
@@ -514,7 +514,8 @@ extern "C" int fd2_capture_window_series(HWND window,DWORD pid,const wchar_t *ou
     summary << "{\"ok\":" << (SUCCEEDED(status)?"true":"false") << ",\"backend\":\"WGC-HWND-session\",\"pid\":" << pid
         << ",\"hwnd\":" << series_quote(window_id) << ",\"qpc_frequency\":" << qpc_frequency.QuadPart
         << ",\"session_started\":" << (started?"true":"false") << ",\"ready_published\":" << (ready?"true":"false")
-        << ",\"frames\":" << frames << ",\"frame_limit\":600,\"max_ms\":" << max_ms << ",\"interval_ms\":" << interval_ms
+        << ",\"frames\":" << frames << ",\"frame_limit\":" << frame_limit
+        << ",\"max_ms\":" << max_ms << ",\"interval_ms\":" << interval_ms
         << ",\"duplicate_timestamps_skipped\":" << duplicates << ",\"interval_frames_skipped\":" << interval_skips
         << ",\"empty_polls\":" << empty_polls << ",\"empty_polls_after_last_saved_frame\":" << empty_polls_before_frame
         << ",\"first_wgc_timestamp_100ns\":" << first_saved << ",\"last_wgc_timestamp_100ns\":" << last_saved

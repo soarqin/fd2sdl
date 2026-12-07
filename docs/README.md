@@ -6,6 +6,8 @@
 - [C 阶段计划](plans/c-config-input-launcher.md)：运行时配置、键位、手柄和启动引导。
 - [跨平台启动器实施计划](plans/cross-platform-launcher.md)覆盖 Linux、macOS、Android、iOS 和 WebAssembly 的启动方式、源码布局与验收分工。
 - [风之纹章支持计划](plans/fdpssdl.md)：`fdpssdl` 目标规划、目录重组、三目录与双 CD 切换、CD 音轨转储和 `stb_vorbis` 播放方案。
+- [FDPS 构建与运行](../README.md#fdps-本地资源与存档)涵盖独立构建、双盘目录设置、活动快照和自定义战役。
+- [风之纹章参照与容器核验](fdps/data-formats.md)、[CD 音轨工具](fdps/cd-and-audio.md)记录已核实的文件结构和工具用法。
 - [历史证据索引](history.md)：已完成阶段、原版差异和历史验证记录。
 - [Agent 开发规则](../AGENTS.md)：实施、逆向和验证约束。
 
@@ -16,7 +18,7 @@ SDL 版的默认配置沿用原版节奏，启用第 23 章罗德曼招募与 30
 | 路径 | 内容 |
 |---|---|
 | `CMakeLists.txt`、`CMake/` | 根构建入口；SDL3 依赖、平台选项、冷数据生成、程序目标和测试注册 |
-| `src/` | 游戏运行时。`src/launcher/` 保存共用设置页，`src/platform/` 保存各平台入口与宿主实现，`src/third_party/` 保存第三方源码和许可 |
+| `src/` | `src/fd2/` 和 `src/fdps/` 保存各自的运行逻辑，`src/common/` 保存共用设施，`src/third_party/` 保存第三方源码和许可 |
 | `data/static/` | 运行时冷定义的 JSON 输入 |
 | `tests/` | SDL 回归、平台输入驱动和最小夹具 |
 | `tools/` | 数据生成、逆向、原版对照与发布工具；工具回归位于 `tools/tests/` |

@@ -99,7 +99,7 @@ def audit_c_table(source, period):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, default=ROOT / "original_game/FD2.EXE")
-    parser.add_argument("--c-source", type=Path, default=ROOT / "src/field_visual.c")
+    parser.add_argument("--c-source", type=Path, default=ROOT / "src/fd2/field_visual.c")
     parser.add_argument("--emit-c", action="store_true", help="只输出可再生产16×RGB6 initializer")
     args = parser.parse_args()
     try:

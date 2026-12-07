@@ -15,6 +15,7 @@ TARGET_SCHEMA = "fd2-release-cmake-target-v1"
 DEPENDENCIES_SCHEMA = "fd2-windows-runtime-dependencies-v1"
 UCRT_CONTRACTS = tuple(f"api-ms-win-crt-{name}-l1-1-0.dll" for name in
                        ("stdio", "heap", "runtime", "convert", "environment", "string", "math", "locale"))
+FDPS_UCRT_UTILITY = "api-ms-win-crt-utility-l1-1-0.dll"
 
 
 def _path(value, *, file=False, original=None) -> Path:
@@ -65,12 +66,12 @@ def _write(path: Path, value: dict):
         stream.write("\n")
 
 
-def snapshot(source_root: Path, output: Path) -> dict:
+def snapshot(source_root: Path, output: Path, target: str = "fd2sdl") -> dict:
     root = _path(source_root)
     destination = _output(output, root)
-    files = package.source_inventory(root)
-    package._check_inventory(package.source_inventory(root), files, "source before snapshot")
-    result = {"schema": SNAPSHOT_SCHEMA, "source_root": str(root), "source_files": files,
+    files = package.source_inventory(root, target)
+    package._check_inventory(package.source_inventory(root, target), files, "source before snapshot")
+    result = {"schema": SNAPSHOT_SCHEMA, "app_target": target, "source_root": str(root), "source_files": files,
               "build_executed_by_recorder": False}
     _write(destination, result)
     return result
@@ -93,7 +94,10 @@ def record_inputs(snapshot_path: Path, target_path: Path, sdk_root: Path,
     destination = _output(output, root)
     target_path, target_raw, target = _json(target_path, original=original)
     scan_path, scan_raw, scan = _json(dependencies_path, original=original)
-    sources = package.source_inventory(root)
+    app_target = package.release_target(snap)
+    if package.release_target(target) != app_target:
+        raise ValueError("CMake App target differs from the before-build snapshot")
+    sources = package.source_inventory(root, app_target)
     package._check_inventory(sources, snap.get("source_files"), "source since before-build snapshot")
     if (target.get("schema") != TARGET_SCHEMA or target.get("configuration") != "Release" or
             target.get("architecture") != "x64" or target.get("pointer_size") != 8):
@@ -123,7 +127,10 @@ def record_inputs(snapshot_path: Path, target_path: Path, sdk_root: Path,
     for key, field in (("executable", "executable"), ("target_file", "sdl_target_file"),
                        ("link_file", "sdl_link_file")):
         binaries[key] = _fact(_path(target[field], file=True, original=original))
-    package._pe_x64(package._read(Path(binaries["executable"]["path"])))
+    executable = Path(binaries["executable"]["path"])
+    if executable.name.casefold() != app_target + ".exe":
+        raise ValueError("actual executable does not match Windows release target")
+    package._pe_x64(package._read(executable, binaries["executable"]["sha256"]))
     sdk_hashes = {row["sha256"] for row in sdk_files}
     if any(binaries[key]["sha256"] not in sdk_hashes for key in ("target_file", "link_file")):
         raise ValueError("installed SDK differs from the actual SDL target/link files")
@@ -156,9 +163,12 @@ def record_inputs(snapshot_path: Path, target_path: Path, sdk_root: Path,
             for name in direct) or len({name.casefold() for name in direct}) != len(direct)):
         raise ValueError("direct PE import basenames must be complete and unique")
     supported, contracts = scan.get("api_supported"), scan.get("api_set_contracts")
-    required_contracts = {name.casefold() for name in direct} & set(UCRT_CONTRACTS)
+    app_contracts = set(UCRT_CONTRACTS)
+    if app_target == "fdpssdl":
+        app_contracts.add(FDPS_UCRT_UTILITY)
+    required_contracts = {name.casefold() for name in direct} & app_contracts
     if (not isinstance(supported, list) or any(not isinstance(name, str) for name in supported) or
-            len(supported) != len(UCRT_CONTRACTS) or set(supported) != set(UCRT_CONTRACTS) or
+            len(supported) != len(app_contracts) or set(supported) != app_contracts or
             not isinstance(contracts, list) or any(not isinstance(name, str) for name in contracts) or
             len(contracts) != len(set(contracts)) or set(contracts) != required_contracts):
         raise ValueError("exact supported UCRT contracts and actual direct-import subset required")
@@ -215,7 +225,7 @@ def record_inputs(snapshot_path: Path, target_path: Path, sdk_root: Path,
         system_facts[str(path)] = _fact(path)
 
     result = {"schema": package.SCHEMA, "configuration": "Release", "architecture": "x64",
-              "source_root": str(root), "source_files": sources,
+              "app_target": app_target, "source_root": str(root), "source_files": sources,
               "executable": binaries["executable"],
               "sdl": {"target": target["sdl_target"], "type": kind,
                       "target_file": binaries["target_file"], "link_file": binaries["link_file"],
@@ -230,14 +240,14 @@ def record_inputs(snapshot_path: Path, target_path: Path, sdk_root: Path,
                                "api_supported": supported, "api_set_contracts": contracts,
                                "backing_runtime": _fact(backing), "system_file_facts": list(system_facts.values()),
                                "external_redistributable_facts": external_facts,
-                               "rule": "ordinary actual System32 files, eight explicit UCRT contracts with actual backing, or actually resolved VC redistributable prerequisites"},
+                               "rule": "ordinary actual System32 files, explicit App UCRT contracts with actual backing, or actually resolved VC redistributable prerequisites"},
               "prerequisites": ["Windows x64", "Official Microsoft Visual C++ x64 Redistributable compatible with the recorded MSVC toolchain"],
               "toolchain": {key: target[key] for key in ("generator", "compiler", "compiler_version")},
               "source_snapshot": {"path": str(snap_path), "sha256": package.sha256(snap_raw)},
               "cmake_target_record": {"path": str(target_path), "sha256": package.sha256(target_raw)},
               "runtime_dependency_scan": {"path": str(scan_path), "sha256": package.sha256(scan_raw)},
               "source_unchanged_since_snapshot": True, "build_executed_by_recorder": False}
-    package._check_inventory(package.source_inventory(root), sources, "source after recording")
+    package._check_inventory(package.source_inventory(root, app_target), sources, "source after recording")
     package._check_inventory(package.sdk_inventory(sdk), sdk_files, "SDK after recording")
     for path, raw in ((snap_path, snap_raw), (target_path, target_raw), (scan_path, scan_raw)):
         if package._read(path) != raw:
@@ -253,6 +263,7 @@ def main(argv=None) -> int:
     modes = parser.add_subparsers(dest="mode", required=True)
     before = modes.add_parser("snapshot", help="before-build App source inventory")
     before.add_argument("--source-root", type=Path, required=True)
+    before.add_argument("--target", choices=package.RELEASE_TARGETS, default="fd2sdl")
     before.add_argument("--output", type=Path, required=True)
     inputs = modes.add_parser("inputs", help="record actual Release target/SDK/dependency inputs")
     for name in ("snapshot", "target", "sdk-root", "dependencies", "output"):
@@ -261,7 +272,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.mode == "snapshot":
-            result = snapshot(args.source_root, args.output)
+            result = snapshot(args.source_root, args.output, args.target)
         else:
             if not os.environ.get("SystemRoot"):
                 raise ValueError("Windows SystemRoot is required; this records Windows Release inputs only")

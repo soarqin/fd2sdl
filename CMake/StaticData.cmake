@@ -1,5 +1,4 @@
 # 已确认冷定义以 JSON 为唯一输入；构建不读取 FD2.EXE 或原版资源。
-find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 file(GLOB FD2_STATIC_TABLES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/data/static/tables/*.json")
 file(GLOB FD2_STATIC_FLOWS CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/data/static/flows/*.json")
 set(FD2_STATIC_INCLUDE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/generated")

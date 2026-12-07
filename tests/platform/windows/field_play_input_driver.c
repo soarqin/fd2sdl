@@ -313,7 +313,7 @@ static int tap_keys_duration(InputTarget *target, const WORD *symbols, unsigned 
     LONGLONG down_qpc = 0, up_qpc = 0, previous_qpc = -1;
     LARGE_INTEGER qpc_frequency = {0};
     uint64_t hold_qpc_ticks = 0, tail_qpc_ticks = 0;
-    int precise_hold = hold_ms > 150u;
+    int precise_hold = hold_ms != 150u;
     DWORD qpc_error = 0;
     unsigned sent = 0, released = 0, release_retries = 0;
     DWORD error = 0, target_exit_code = STILL_ACTIVE;
@@ -322,7 +322,7 @@ static int tap_keys_duration(InputTarget *target, const WORD *symbols, unsigned 
     HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
                                   FALSE, target->pid);
     if (!process) { error = GetLastError(); goto done; }
-    if (!symbols || !count || count > 2u || hold_ms<150u || hold_ms>3000u) {
+    if (!symbols || !count || count > 2u || !hold_ms || hold_ms > 3000u) {
         error = ERROR_INVALID_PARAMETER;
         goto done;
     }
@@ -509,7 +509,7 @@ static int tap(InputTarget *target, KeySym symbol, unsigned long delay_us) {
 
 extern int fd2_capture_window(HWND window, const char *path);
 extern int fd2_capture_window_series(HWND window, DWORD pid, const wchar_t *directory,
-                                      unsigned long max_ms, unsigned long interval_ms);
+                                      unsigned long max_ms, unsigned long interval_ms, unsigned long frame_limit);
 
 static int series_number(const char *text, unsigned long maximum, unsigned long *value) {
     unsigned long n = 0;
@@ -535,21 +535,66 @@ static int tap_native_wave_record(InputTarget *target) {
 static int capture(InputTarget *target, const char *path) {
     DWORD pid = 0;
     GetWindowThreadProcessId(target->window, &pid);
-    if (pid != target->pid) return -1;
-    return fd2_capture_window(target->window, path);
+    int result = -1;
+    if (pid == target->pid) result = fd2_capture_window(target->window, path);
+    if (result != 0) {
+        pid = 0;
+        GetWindowThreadProcessId(target->window, &pid);
+        if (pid != target->pid)
+            fprintf(stderr, "window closed during capture for PID %lu\n", target->pid);
+    }
+    return result;
 }
 
 
 #include "../field_play_commands.h"
 
+static WORD mapped_key(const char *name) {
+    const struct { const char *name; WORD key; } keys[] = {
+        {"ENTER", VK_RETURN}, {"TAB", VK_TAB}, {"ESC", VK_ESCAPE}, {"SPACE", VK_SPACE},
+        {"UP", VK_UP}, {"DOWN", VK_DOWN}, {"LEFT", VK_LEFT}, {"RIGHT", VK_RIGHT},
+        {"Z", 'Z'}, {"KP5", VK_NUMPAD5}, {"G", 'G'}, {"A", 'A'}, {"B", 'B'}, {"S", 'S'}, {"H", 'H'},
+        {"T", 'T'}, {"P", 'P'},
+        {"F1", VK_F1}, {"F2", VK_F2}, {"F3", VK_F3}, {"F4", VK_F4}, {"F5", VK_F5}, {"F6", VK_F6},
+        {"HOME", VK_HOME}, {"INSERT", VK_INSERT}, {"DELETE", VK_DELETE},
+        {"PAGEUP", VK_PRIOR}, {"PAGEDOWN", VK_NEXT},
+        {"0", '0'}, {"1", '1'}, {"2", '2'}, {"3", '3'}
+    };
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+        if (strcmp(name, keys[i].name) == 0) return keys[i].key;
+    return 0;
+}
+
+/* 每次短按继续由投递函数复核窗口和进程，避免为同一组连续按键反复启动工具。 */
+static int key_pulse_session(InputTarget *target) {
+    if (!target->window) return 1;
+    char line[64];
+    fputs("fd2 input ready\n", stdout);
+    fflush(stdout);
+    while (fgets(line, sizeof(line), stdin)) {
+        char *newline = strchr(line, '\n'), *space = strchr(line, ' ');
+        if (!newline || !space || space >= newline) return 2;
+        *newline = '\0';
+        *space = '\0';
+        unsigned long hold_ms;
+        if (series_number(space + 1, 149, &hold_ms) != 0 || !hold_ms) return 2;
+        const WORD key = mapped_key(line);
+        if (!key) return 2;
+        if (tap_keys_duration(target, &key, 1u, 0, 0, 0, hold_ms) != 0) return 1;
+        fflush(stderr);
+    }
+    return ferror(stdin) ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "run-job") == 0) return run_job(argc, argv);
     if (argc > 1 && strcmp(argv[1], "capture-series") == 0) {
-        unsigned long series_pid = 0, max_ms = 0, interval_ms = 0;
-        if (argc != 6 || series_number(argv[2], MAXDWORD, &series_pid) != 0 ||
+        unsigned long series_pid = 0, max_ms = 0, interval_ms = 0, frame_limit = 600;
+        if ((argc != 6 && argc != 7) || series_number(argv[2], MAXDWORD, &series_pid) != 0 ||
             series_number(argv[4], 120000, &max_ms) != 0 ||
-            series_number(argv[5], 120000, &interval_ms) != 0) {
-            fprintf(stderr, "usage: capture-series PID OUTDIR MAX_MS INTERVAL_MS (1..120000ms; at most600frames)\n");
+            series_number(argv[5], 120000, &interval_ms) != 0 ||
+            (argc == 7 && series_number(argv[6], 3600, &frame_limit) != 0)) {
+            fprintf(stderr, "usage: capture-series PID OUTDIR MAX_MS INTERVAL_MS [FRAME_LIMIT]\n");
             return 2;
         }
         SetProcessDPIAware();
@@ -565,12 +610,13 @@ int main(int argc, char **argv) {
         wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), &wide_count);
         if (!wide || wide_count != argc) { if (wide) LocalFree(wide); return 2; }
         int result = fd2_capture_window_series(series_target.window, (DWORD)series_pid,
-                                                wide[3], max_ms, interval_ms);
+                                                wide[3], max_ms, interval_ms, frame_limit);
         LocalFree(wide);
         return result;
     }
-    if (argc < 3 || argc > 5) {
-        fprintf(stderr, "usage: %s wait|attack|wait-focused|attack-focused|close PID, or key|capture PID KEY|PATH\n", argv[0]);
+    if (argc < 3 || argc > 6 || (argc == 6 && strcmp(argv[1], "capture") != 0)) {
+        fprintf(stderr, "usage: %s wait|attack|wait-focused|attack-focused|close PID, key PID KEY,\n"
+                        "click PID X Y, or capture PID PATH [WIDTH HEIGHT]\n", argv[0]);
         return 2;
     }
     char *end = NULL;
@@ -584,6 +630,7 @@ int main(int argc, char **argv) {
                 pid, target.windows_found);
         target.window = NULL;
     }
+    if (strcmp(argv[1], "key-pulse-session") == 0 && argc == 3) return key_pulse_session(&target);
     if(strcmp(argv[1],"hold-key")==0 && argc==5) {
         unsigned long hold_ms=0;
         if(series_number(argv[4],3000u,&hold_ms)!=0 || hold_ms<150u)return 2;
@@ -595,29 +642,26 @@ int main(int argc, char **argv) {
     /* key失败也输出定向投递收据，窗口不存在时不改用其它对象。 */
     /* 早键验收仍保持150ms DOWN/UP；fast只省发送后的250ms静候，
      * 允许在原300ms纯延时内发送第二个独立按键，owner/前台门不变。 */
-    if ((strcmp(argv[1], "key") == 0 || strcmp(argv[1], "key-fast") == 0) && argc == 4) {
-        unsigned long settle_us=strcmp(argv[1],"key-fast")==0?0u:250000u;
-        if (strcmp(argv[3], "HOST_W") == 0)
+    const int pulse = strcmp(argv[1], "key-pulse") == 0;
+    if ((pulse && argc == 5) || ((strcmp(argv[1], "key") == 0 || strcmp(argv[1], "key-fast") == 0) && argc == 4)) {
+        unsigned long hold_ms = 150;
+        if (pulse && (series_number(argv[4], 149, &hold_ms) != 0 || !hold_ms)) return 2;
+        unsigned long settle_us = strcmp(argv[1], "key") == 0 ? 250000u : 0u;
+        if (strcmp(argv[3], "HOST_W") == 0) {
+            if (pulse) return 2;
             return tap_native_wave_record(&target) == 0 ? 0 : 1;
+        }
         fd2_driver_key_chord chord;
         if (fd2_driver_key_chord_parse(argv[3], &chord) == 0) {
+            if (pulse) return 2;
             const WORD symbols[] = {chord.modifier_vk, chord.function_vk};
             /* 复用HOST_W的modifier先DOWN、function先UP以及owner/失焦门。
              * bios_scan_expected只声明候选键表，必须另验原版实际响应。 */
             return tap_keys(&target, symbols, 2u, settle_us, 0, chord.bios_scan_expected) == 0 ? 0 : 1;
         }
-        const struct { const char *name; WORD key; } keys[] = {
-            {"ENTER", VK_RETURN}, {"TAB", VK_TAB}, {"ESC", VK_ESCAPE}, {"SPACE", VK_SPACE},
-            {"UP", VK_UP}, {"DOWN", VK_DOWN}, {"LEFT", VK_LEFT},
-            {"RIGHT", VK_RIGHT}, {"Z", 'Z'}, {"KP5", VK_NUMPAD5}, {"G", 'G'}, {"A", 'A'},
-            {"F1", VK_F1}, {"F2", VK_F2}, {"HOME", VK_HOME},
-            {"INSERT", VK_INSERT}, {"DELETE", VK_DELETE},
-            {"PAGEUP", VK_PRIOR}, {"PAGEDOWN", VK_NEXT}
-        };
-        for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
-            if (strcmp(argv[3], keys[i].name) == 0)
-                return tap(&target, keys[i].key, settle_us) == 0 ? 0 : 1;
-        return 2;
+        const WORD key = mapped_key(argv[3]);
+        if (!key) return 2;
+        return tap_keys_duration(&target, &key, 1u, settle_us, 0, 0, hold_ms) == 0 ? 0 : 1;
     }
     if (!target.window) {
         fprintf(stderr, "no visible window for PID %lu\n", pid);
@@ -628,8 +672,40 @@ int main(int argc, char **argv) {
         GetWindowThreadProcessId(target.window, &owner);
         return owner == target.pid && PostMessageW(target.window, WM_CLOSE, 0, 0) ? 0 : 1;
     }
-    if (strcmp(argv[1], "capture") == 0 && argc == 4)
+    if (strcmp(argv[1], "click") == 0 && argc == 5) {
+        unsigned long x = strtoul(argv[3], &end, 10);
+        if (end == argv[3] || *end || x > INT16_MAX) return 2;
+        unsigned long y = strtoul(argv[4], &end, 10);
+        if (end == argv[4] || *end || y > INT16_MAX) return 2;
+        RECT client;
+        DWORD owner = 0;
+        GetWindowThreadProcessId(target.window, &owner);
+        if (owner != target.pid || GetForegroundWindow() == target.window ||
+            !GetClientRect(target.window, &client) || (LONG)x >= client.right || (LONG)y >= client.bottom) return 1;
+        const LPARAM position = MAKELPARAM(x, y);
+        /* SDL 的 Windows 后端从移动消息更新按钮事件的坐标。 */
+        const BOOL move = PostMessageW(target.window, WM_MOUSEMOVE, 0, position);
+        const BOOL down = move && PostMessageW(target.window, WM_LBUTTONDOWN, MK_LBUTTON, position);
+        const BOOL up = down && PostMessageW(target.window, WM_LBUTTONUP, 0, position);
+        const BOOL background = GetForegroundWindow() != target.window;
+        fprintf(stderr, "{\"pid\":%lu,\"hwnd\":\"%p\",\"x\":%lu,\"y\":%lu,\"move\":%d,"
+                        "\"down\":%d,\"up\":%d,\"background\":%d}\n",
+                pid, (void *)target.window, x, y, !!move, !!down, !!up, !!background);
+        return down && up && background ? 0 : 1;
+    }
+    if (strcmp(argv[1], "capture") == 0) {
+        if (argc != 4 && argc != 6) return 2;
+        if (argc == 6) {
+            unsigned long width, height;
+            RECT client;
+            if (series_number(argv[4], 8192, &width) || series_number(argv[5], 8192, &height)) return 2;
+            if (!GetClientRect(target.window, &client) || client.right != (LONG)width || client.bottom != (LONG)height) {
+                fprintf(stderr, "window client geometry does not match %lux%lu\n", width, height);
+                return 1;
+            }
+        }
         return capture(&target, argv[3]) == 0 ? 0 : 1;
+    }
     int wait_mode = strcmp(argv[1], "wait") == 0 || strcmp(argv[1], "wait-focused") == 0;
     int attack_mode = strcmp(argv[1], "attack") == 0 || strcmp(argv[1], "attack-focused") == 0;
     if (!wait_mode && !attack_mode)

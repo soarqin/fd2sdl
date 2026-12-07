@@ -2,7 +2,8 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/runtime.h>
 #include "launcher/folder.h"
-#include "game_zip.h"
+#include "settings.h"
+#include "common/fs/game_zip.h"
 
 @interface FD2FolderPicker : NSObject <UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate>
 @property(nonatomic, assign) fd2_folder_request *request;
@@ -84,7 +85,8 @@ static NSString *copyResources(NSURL *selected, fd2_folder_request *request) {
 }
 @end
 
-void fd2_platform_open_picker(SDL_Window *window, fd2_folder_request *request) {
+void fd2_platform_open_picker(SDL_Window *window, fd2_folder_request *request, const char *directory) {
+    (void)directory;
     UIWindow *native = (__bridge UIWindow *)SDL_GetPointerProperty(SDL_GetWindowProperties(window),
                                                     SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, NULL);
     void (^present)(void) = ^{

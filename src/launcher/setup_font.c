@@ -1,12 +1,33 @@
 /* 引导专用的 Unifont 15.1.05 子集。字形许可证见 third_party/LICENSE.unifont。 */
 #include "setup_font.h"
+#include <string.h>
 
 typedef struct { Uint32 code; int width; Uint16 rows[16]; } glyph;
 static const glyph glyphs[] = {
 #include "setup_font.inc"
 };
 
-SDL_Texture *fd2_setup_font(SDL_Renderer *renderer) {
+bool fd_setup_prefers_simplified_chinese(void) {
+    SDL_Locale **locales = SDL_GetPreferredLocales(NULL);
+    bool simplified = false;
+    if (locales && locales[0]->language) {
+        const SDL_Locale *locale = locales[0];
+        const char *variant = NULL;
+        if (!SDL_strcasecmp(locale->language, "zh")) variant = locale->country;
+        else if (!SDL_strncasecmp(locale->language, "zh-", 3)) variant = locale->language + 3;
+        if (variant) {
+            size_t len = strcspn(variant, "-");
+            simplified = (len == 4 && !SDL_strncasecmp(variant, "Hans", 4)) ||
+                (len == 2 && (!SDL_strncasecmp(variant, "CN", 2) ||
+                              !SDL_strncasecmp(variant, "SG", 2) ||
+                              !SDL_strncasecmp(variant, "MY", 2)));
+        }
+    }
+    SDL_free(locales);
+    return simplified;
+}
+
+SDL_Texture *fd_setup_font(SDL_Renderer *renderer) {
     int rows = (int)((SDL_arraysize(glyphs) + 15) / 16);
     SDL_Surface *s = SDL_CreateSurface(256, rows * 16, SDL_PIXELFORMAT_RGBA32);
     if (!s) return NULL;
@@ -41,12 +62,12 @@ static int glyph_index(Uint32 code) {
     return low < (int)SDL_arraysize(glyphs) && glyphs[low].code == code ? low : '?' - 32;
 }
 
-int fd2_setup_glyph_width(Uint32 code) {
+int fd_setup_glyph_width(Uint32 code) {
     return glyphs[glyph_index(code)].width;
 }
 
-void fd2_setup_text(SDL_Renderer *renderer, SDL_Texture *atlas, int x, int y,
-                    int width, int scale, SDL_Color color, const char *text) {
+void fd_setup_text(SDL_Renderer *renderer, SDL_Texture *atlas, int x, int y,
+                   int width, int scale, SDL_Color color, const char *text) {
     SDL_SetTextureColorMod(atlas, color.r, color.g, color.b);
     while (*text) {
         int i = glyph_index(SDL_StepUTF8(&text, NULL));

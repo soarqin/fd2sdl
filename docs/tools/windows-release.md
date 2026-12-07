@@ -50,6 +50,7 @@ App 构建需要 Python 3.9+ 标准库。`data/static/` 中的 JSON、`tools/sta
 | 字段 | 实际记录 |
 |---|---|
 | `configuration`、`architecture` | `Release`、`x64` |
+| `app_target` | 构建目标 `fd2sdl` 或 `fdpssdl`。沿用旧输入记录时缺省为 `fd2sdl` |
 | `executable` | 绝对 `path` 与 `sha256` |
 | `source_files` | 相对源码路径与 SHA256，使用 `source_inventory()` 的原结果 |
 | `sdl.target`、`sdl.type` | 实际 CMake target；`STATIC_LIBRARY` 或 `SHARED_LIBRARY` |
@@ -87,7 +88,7 @@ New-Item -ItemType Directory -Path $facts | Out-Null
 
 python tools/record_windows_release.py snapshot --source-root "$source" --output "$facts/source-before.json"
 if ($LASTEXITCODE) { throw '源码快照失败' }
-cmake -S . -B "$build" -G 'Visual Studio 18 2026' -A x64 -DBUILD_TESTING=OFF -DFD2SDL_USE_SYSTEM_SDL3=ON "-DSDL3_DIR=$($sdlConfig[0].DirectoryName)"
+cmake -S . -B "$build" -G 'Visual Studio 18 2026' -A x64 -DBUILD_TESTING=OFF -DFD_BUILD_FD2=ON -DFD_BUILD_FDPS=OFF -DFD2SDL_USE_SYSTEM_SDL3=ON "-DSDL3_DIR=$($sdlConfig[0].DirectoryName)"
 if ($LASTEXITCODE) { throw 'Release 配置失败' }
 cmake --build "$build" --config Release --target fd2sdl --parallel 4 -- /nodeReuse:false
 if ($LASTEXITCODE) { throw 'Release 构建失败' }
@@ -114,6 +115,33 @@ python -m unittest discover -s tools/tests -p test_record_windows_release.py
 ```
 
 Python 工具可在其它平台检查合成输入，但这不是 Linux／macOS 发行包或原生运行验收。未执行的平台不阻塞本轮 Windows 范围，也不记为通过。正式 Windows Release 构建、SDK 和重链接仍按本节的 Windows 来源验证。
+
+### FDPS-SDL 本地包
+
+沿用上节的 SDK、依赖扫描和输入记录流程，为 `$build`、`$facts` 和 `$package` 使用新的路径。源码快照和构建选择 `fdpssdl`，依赖扫描读取对应的 CMake 记录。
+
+```powershell
+python tools/record_windows_release.py snapshot --source-root "$source" --target fdpssdl --output "$facts/source-before.json"
+if ($LASTEXITCODE) { throw '源码快照失败' }
+cmake -S . -B "$build" -G 'Visual Studio 18 2026' -A x64 -DBUILD_TESTING=OFF -DFD_BUILD_FD2=OFF -DFD_BUILD_FDPS=ON -DFD2SDL_USE_SYSTEM_SDL3=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON "-DSDL3_DIR=$($sdlConfig[0].DirectoryName)"
+if ($LASTEXITCODE) { throw 'Release 配置失败' }
+cmake --build "$build" --config Release --target fdpssdl --parallel 4 -- /nodeReuse:false
+if ($LASTEXITCODE) { throw 'Release 构建失败' }
+$targetPath = Join-Path $build 'release-target-fdpssdl-Release.json'
+$target = Get-Content -LiteralPath $targetPath -Raw | ConvertFrom-Json
+```
+
+打包器核对源码快照、CMake 记录和程序文件的目标。生成的 `play.cmd` 运行 `bin/fdpssdl.exe`。`rebuild.ps1` 使用包内源码和 SDK 构建同一目标。FDPS 白名单包含共用运行层、FDPS 源码和 Vorbis 解码器。包内启动说明指导配置安装目录和两张光盘。[FDPS 第三方声明](../../THIRD_PARTY_NOTICES-fdps.md)
+
+FDPS 的离线重建使用 `data/static/tables/attack.json`、清单和生成器生成地形攻防百分比。白名单收录这些构建输入。
+
+FDPS 的实际 PE 通过 `api-ms-win-crt-utility-l1-1-0.dll` 导入 `qsort`。Windows SDK 的转发记录和 `System32/ucrtbase.dll` 的导出均通过核对。该合约计入 FDPS 所需的系统运行库。
+
+2026-12-02 在 Windows x64 用静态 SDL SDK 验证 FDPS 包的 188 个文件和 FD2 包的 374 个文件，两个独立副本均用随包 SDK 离线重建成功。FDPS 的 `play.cmd` 对有效存档及缺失存档分别返回 0 和 1。重建的 FDPS 程序通过 16 个 WGC 检查点及 CD 音轨试听回归。
+
+2026-12-03 的 FDPS 本地包包含 206 个清单文件，全部通过大小和摘要核对。118 份白名单源码输入与随包 SDL SDK 完成 Windows x64 Release 离线重建。重建程序通过合成双盘战役的资源预检，包内程序通过 25 个 WGC 检查点。包内 `play.cmd` 可从包外读取战役配置，检查两盘路线并读回窗口用例写出的 CD2 存档。
+
+同日 P6 收尾候选重新核对了 206 个载荷文件，以随包 SDK 在独立副本离线重建。`play.cmd` 与重建程序均通过四关自定义战役预检，也能读回本机原版首关存档。PE 依赖扫描补测无原版目录的工作树和经 junction 指向的原版保护目录，依赖清单逐字节相同，保护目录内的输出请求被拒绝。记录存于 `build/fdps-p6-closeout-20261203/package-facts/`。
 
 ## 必须另留的实际验收
 

@@ -185,7 +185,7 @@ Game 继续拥有详情 frame 0 与当前页。frame 3 是本次 Play modal 的�
 
 ### 9.1 冷图、原语与现有 owner
 
-[`common_event.json`](../../data/static/flows/common_event.json)登记47个有限操作、15个机制图和115节点。图决定条件、分支、写入顺序、等待、取消和错误出口；[`field_common_event_flow.h`](../../src/field_common_event_flow.h)提供只读查询与单步领域操作，[`field_common_event_runtime.h`](../../src/field_common_event_runtime.h)推进实际 Game 的有限续态。它们不引入通用 VM、事件总线或另一套队伍／RNG／存档状态。
+[`common_event.json`](../../data/static/flows/common_event.json)登记47个有限操作、15个机制图和115节点。图决定条件、分支、写入顺序、等待、取消和错误出口；[`field_common_event_flow.h`](../../src/fd2/field_common_event_flow.h)提供只读查询与单步领域操作，[`field_common_event_runtime.h`](../../src/fd2/field_common_event_runtime.h)推进实际 Game 的有限续态。它们不引入通用 VM、事件总线或另一套队伍／RNG／存档状态。
 
 | 机制 | 原来源及有效域 | 执行合同 |
 |---|---|---|
@@ -204,7 +204,7 @@ Game 继续拥有详情 frame 0 与当前页。frame 3 是本次 Play modal 的�
 
 Game的turn、player／AI pending、March及loot callback已接独立common lookup、能力门和带真实actor的资源预检。turn原1a813确实传raw0；其他入口保自己的caller。等待完成后分别回原slot+1、player／AI尾、loot PC或March anchor／next raw，status不提前开始。
 
-Play在正式资源入口注册只读preflight，主循环和progress modal均调用[`field_common_event_present.h`](../../src/field_common_event_present.h)。底框复用既有progress_box／逐字／portrait／wait；Scene叶使用`fd2_scene_common_step_validate`及`fd2_scene_play_common_step`，资源、工作页、RNG及热状态继续借原owner。loot_reply后若新起common，modal优先消费common再恢复父流程，避免把busy反复轮询成进展。
+Play在正式资源入口注册只读preflight，主循环和progress modal均调用[`field_common_event_present.h`](../../src/fd2/field_common_event_present.h)。底框复用既有progress_box／逐字／portrait／wait；Scene叶使用`fd2_scene_common_step_validate`及`fd2_scene_play_common_step`，资源、工作页、RNG及热状态继续借原owner。loot_reply后若新起common，modal优先消费common再恢复父流程，避免把busy反复轮询成进展。
 
 **当前15个ID全为`common.*`，没有stage/action绑定。**正式lookup查`stage.%03zu.action.%03u`；当前已支持关卡不会自然命中这些图，公开显式begin的现有调用只在机制测试中。已接正式消费者不等于已取得正式触发或原版运行证据；不得为验收添加假绑定或提前开放S。未来具体绑定仍须验证自己的actor、资源、动态来源与后续写点有效域。
 

@@ -331,15 +331,42 @@ class Capture:
         self.last: Image.Image | None = None
         self.trace = trace if trace is not None else []
         self.startup_skip = startup_skip
+        self.pulse_driver = None
 
-    def key(self, name: str, *, fast: bool = False, hold_ms: int | None = None) -> None:
+    @contextmanager
+    def pulse_session(self):
+        if self.pulse_driver is not None:
+            raise RuntimeError("Short-pulse input session already open")
+        with subprocess.Popen([str(self.driver), "key-pulse-session", str(self.process.pid)],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              encoding="utf-8", errors="replace") as driver:
+            try:
+                if driver.stdout.readline().strip() != "fd2 input ready":
+                    raise RuntimeError("Short-pulse driver could not bind to the test window")
+                self.pulse_driver = driver
+                yield
+            finally:
+                self.pulse_driver = None
+                driver.stdin.close()
+                try:
+                    driver.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    driver.terminate()
+                    driver.wait(timeout=3)
+
+    def key(self, name: str, *, fast: bool = False, hold_ms: int | None = None,
+            pulse_ms: int | None = None) -> None:
         if hold_ms is not None and (type(hold_ms) is not int or
                 not 150 <= hold_ms <= 3000 or name not in ("UP", "DOWN")):
             raise ValueError("有界长按只接受UP/DOWN及150..3000ms；未发送输入")
+        if pulse_ms is not None and (hold_ms is not None or type(pulse_ms) is not int or
+                not 1 <= pulse_ms < 150 or not name.isascii() or not name.isalnum()):
+            raise ValueError("短按只接受单键及 1 至 149 ms")
+        duration = hold_ms if pulse_ms is None else pulse_ms
         event = {"time": time.monotonic(), "pid": self.process.pid, "key": name,
-                 "post_release_settle_ms": 0 if fast or hold_ms is not None else 250}
-        if hold_ms is not None:
-            event["requested_hold_ms"] = hold_ms
+                 "post_release_settle_ms": 0 if fast or duration is not None else 250}
+        if duration is not None:
+            event["requested_hold_ms"] = duration
         self.trace.append(event)
         with (self.artifacts / "input-trace.jsonl").open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(event) + "\n")
@@ -347,9 +374,17 @@ class Capture:
         delivery = {**event, "accepted":False}
         try:
             try:
-                diagnostic = driver_call(self.driver, "hold-key" if hold_ms is not None else
-                    "key-fast" if fast else "key", self.process,
-                    (name, hold_ms) if hold_ms is not None else name)
+                command = "key-fast" if fast else "key"
+                argument = name
+                if duration is not None:
+                    command = "key-pulse" if pulse_ms is not None else "hold-key"
+                    argument = (name, duration)
+                if pulse_ms is not None and self.pulse_driver is not None:
+                    self.pulse_driver.stdin.write(f"{name} {pulse_ms}\n")
+                    self.pulse_driver.stdin.flush()
+                    diagnostic = self.pulse_driver.stdout.readline()
+                else:
+                    diagnostic = driver_call(self.driver, command, self.process, argument)
             except (RuntimeError, OSError, subprocess.SubprocessError) as error:
                 failure = error
                 diagnostic = getattr(error, "diagnostic", str(error))
@@ -387,6 +422,11 @@ class Capture:
                     not isinstance(receipt.get("up_tick_ms"), int) or
                     receipt["up_tick_ms"] < receipt["down_tick_ms"]):
                 raise RuntimeError("窗口按键后台投递收据无效；未尝试前台输入")
+            if pulse_ms is not None:
+                frequency = receipt["qpc_frequency"]
+                ticks = receipt["up_qpc"] - receipt["down_qpc"]
+                if not receipt["qpc_valid"] or frequency <= 0 or ticks * 1000 < pulse_ms * frequency:
+                    raise RuntimeError("无法验证短按的投递时长")
             event["delivery"] = receipt
             delivery.update(accepted=True, delivery=receipt)
         finally:
@@ -409,7 +449,8 @@ class Capture:
                 frame = self.frame()
             except RuntimeError as error:
                 transient = any(message in str(error) for message in
-                                ("no visible window", "blank or nearly uniform", "geometry changed"))
+                                ("no visible window", "blank or nearly uniform", "geometry changed",
+                                 "window closed during capture"))
                 allowed_blank = blank_transition and "blank or nearly uniform" in str(error)
                 if not (startup and transient) and not allowed_blank:
                     raise

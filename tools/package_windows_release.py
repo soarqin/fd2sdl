@@ -15,23 +15,68 @@ import struct
 
 
 SCHEMA = "fd2-windows-release-inputs-v1"
+RELEASE_TARGETS = ("fd2sdl", "fdpssdl")
 CODE_EXTENSIONS = {".c", ".cpp", ".h", ".hpp", ".inl", ".inc", ".ipp", ".tcc", ".cmake", ".in"}
-REQUIRED_SOURCE = {"LICENSE", "README.md", "CMakeLists.txt", "src/main.c",
-                   "src/game_zip.c", "src/game_zip.h", "src/launcher/launcher.c", "src/launcher/setup_font.c",
+COMMON_SOURCE = {"LICENSE", "README.md", "CMakeLists.txt", "src/version.h.in",
+                   "src/common/game_profile.c", "src/common/game_profile.h",
+                   "src/common/clock/bios_clock.c", "src/common/clock/bios_clock.h",
+                   "src/common/clock/ail_timer.c", "src/common/clock/ail_timer.h",
+                   "src/common/video/glsl.c", "src/common/video/glsl.h",
+                   "src/common/video/palette.c", "src/common/video/palette.h",
+                   "src/common/video/vga_core.c", "src/common/video/vga_core.h",
+                   "src/common/video/afm.c", "src/common/video/afm.h",
+                   "src/common/video/indexed_rle.c", "src/common/video/indexed_rle.h",
+                   "src/common/font/glyph16.c", "src/common/font/glyph16.h",
+                   "src/common/save/save_crypto.c", "src/common/save/save_crypto.h",
+                   "src/common/fs/game_zip.c", "src/common/fs/game_zip.h",
+                   "src/common/fs/host_files.c", "src/common/fs/host_files.h",
+                   "src/common/settings/ini.c", "src/common/settings/ini.h",
+                   "src/common/settings/settings_core.c", "src/common/settings/settings_core.h",
+                   "src/common/input/events.c", "src/common/input/events.h",
+                   "src/common/input/bindings.c", "src/common/input/bindings.h",
+                   "src/common/audio/audio.c", "src/common/audio/audio.h", "src/common/audio/audio_internal.h",
+                   "src/common/audio/audio_pcm_capture.c", "src/common/audio/audio_pcm_capture.h",
+                   "src/common/audio/output.c", "src/common/audio/output.h",
+                   "src/launcher/setup_font.c", "src/launcher/setup_font.h",
                    "src/launcher/folder.c", "src/launcher/folder.h", "src/launcher/desktop_folder.c",
-                   "src/platform/app.h", "src/platform/host.h", "src/platform/windows/main.c",
-                   "src/platform/windows/files.c", "src/platform/windows/interrupt.c",
-                   "CMake/Application.cmake", "CMake/BuildOptions.cmake",
-                   "CMake/SDL3.cmake", "CMake/StaticData.cmake",
-                   "data/static/manifest.json", "tools/static_data/generate.py", "tools/static_data/table_schema.py",
-                   "src/third_party/nukedopl3.c", "src/third_party/nukedopl3.h",
-                   "src/third_party/LICENSE.nukedopl3", "src/third_party/LICENSE.unifont",
+                   "src/platform/host.h", "src/platform/windows/files.c",
+                   "CMake/BuildOptions.cmake", "CMake/Common.cmake", "CMake/WindowsRelease.cmake",
+                   "CMake/SDL3.cmake", "CMake/Setup.cmake", "src/third_party/LICENSE.unifont",
                    "src/third_party/miniz/miniz.c", "src/third_party/miniz/miniz.h", "src/third_party/miniz/LICENSE",
                    "src/third_party/setup-glyphs.hex", "tools/static_data/setup_font.py"}
+REQUIRED_SOURCE = COMMON_SOURCE | {"src/fd2/main.c", "src/fd2/launcher.c", "src/fd2/launcher.h",
+                   "src/fd2/profile.c", "src/fd2/profile.h",
+                   "src/fd2/input.c", "src/fd2/input.h", "src/fd2/bindings.c", "src/fd2/bindings.h",
+                   "src/fd2/audio.c", "src/fd2/audio.h", "src/fd2/audio_pcm_capture.h",
+                   "src/platform/app.h", "src/platform/windows/main.c", "src/platform/windows/interrupt.c",
+                   "CMake/FD2.cmake", "CMake/StaticData.cmake",
+                   "data/static/manifest.json", "tools/static_data/generate.py", "tools/static_data/table_schema.py",
+                   "src/third_party/nukedopl3.c", "src/third_party/nukedopl3.h",
+                   "src/third_party/LICENSE.nukedopl3"}
+FDPS_NOTICES = "THIRD_PARTY_NOTICES-fdps.md"
+FDPS_REQUIRED_SOURCE = COMMON_SOURCE | {
+    FDPS_NOTICES, "CMake/FDPS.cmake", "CMake/FDPSMedia.cmake", "CMake/CDDA.cmake",
+    "src/fdps/launcher.c", "src/fdps/launcher.h", "src/fdps/main.c", "src/fdps/session.c", "src/fdps/session.h",
+    "src/common/audio/cdda_vorbis.c", "src/common/audio/cdda_vorbis.h",
+    "src/third_party/stb/stb_vorbis.c", "src/third_party/stb/LICENSE.stb",
+    "src/third_party/LICENSE.SDL3", "src/third_party/LICENSE.SDL3-HIDAPI",
+    "src/third_party/LICENSE.SDL3-HIDAPI-original", "src/third_party/LICENSE.SDL3-yuv2rgb",
+    "src/third_party/LICENSE.SDL3-libm", "src/third_party/LICENSE.SDL3-Khronos",
+    "src/third_party/LICENSE.SDL3-OpenVR", "src/third_party/LICENSE.Apache-2.0",
+    "data/static/manifest.json", "data/static/tables/attack.json", "data/static/tables/fdps_turn_events.json",
+    "tools/static_data/generate.py", "tools/static_data/table_schema.py",
+}
 # 仅发布说明：main启动/音乐路径与battle_animation的BG/TAI读取，不作第二套runtime校验。
 DOCUMENTED_RESOURCE_FILES = ("ANI.DAT", "BG.DAT", "DATO.DAT", "FDFIELD.DAT", "FDICON.B24",
                              "FDMUS.DAT", "FDOTHER.DAT", "FDSHAP.DAT", "FDTXT.DAT", "FIGANI.DAT",
                              "SAMPLE.AD", "TAI.DAT")
+
+
+def release_target(record: dict) -> str:
+    target = record.get("app_target", "fd2sdl")
+    if target not in RELEASE_TARGETS:
+        raise ValueError("unknown Windows release target")
+    return target
 
 
 def sha256(data: bytes) -> str:
@@ -73,9 +118,15 @@ def _tree(root: Path):
             yield parent / name
 
 
-def _source_allowed(relative: str) -> bool:
+def _source_allowed(relative: str, target: str) -> bool:
     parts = PurePosixPath(relative).parts
     name = parts[-1]
+    if target == "fdpssdl":
+        return relative in FDPS_REQUIRED_SOURCE or relative == ".gitattributes" or (
+            parts[:2] == ("src", "fdps") and Path(name).suffix.lower() in CODE_EXTENSIONS)
+    if parts[:3] == ("src", "third_party", "stb") or relative in {
+            "src/common/audio/cdda_vorbis.c", "src/common/audio/cdda_vorbis.h"}:
+        return False
     if parts[:2] == ("tools", "static_data"):
         return relative in REQUIRED_SOURCE
     if parts[:2] == ("data", "static"):
@@ -89,7 +140,9 @@ def _source_allowed(relative: str) -> bool:
         return relative in REQUIRED_SOURCE
     if parts[0] != "src":
         return False
-    if len(parts) > 2 and parts[1] not in {"launcher", "third_party"} and not (
+    if len(parts) == 2:
+        return relative == "src/version.h.in"
+    if parts[1] not in {"common", "fd2", "launcher", "third_party"} and not (
             parts[1] == "platform" and (len(parts) == 3 or parts[2] == "windows")):
         return False
     return relative == "src/third_party/setup-glyphs.hex" or Path(name).suffix.lower() in CODE_EXTENSIONS or (
@@ -115,29 +168,36 @@ def _inventory(root: Path, paths) -> list[dict]:
             for path in sorted(paths)]
 
 
-def source_inventory(root: Path | str) -> list[dict]:
+def source_inventory(root: Path | str, target: str = "fd2sdl") -> list[dict]:
     """完整App构建材料；测试/原版/反编译产物不属于BUILD_TESTING=OFF所需源码。"""
+    if target not in RELEASE_TARGETS:
+        raise ValueError("unknown Windows release target")
+    fdps = target == "fdpssdl"
+    notices = {FDPS_NOTICES} if fdps else {"THIRD_PARTY_NOTICES", "THIRD_PARTY_NOTICES.md"}
+    required = FDPS_REQUIRED_SOURCE if fdps else REQUIRED_SOURCE
     root = Path(root).resolve(strict=True)
-    paths = [root / name for name in ("CMakeLists.txt", "LICENSE", "README.md", ".gitattributes",
-                                       "THIRD_PARTY_NOTICES", "THIRD_PARTY_NOTICES.md")
+    paths = [root / name for name in ("CMakeLists.txt", "LICENSE", "README.md", ".gitattributes", *notices)
              if (root / name).is_file()]
     src = root / "src"
-    paths += [path for path in src.iterdir() if path.is_file() and _source_allowed(path.relative_to(root).as_posix())]
     platform = src / "platform"
     if _link(src) or _link(platform):
         raise ValueError("source directory must not be linked")
+    paths += [path for path in src.iterdir()
+              if path.is_file() and _source_allowed(path.relative_to(root).as_posix(), target)]
     if platform.is_dir():
-        paths += [p for p in platform.iterdir() if p.is_file() and _source_allowed(p.relative_to(root).as_posix())]
-    for subtree in ("CMake", "src/third_party", "src/launcher", "src/platform/windows",
-                    "data/static", "tools/static_data"):
+        paths += [path for path in platform.iterdir()
+                  if path.is_file() and _source_allowed(path.relative_to(root).as_posix(), target)]
+    app_source = "src/fdps" if fdps else "src/fd2"
+    for subtree in ("CMake", "src/third_party", "src/common", "src/launcher", "src/platform/windows",
+                    "tools/static_data", "data/static", app_source):
         path = root / subtree
         if path.is_dir():
             if _link(path):
                 raise ValueError("static source subtree must not be linked")
-            paths += [entry for entry in _tree(path) if _source_allowed(entry.relative_to(root).as_posix())]
+            paths += [entry for entry in _tree(path) if _source_allowed(entry.relative_to(root).as_posix(), target)]
     entries = _inventory(root, paths)
     names = {entry["path"] for entry in entries}
-    if not REQUIRED_SOURCE <= names or len(names & {"THIRD_PARTY_NOTICES", "THIRD_PARTY_NOTICES.md"}) != 1:
+    if not required <= names or len(names & notices) != 1:
         raise ValueError("complete App source, MIT LICENSE and one THIRD_PARTY_NOTICES file are required")
     if "MIT License" not in _read(root / "LICENSE").decode("utf-8-sig"):
         raise ValueError("project LICENSE must be the selected MIT license")
@@ -189,17 +249,23 @@ def _inside(path: Path, root: Path) -> bool:
     return path == root or root in path.parents
 
 
-def _rebuild(config_dir: str, generator: str) -> bytes:
+def _rebuild(config_dir: str, generator: str, target: str) -> bytes:
     if not re.fullmatch(r"Visual Studio [0-9]+ [0-9]{4}", generator):
         raise ValueError("this Windows kit requires the recorded Visual Studio generator")
-    return ("# 修改 source/src/third_party/nukedopl3.c/.h 后可用同一SDK重新构建。\n"
+    if target == "fdpssdl":
+        comment = "# 使用随包的 SDL SDK 重新构建 fdpssdl。\n"
+        flags = "-DFD_BUILD_FD2=OFF -DFD_BUILD_FDPS=ON"
+    else:
+        comment = "# 修改 source/src/third_party/nukedopl3.c/.h 后可用同一SDK重新构建。\n"
+        flags = "-DFD_BUILD_FD2=ON -DFD_BUILD_FDPS=OFF"
+    return (comment +
             "$ErrorActionPreference = 'Stop'\n"
             "$kit = $PSScriptRoot\n"
             "& cmake -S \"$kit/source\" -B \"$kit/rebuild\" -G '" + generator + "' -A x64 "
-            "-DBUILD_TESTING=OFF -DFD2SDL_USE_SYSTEM_SDL3=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON "
+            "-DBUILD_TESTING=OFF -DFD2SDL_USE_SYSTEM_SDL3=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON " + flags + " "
             '"-DSDL3_DIR=$kit/sdk/sdl/' + config_dir + '"\n'
             "if ($LASTEXITCODE) { exit $LASTEXITCODE }\n"
-            "& cmake --build \"$kit/rebuild\" --config Release --target fd2sdl --parallel 4 -- /nodeReuse:false\n"
+            f"& cmake --build \"$kit/rebuild\" --config Release --target {target} --parallel 4 -- /nodeReuse:false\n"
             "exit $LASTEXITCODE\n").encode("utf-8-sig")
 
 
@@ -209,7 +275,17 @@ def _root_notices(data: bytes) -> bytes:
     return re.sub(r"(\]\(\s*<?)(?:\./)?src/third_party/", r"\1source/src/third_party/", text).encode("utf-8")
 
 
-def _player_readme() -> bytes:
+def _player_readme(target: str) -> bytes:
+    if target == "fdpssdl":
+        return ("# FDPS-SDL Windows 启动与重建\n\n"
+                "运行需要 Windows x64 和 [Microsoft Visual C++ x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。\n\n"
+                "用 `./play.cmd --setup` 选择安装目录、CD1 和 CD2。默认在安装目录下查找 `cd1` 和 `cd2`。"
+                "两张光盘各有独立的 `PACK.VFS`，音轨从各自的 `audio/` 读取。用 `./play.cmd` 打开桌面菜单。"
+                "默认存档是包根的 `FDE.SAV`，也可在 `fdpssdl.cfg` 的 `[paths]` 中设置 `save_path`。"
+                "运行资源和存档由使用者另行准备。\n\n"
+                "安装清单记录的 Visual Studio C/C++ 工具链、Windows SDK、CMake 和 Python 3.9+ 后，"
+                "执行 `./rebuild.ps1`。脚本使用 `source/` 和 `sdk/sdl/`，关闭测试与依赖下载。"
+                "第三方许可见 [第三方声明](THIRD_PARTY_NOTICES.md)。\n").encode("utf-8")
     resources = "\n".join(f"- `{name}`" for name in DOCUMENTED_RESOURCE_FILES)
     return ("# Windows 版启动与重建\n\n"
             "## 启动\n\n"
@@ -238,7 +314,8 @@ def package(source_root: Path, manifest_path: Path, output: Path) -> dict:
     manifest = json.loads(raw)
     if manifest.get("schema") != SCHEMA or manifest.get("configuration") != "Release" or manifest.get("architecture") != "x64":
         raise ValueError("actual Windows x64 Release manifest required")
-    sources = source_inventory(root)
+    target = release_target(manifest)
+    sources = source_inventory(root, target)
     _check_inventory(sources, manifest.get("source_files"), "source")
     sdl = manifest["sdl"]
     if not sdl.get("target") or sdl.get("type") not in {"STATIC_LIBRARY", "SHARED_LIBRARY"}:
@@ -270,8 +347,10 @@ def package(source_root: Path, manifest_path: Path, output: Path) -> dict:
     if not manifest.get("prerequisites"):
         raise ValueError("record Windows/VC++ runtime prerequisites")
     exe_path, exe = _external(manifest["executable"])
+    if exe_path.name.casefold() != target + ".exe":
+        raise ValueError("actual executable does not match Windows release target")
     _pe_x64(exe)
-    payload = {"bin/fd2sdl.exe": exe}
+    payload = {f"bin/{target}.exe": exe}
     expected_dll = sdl["target_file"] if sdl["type"] == "SHARED_LIBRARY" else None
     dependencies = manifest["runtime_dependencies"]
     if len(dependencies) != (1 if expected_dll else 0) or (expected_dll and any(
@@ -298,13 +377,14 @@ def package(source_root: Path, manifest_path: Path, output: Path) -> dict:
     payload["LICENSE"] = _read(root / "LICENSE")
     notices = next(row for row in sources if Path(row["path"]).name.startswith("THIRD_PARTY_NOTICES"))
     payload["THIRD_PARTY_NOTICES.md"] = _root_notices(_read(root / notices["path"]))
-    payload["rebuild.ps1"] = _rebuild(str(PurePosixPath(config_files[0]).parent), manifest["toolchain"]["generator"])
+    payload["rebuild.ps1"] = _rebuild(str(PurePosixPath(config_files[0]).parent),
+                                      manifest["toolchain"]["generator"], target)
     payload["play.cmd"] = ("@echo off\r\nsetlocal\r\npushd \"%~dp0\"\r\n"
-                           "if errorlevel 1 exit /b 1\r\n\"bin\\fd2sdl.exe\" %*\r\n"
+                           f"if errorlevel 1 exit /b 1\r\n\"bin\\{target}.exe\" %*\r\n"
                            "set \"fd2_exit=%errorlevel%\"\r\npopd\r\n"
                            "endlocal & exit /b %fd2_exit%\r\n").encode("ascii")
-    payload["README-REBUILD.md"] = _player_readme()
-    _check_inventory(source_inventory(root), sources, "source after read")
+    payload["README-REBUILD.md"] = _player_readme(target)
+    _check_inventory(source_inventory(root, target), sources, "source after read")
     _check_inventory(sdk_inventory(sdk), sdk_files, "SDK after read")
     if _read(manifest_path) != raw or _read(exe_path, manifest["executable"]["sha256"]) != exe:
         raise ValueError("release inputs changed")
@@ -319,7 +399,7 @@ def package(source_root: Path, manifest_path: Path, output: Path) -> dict:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("xb") as stream:
             stream.write(data)
-    result = {"schema": "fd2-windows-release-package-v1", "status": "local_package_created",
+    result = {"schema": "fd2-windows-release-package-v1", "status": "local_package_created", "app_target": target,
               "input_manifest_sha256": sha256(raw), "project_license": "MIT (own code only)",
               "inputs": manifest, "files": [{"path": name, "sha256": sha256(data), "size": len(data)}
                                               for name, data in sorted(payload.items())],

@@ -13,3 +13,4 @@
 
 # 保留 miniz 上游发布包中的源码和许可原始字节。
 /src/third_party/miniz/** -text
+/src/third_party/stb/** -text

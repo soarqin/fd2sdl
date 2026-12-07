@@ -58,6 +58,38 @@ Windows 和 Linux 版优先从工作目录读取原版数据。开发时也可�
 
 修改单位、物品和事件流程可参考[静态数据与 Mod 制作](docs/formats/static-data.md)。
 
+## FDPS 本地资源与存档
+
+同一仓库的独立桌面目标 `fdpssdl` 可检查风之纹章的安装数据和两张光盘，预览过场、试听音轨与归档音效，并读取活动快照和手工槽。当前战场状态页支持查看地形和单位、预览路线、存取快照及跨盘恢复。
+
+在仓库根目录执行以下命令可构建 Windows x64 版本并打开设置。
+
+```powershell
+cmake -S . -B build/windows-fdps -A x64 -DFD_BUILD_FD2=OFF -DFD_BUILD_FDPS=ON
+cmake --build build/windows-fdps --config Release --parallel
+& build/windows-fdps/Release/fdpssdl.exe --setup
+```
+
+准备好本地安装文件及解包后的两张光盘，在设置中选择安装目录。默认使用安装目录下的 `cd1/` 和 `cd2/`，可分别覆盖。活动存档默认使用 `FDE.SAV`，可用 `FDPSSDL_SAVE_PATH` 指定存档副本。[三目录设置](docs/fdps/data-formats.md#桌面启动设置) · [双盘准备](docs/fdps/cd-and-audio.md#从双盘镜像准备资源) · [Windows 本地包](docs/tools/windows-release.md#fdps-sdl-本地包)
+
+自定义资源可在 `fdpssdl.cfg` 中按关卡指定入场对白、说话单位映射、双方阶段曲目、攻击伤害、单目标或范围法术、物品回复、交接或丢弃、武器更换、敌方行动、过关条件、演出和下一关快照。敌方可原地待机、守点攻击或追击。指定回合或己方到达指定格时可执行动画、对白、资金与伤害步骤，并按单位是否存活选择后续剧情。[自定义战斗与过关配置](docs/fdps/data-formats.md#自定义战斗与过关配置) · [回合剧情事件](docs/fdps/data-formats.md#回合剧情事件)
+
+配置商品价格后，从「新游戏」或过关进入战场前可买卖物品。交易结果随活动快照保存。[自定义战前商店](docs/fdps/data-formats.md#自定义战前商店)
+
+战前准备页也可配置付费回复。确认前可查看 HP、MP 实际回复量和扣款后余额。[自定义战前回复](docs/fdps/data-formats.md#自定义战前回复)
+
+自定义战役用 `start_save` 指定起始快照，从「新游戏」进入首关。「继续」读取上一次显式保存的活动快照，目标盘不同时先提示换盘。最后一关可播放当前盘的结局影片并返回菜单。起始快照和后续关卡模板均为只读，另设可写存档路径。[自定义战役的开始与结局](docs/fdps/data-formats.md#自定义战役的开始与结局)
+
+战役可以保存在独立预设中，随起始快照和后续关卡快照搬移。`--check-campaign` 可在启动前只读检查所有可达关卡，包括对白、动画、事件、显式配置的音轨和结局资源。[独立战役预设](docs/fdps/data-formats.md#独立战役预设)
+
+过关时可用 `carry = party` 把资金和队伍进度带入下一关的预设地图。[跨关保留队伍进度](docs/fdps/data-formats.md#跨关保留队伍进度)
+
+可用 `route = victory` 让过关剧情的分支分别进入下一关或播放当前盘的结局。[过关路线](docs/fdps/data-formats.md#过关路线)
+
+战役可用 `[victory.<关卡号>.<步骤号>]` 编排过关后的条件分支、演出和奖励。战役预检会检查每条可达分支的引用。[过关剧情与奖励](docs/fdps/data-formats.md#过关剧情与奖励)
+
+原版存档、双盘资源和自定义战役的验收记录见实施计划。原版战役的全关卡事件编排与连续通关仍待完成。[FDPS 实施计划](docs/plans/fdpssdl.md#7-分阶段实施路线与里程碑)
+
 ## Credits
 
 - 原版游戏：汉堂国际（Dynasty International Information）。原版数据归原权利人所有，不随本项目分发。

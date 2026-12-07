@@ -79,7 +79,9 @@ FIGANI／动画 metadata 与 caller 决定 bank；`0x5414b`、`0x54153` 是相�
 - 资源、控制、render和retire均由App线程持有；bank/source的借用须活到对应owner终态。唯一bios_clock提交AIL／输出前缀，音乐render不自增120Hz，控制请求同步更新原S／packet。实际CPU／端口／IF及首相位尚待资格，不以完成调用政策称原PIC一致。
 - 无OS设备时允许逻辑null并继续源／timer；虚拟DIG可用性不从OS stream反推。积压首错丢新输出但保已提交前缀，不能据此把坏资源解释为合法，也不能额外消费业务RNG。
 
-播放器 API 以 `src/audio.h`、`audio_pcm.h`、`bgm.h` 为准，不另维护伪接口。失焦、Load、切曲与释放工作边界见[session 设计](../systems/battle-session.md)。
+FD2 和 FDPS 共用 SDL 设备、音源调度与 PCM 取证。FD2 的适配器将固定 48 kHz 混音接到同一时钟与设备队列。播放器接口以源码为准。[共用音频接口](../../src/common/audio/audio.h) [FD2 混音适配器](../../src/fd2/audio.c)
+
+失焦、Load、切曲与释放工作边界见 [session 设计](../systems/battle-session.md)。
 
 转换后的 MIDI note-off 不能完整保留原首空槽、同 tick 到期顺序、零 duration、满32槽、EOT和 fade 的先后，因此只局部替换事件调度，不另换合成器。`ail_mdi_sequences_timer_service @0x43270` 及相连原函数的机器码向量覆盖15首实际曲目的一次／两次循环。20逻辑槽不等于20硬件 channel；已测 BD=`0xc0` 没开 bit5，channel9的音色映射仍走18-channel分配，不增加所谓五个硬件 rhythm owner。未处理的 CC120沿原驱动忽略，不保留无 caller的私有 hard-off 分支。
 

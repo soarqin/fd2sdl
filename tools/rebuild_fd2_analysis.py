@@ -269,7 +269,8 @@ def decode_fixup_record_end(buf: bytes, p: int, limit: int) -> int | None:
     return p if p > start else None
 
 
-def parse_fixups(buf: bytes, le: LEHeader, objects: list[ObjectRecord]) -> list[FixupRecord]:
+def parse_fixups(buf: bytes, le: LEHeader, objects: list[ObjectRecord], *,
+                 allow_selector_fixups: bool = False) -> list[FixupRecord]:
     page_table = le.le_off + le.fixup_page_table_off
     rec_base = le.le_off + le.fixup_record_table_off
     if page_table < 0 or page_table + (le.num_pages + 1) * 4 > len(buf):
@@ -297,22 +298,27 @@ def parse_fixups(buf: bytes, le: LEHeader, objects: list[ObjectRecord]) -> list[
             if rec_end is None:
                 raise ValueError(f"truncated or unknown fixup at page {page_index}, file {p:#x}")
             rec = buf[p:rec_end]
-            # FD2 的全部记录都是 source type 0x07（32-bit offset）与
-            # internal target，flags 只出现 0x00/0x10。任何其他组合失败。
-            if rec[0] != 0x07 or rec[1] not in (0x00, 0x10):
+            source_type, target_flags = rec[:2]
+            if source_type == 0x07 and target_flags in (0x00, 0x10):
+                width = 4
+                expected_size = 9 if target_flags == 0x10 else 7
+            elif allow_selector_fixups and (source_type, target_flags) == (0x02, 0x00):
+                # FDPS 的 selector 记录只带目标对象号。实际选择子由装载器给出。
+                width = 2
+                expected_size = 5
+            else:
                 raise ValueError(f"unsupported FD2 fixup record: {rec.hex()}")
-            expected_size = 9 if rec[1] & 0x10 else 7
             if len(rec) != expected_size or not (1 <= rec[4] <= len(objects)):
                 raise ValueError(f"invalid FD2 fixup record: {rec.hex()}")
-            source_type = rec[0]
             source_offset = struct.unpack_from("<h", rec, 2)[0]
-            target_flags = rec[1]
             target_object = rec[4]
-            target_offset = (u32(rec, 5) if target_flags & 0x10 else u16(rec, 5))
+            target_offset = 0
+            if source_type == 0x07:
+                target_offset = u32(rec, 5) if target_flags == 0x10 else u16(rec, 5)
             obj, obj_page_i = page_to_obj[page_index]
             source_relbase = obj.relbase + obj_page_i * le.page_size + source_offset
             source_code0 = (obj_page_i * le.page_size + source_offset) if obj.index == 1 else source_relbase
-            if source_relbase < obj.relbase or source_relbase + 4 > obj.relbase + obj.vsize:
+            if source_relbase < obj.relbase or source_relbase + width > obj.relbase + obj.vsize:
                 raise ValueError(f"fixup source outside object: page={page_index} src={source_offset}")
             target_linear = objects[target_object - 1].relbase + target_offset
             out.append(FixupRecord(
@@ -335,6 +341,8 @@ def apply_fixups(raw: bytes, fixups: list[FixupRecord]) -> bytearray:
     image = bytearray(raw)
     writes: dict[int, int] = {}
     for rec in fixups:
+        if rec.source_type != 0x07:
+            raise ValueError("offset-only image cannot resolve a selector fixup")
         old = writes.get(rec.source_addr_relbase)
         if old is not None and old != rec.target_linear:
             raise ValueError(f"conflicting fixups at {rec.source_addr_relbase:#x}")

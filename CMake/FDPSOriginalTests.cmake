@@ -1,0 +1,353 @@
+set(FDPSSDL_ORIGINAL_INSTALL "${PROJECT_SOURCE_DIR}/original_game/fdps" CACHE PATH
+    "FDPS reference installation directory")
+set(FDPSSDL_ORIGINAL_CD1 "" CACHE PATH "Extracted FDPS CD1 directory (defaults to install/cd1)")
+set(FDPSSDL_ORIGINAL_CD2 "" CACHE PATH "Extracted FDPS CD2 directory (defaults to install/cd2)")
+set(FDPSSDL_ORIGINAL_ATTACK_RECORDING "" CACHE PATH "Local DOSBox-X first-battle attack recording and prepared save")
+set(FDPSSDL_ORIGINAL_OPENING_RECORDING "" CACHE PATH "Local DOSBox-X empty-save opening recording")
+set(FDPSSDL_ORIGINAL_FIRST_ROUND_RECORDING "" CACHE PATH "Local DOSBox-X first-battle player turn handoff")
+set(FDPSSDL_ORIGINAL_FIRST_ROUND_HUD_RECORDING "" CACHE PATH "Override the local first-battle continuous DOSBox-X HUD evidence")
+set(FDPSSDL_ORIGINAL_FIRST_VICTORY_RECORDING "" CACHE PATH "Local DOSBox-X first victory, village and second opening")
+set(FDPSSDL_ORIGINAL_FIRST_VICTORY_CLOCK_RECORDING "" CACHE PATH "Local DOSBox-X first victory dialogue clock and VGA samples")
+set(FDPSSDL_ORIGINAL_ALLIED_VICTORY_RECORDING "" CACHE PATH "Local DOSBox-X allied first victory and native water colors")
+set(FDPSSDL_ORIGINAL_DEFEAT_RECORDING "" CACHE PATH "Local DOSBox-X first-battle loss and GAMEOVER frames")
+set(FDPSSDL_ORIGINAL_ENDING_RECORDING "" CACHE PATH "Local DOSBox-X final victory and first ending screen")
+set(FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING "" CACHE PATH "Local DOSBox-X final victory, cast, movie and epilogue")
+set(FDPSSDL_ORIGINAL_CD2_FIELD_RECORDING "" CACHE PATH "Local DOSBox-X stage-18 battlefield recording and original save")
+set(FDPSSDL_ORIGINAL_FINAL_FIELD_RECORDING "" CACHE PATH "Local DOSBox-X final battlefield recording and original save")
+set(FDPSSDL_ORIGINAL_FINAL_FIELD_CLOCK_RECORDING "" CACHE PATH "Local DOSBox-X final battlefield draw clock samples")
+set(FDPSSDL_ORIGINAL_FINAL_TARGET_RECORDING "" CACHE PATH "Local DOSBox-X final target draw clock and frame")
+set(FDPSSDL_ORIGINAL_FINAL_DIALOGUE_RECORDING "" CACHE PATH "Local DOSBox-X final victory page turns and panel closure")
+set(FDPSSDL_ORIGINAL_FINAL_ARRIVAL_RECORDING "" CACHE PATH "Local DOSBox-X MAP29 arrival event 47 and prepared save")
+set(FDPSSDL_ORIGINAL_ARRIVAL_STRATEGY_RECORDINGS "" CACHE PATH "Local DOSBox-X recordings of FDPS arrival events 7, 45 and 46")
+set(FDPSSDL_ORIGINAL_ARRIVAL_REINFORCEMENT_RECORDINGS "" CACHE PATH "Local DOSBox-X recordings of FDPS arrival events 4, 16, 29 and 30")
+set(FDPSSDL_ORIGINAL_FIELD_SPELL_RECORDING "" CACHE PATH "Local DOSBox-X spell impacts and actor records from event 26")
+set(FDPSSDL_ORIGINAL_FIELD_AI_ATTACK_RECORDING "" CACHE PATH "Local DOSBox-X first enemy attack after event 44")
+set(FDPSSDL_ORIGINAL_FIELD_AI_REWARD_RECORDING "" CACHE PATH "Local DOSBox-X counterattack experience and growth after event 44")
+set(FDPSSDL_ORIGINAL_MARCH_OPEN_RECORDING "" CACHE PATH "Local DOSBox-X March opening frames and map clocks")
+set(FDPSSDL_ORIGINAL_MARCH_REPLY_RECORDING "" CACHE PATH "Local DOSBox-X March confirmation and reply frames")
+set(FDPSSDL_ORIGINAL_FIELD_AI_ROUND_RECORDING "" CACHE PATH "Local DOSBox-X full enemy phase after event 44")
+set(FDPSSDL_ORIGINAL_FIELD_AI_RETURN_RECORDING "" CACHE PATH "Local DOSBox-X battlefield redraws after the first two event 44 attacks")
+set(FDPSSDL_ORIGINAL_FIELD_ROUND_REST_RECORDING "" CACHE PATH "Local DOSBox-X round rest fixture, actor records and flash frame")
+set(FDPSSDL_ORIGINAL_EVENT44_READY_RECORDING "" CACHE PATH "Local DOSBox-X CD1 to CD2 reload of the event 44 turn-3 save")
+
+foreach(disc IN ITEMS 1 2)
+    set(fdps_reference_cd${disc} "${FDPSSDL_ORIGINAL_CD${disc}}")
+    if(NOT fdps_reference_cd${disc})
+        set(fdps_reference_cd${disc} "${FDPSSDL_ORIGINAL_INSTALL}/cd${disc}")
+    endif()
+endforeach()
+
+add_executable(fdps_opening_reference_test tests/fdps/fdps_opening_test.c)
+target_link_libraries(fdps_opening_reference_test PRIVATE fdps_app fd_vga_core)
+add_test(NAME fdps_original_opening COMMAND fdps_opening_reference_test
+    "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}")
+set_tests_properties(fdps_original_opening PROPERTIES LABELS "original-resources" TIMEOUT 60)
+set(fdps_first_round_hud_recording "${FDPSSDL_ORIGINAL_FIRST_ROUND_HUD_RECORDING}")
+if(NOT fdps_first_round_hud_recording AND FDPSSDL_ORIGINAL_FIRST_ROUND_RECORDING AND
+   EXISTS "${FDPSSDL_ORIGINAL_FIRST_ROUND_RECORDING}/clocked-hud-sequence/SHA256SUMS")
+    set(fdps_first_round_hud_recording "${FDPSSDL_ORIGINAL_FIRST_ROUND_RECORDING}/clocked-hud-sequence")
+endif()
+if(FDPSSDL_ORIGINAL_FIRST_ROUND_RECORDING AND fdps_first_round_hud_recording)
+    add_test(NAME fdps_original_first_round_hud COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --first-round-hud
+        "${FDPSSDL_ORIGINAL_FIRST_ROUND_RECORDING}/dos/FDE.SAV" "${fdps_first_round_hud_recording}")
+    set_tests_properties(fdps_original_first_round_hud PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(FDPSSDL_ORIGINAL_FIRST_VICTORY_RECORDING)
+    add_test(NAME fdps_original_first_target_raster COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --first-target-raster
+        "${FDPSSDL_ORIGINAL_FIRST_VICTORY_RECORDING}/dos/FDE.SAV")
+    set_tests_properties(fdps_original_first_target_raster PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(FDPSSDL_ORIGINAL_FIRST_VICTORY_RECORDING AND FDPSSDL_ORIGINAL_FIRST_VICTORY_CLOCK_RECORDING)
+    add_test(NAME fdps_original_first_victory_dialogue COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --first-victory-dialogue
+        "${FDPSSDL_ORIGINAL_FIRST_VICTORY_RECORDING}" "${FDPSSDL_ORIGINAL_FIRST_VICTORY_CLOCK_RECORDING}")
+    set_tests_properties(fdps_original_first_victory_dialogue PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(FDPSSDL_ORIGINAL_DEFEAT_RECORDING)
+    add_test(NAME fdps_original_defeat_presentation COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --defeat-presentation
+        "${FDPSSDL_ORIGINAL_DEFEAT_RECORDING}/dos/FDE.SAV" "${FDPSSDL_ORIGINAL_DEFEAT_RECORDING}")
+    set_tests_properties(fdps_original_defeat_presentation PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(FDPSSDL_ORIGINAL_FINAL_FIELD_RECORDING)
+    add_test(NAME fdps_original_final_victory_script COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --final-victory-script
+        "${FDPSSDL_ORIGINAL_FINAL_FIELD_RECORDING}/dos/FDE.SAV" "${FDPSSDL_ORIGINAL_FINAL_FIELD_RECORDING}")
+    set_tests_properties(fdps_original_final_victory_script PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING)
+    set(recording "${FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING}")
+    add_test(NAME fdps_original_final_victory_raster COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --final-victory-raster
+        "${recording}/dos/FDE.SAV" "${recording}")
+    set_tests_properties(fdps_original_final_victory_raster PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(FDPSSDL_ORIGINAL_FINAL_FIELD_CLOCK_RECORDING)
+    set(recording "${FDPSSDL_ORIGINAL_FINAL_FIELD_CLOCK_RECORDING}")
+    add_test(NAME fdps_original_final_field_clock COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --final-field-clock
+        "${recording}/dos/FDE.SAV" "${recording}")
+    set_tests_properties(fdps_original_final_field_clock PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(FDPSSDL_ORIGINAL_FINAL_TARGET_RECORDING)
+    set(recording "${FDPSSDL_ORIGINAL_FINAL_TARGET_RECORDING}")
+    add_test(NAME fdps_original_final_target_clock COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --final-target-clock
+        "${recording}/fixture.sav" "${recording}")
+    set_tests_properties(fdps_original_final_target_clock PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(FDPSSDL_ORIGINAL_FINAL_DIALOGUE_RECORDING)
+    add_test(NAME fdps_original_final_dialogue_transition COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --final-dialogue-transition
+        "${FDPSSDL_ORIGINAL_FINAL_DIALOGUE_RECORDING}/dos/FDE.SAV" "${FDPSSDL_ORIGINAL_FINAL_DIALOGUE_RECORDING}")
+    set_tests_properties(fdps_original_final_dialogue_transition PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+
+if(FDPSSDL_ORIGINAL_FINAL_ARRIVAL_RECORDING)
+    set(evidence "${FDPSSDL_ORIGINAL_FINAL_ARRIVAL_RECORDING}")
+    set(arrival_args)
+    if(EXISTS "${evidence}/first-hold-actor-timing/SHA256SUMS")
+        list(APPEND arrival_args --with-hold)
+    endif()
+    if(EXISTS "${evidence}/confirmation-and-hold-clock/SHA256SUMS")
+        list(APPEND arrival_args --with-first-frames)
+    endif()
+    add_test(NAME fdps_original_final_arrival COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --final-arrival
+        "${evidence}/dos/FDE.SAV" "${evidence}" ${arrival_args})
+    set_tests_properties(fdps_original_final_arrival PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+
+if(FDPSSDL_ORIGINAL_ARRIVAL_STRATEGY_RECORDINGS)
+    foreach(variant IN ITEMS 7 7-latched 45 46)
+        string(REGEX MATCH "^[0-9]+" event "${variant}")
+        string(REPLACE "-" "_" suffix "${variant}")
+        set(disc 1)
+        if(event GREATER 7)
+            set(disc 2)
+        endif()
+        set(evidence "${FDPSSDL_ORIGINAL_ARRIVAL_STRATEGY_RECORDINGS}/arrival-event-${variant}")
+        add_test(NAME fdps_original_arrival_${suffix} COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd${disc}}" --strategy-arrival
+            "${evidence}/dos/FDE.SAV" "${evidence}" "${event}")
+        set_tests_properties(fdps_original_arrival_${suffix} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endforeach()
+endif()
+
+if(FDPSSDL_ORIGINAL_ARRIVAL_REINFORCEMENT_RECORDINGS)
+    set(fdps_reference_reinforcement_events 4 16)
+    foreach(event IN ITEMS 29 30)
+        if(EXISTS "${FDPSSDL_ORIGINAL_ARRIVAL_REINFORCEMENT_RECORDINGS}/arrival-event-${event}/SHA256SUMS")
+            list(APPEND fdps_reference_reinforcement_events ${event})
+        endif()
+    endforeach()
+    foreach(event IN LISTS fdps_reference_reinforcement_events)
+        set(evidence "${FDPSSDL_ORIGINAL_ARRIVAL_REINFORCEMENT_RECORDINGS}/arrival-event-${event}")
+        set(disc 1)
+        if(event GREATER 16)
+            set(disc 2)
+        endif()
+        add_test(NAME fdps_original_arrival_${event} COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd${disc}}" --reinforcement-arrival
+            "${evidence}/dos/FDE.SAV" "${evidence}" "${event}")
+        set_tests_properties(fdps_original_arrival_${event} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endforeach()
+endif()
+
+if(FDPSSDL_ORIGINAL_ARRIVAL_REINFORCEMENT_RECORDINGS)
+    foreach(event IN ITEMS 12 13)
+        set(evidence "${FDPSSDL_ORIGINAL_ARRIVAL_REINFORCEMENT_RECORDINGS}/arrival-event-${event}")
+        if(NOT EXISTS "${evidence}/SHA256SUMS")
+            continue()
+        endif()
+        list(APPEND fdps_reference_map07_arrivals ${event})
+        add_test(NAME fdps_original_arrival_${event} COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --map07-arrival
+            "${evidence}/dos/FDE.SAV" "${evidence}" "${event}")
+        set_tests_properties(fdps_original_arrival_${event} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endforeach()
+    foreach(event IN ITEMS 22 27 28 35 37 38 39 41)
+        set(evidence "${FDPSSDL_ORIGINAL_ARRIVAL_REINFORCEMENT_RECORDINGS}/arrival-event-${event}/native-wgc")
+        if(NOT EXISTS "${evidence}/SHA256SUMS")
+            continue()
+        endif()
+        list(APPEND fdps_reference_landings ${event})
+        set(disc 2)
+        if(event EQUAL 22)
+            set(disc 1)
+        endif()
+        add_test(NAME fdps_original_arrival_${event} COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd${disc}}" --landing-event
+            "${evidence}/dos/FDE.SAV" "${evidence}" "${event}")
+        set_tests_properties(fdps_original_arrival_${event} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endforeach()
+endif()
+
+foreach(event IN ITEMS 0 3 5 6 9 10 14 17 19 23 24 25 26 36 40 44)
+    set(disc 2)
+    if(event LESS_EQUAL 25)
+        set(disc 1)
+    endif()
+    set(FDPSSDL_ORIGINAL_TURN_EVENT_${event}_RECORDING "" CACHE PATH "Local DOSBox-X recording of FDPS turn event ${event}")
+    if(FDPSSDL_ORIGINAL_TURN_EVENT_${event}_RECORDING)
+        set(recording "${FDPSSDL_ORIGINAL_TURN_EVENT_${event}_RECORDING}")
+        set(turns main)
+        if(event EQUAL 6)
+            set(turns 3 5)
+        elseif(event EQUAL 10)
+            set(turns 1 3 4 10 12)
+        elseif(event EQUAL 17)
+            list(APPEND turns 7)
+        elseif(event EQUAL 36)
+            set(turns 5 7 8 10 13 15)
+        elseif(event EQUAL 23)
+            list(APPEND turns 15)
+        elseif(event EQUAL 24)
+            list(APPEND turns 9)
+        elseif(event EQUAL 25)
+            list(APPEND turns 13)
+        endif()
+        foreach(turn IN LISTS turns)
+            set(test "fdps_original_turn_event_${event}")
+            set(evidence "${recording}")
+            if(NOT turn STREQUAL "main")
+                string(APPEND test "_turn${turn}")
+                string(APPEND evidence "/turn${turn}")
+            endif()
+            add_test(NAME ${test} COMMAND fdps_opening_reference_test
+                "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd${disc}}" --turn-event
+                "${evidence}/dos/FDE.SAV" "${evidence}" "${event}")
+            set_tests_properties(${test} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+            if(event EQUAL 5 AND EXISTS "${evidence}/render-latches/SHA256SUMS")
+                add_test(NAME fdps_original_event5_loss_frame COMMAND fdps_opening_reference_test
+                    "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --turn-event
+                    "${evidence}/dos/FDE.SAV" "${evidence}" 5 "${evidence}/render-latches")
+                set_tests_properties(fdps_original_event5_loss_frame PROPERTIES LABELS "original-resources" TIMEOUT 30)
+            endif()
+            if(event EQUAL 10 AND turn EQUAL 4 AND EXISTS "${evidence}/spell-impact/SHA256SUMS")
+                add_test(NAME fdps_original_event10_ally_spell_damage COMMAND fdps_opening_reference_test
+                    "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --field-ally-spell-damage
+                    "${evidence}/dos/FDE.SAV" "${evidence}/spell-impact")
+                set_tests_properties(fdps_original_event10_ally_spell_damage PROPERTIES LABELS "original-resources" TIMEOUT 30)
+            endif()
+            if(event EQUAL 10 AND turn EQUAL 12 AND EXISTS "${evidence}/render-latches/SHA256SUMS")
+                add_test(NAME fdps_original_event10_first_page COMMAND fdps_opening_reference_test
+                    "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --turn-event
+                    "${evidence}/dos/FDE.SAV" "${evidence}" 10 "${evidence}/render-latches")
+                set_tests_properties(fdps_original_event10_first_page PROPERTIES LABELS "original-resources" TIMEOUT 30)
+            endif()
+        endforeach()
+    endif()
+    if(NOT (event EQUAL 3 OR event EQUAL 26 OR event EQUAL 44))
+        continue()
+    endif()
+    set(FDPSSDL_ORIGINAL_AI_SPELL_${event}_RECORDING "" CACHE PATH "Local DOSBox-X spell choices in the event ${event} fixture")
+    if(FDPSSDL_ORIGINAL_AI_SPELL_${event}_RECORDING)
+        set(recording "${FDPSSDL_ORIGINAL_AI_SPELL_${event}_RECORDING}")
+        add_test(NAME fdps_original_ai_spell_${event} COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd${disc}}" --ai-spell
+            "${recording}/dos/FDE.SAV" "${recording}" "${event}")
+        set_tests_properties(fdps_original_ai_spell_${event} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endif()
+endforeach()
+
+foreach(event IN ITEMS 15 31 34)
+    set(FDPSSDL_ORIGINAL_TURN_EVENT_${event}_RECORDING "" CACHE PATH "Local DOSBox-X recording of FDPS turn event ${event}")
+    set(recording "${FDPSSDL_ORIGINAL_TURN_EVENT_${event}_RECORDING}")
+    if(NOT recording)
+        continue()
+    endif()
+    set(disc 2)
+    if(event EQUAL 15)
+        set(disc 1)
+        set(turns 3 6 7 8 9 10 11 12 13 19)
+    elseif(event EQUAL 31)
+        set(turns 1 3 5 8 9)
+    else()
+        set(turns 1 2 3 4 5 7 15)
+    endif()
+    foreach(turn IN LISTS turns)
+        set(evidence "${recording}/turn${turn}")
+        if(EXISTS "${evidence}/EVENT-ORDER-HEADER.BIN" AND EXISTS "${evidence}/SHA256SUMS")
+            set(test "fdps_original_turn_event_${event}_turn${turn}")
+            add_test(NAME ${test} COMMAND fdps_opening_reference_test
+                "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd${disc}}" --ordered-turn-event
+                "${evidence}/dos/FDE.SAV" "${evidence}" "${event}")
+            set_tests_properties(${test} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+        endif()
+    endforeach()
+endforeach()
+
+if(FDPSSDL_ORIGINAL_FIELD_SPELL_RECORDING)
+    add_test(NAME fdps_original_field_spell_damage COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --field-spell-damage
+        "${FDPSSDL_ORIGINAL_FIELD_SPELL_RECORDING}/dos/FDE.SAV" "${FDPSSDL_ORIGINAL_FIELD_SPELL_RECORDING}")
+    set_tests_properties(fdps_original_field_spell_damage PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+
+if(FDPSSDL_ORIGINAL_FIELD_AI_ATTACK_RECORDING)
+    set(recording "${FDPSSDL_ORIGINAL_FIELD_AI_ATTACK_RECORDING}")
+    add_test(NAME fdps_original_field_ai_attack COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --field-ai-attack
+        "${recording}/dos/FDE.SAV" "${recording}")
+    set_tests_properties(fdps_original_field_ai_attack PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+
+if(FDPSSDL_ORIGINAL_FIELD_AI_REWARD_RECORDING)
+    set(recording "${FDPSSDL_ORIGINAL_FIELD_AI_REWARD_RECORDING}")
+    add_test(NAME fdps_original_field_ai_reward COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --field-ai-reward
+        "${recording}/seed.SAV" "${recording}")
+    set_tests_properties(fdps_original_field_ai_reward PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+
+if(FDPSSDL_ORIGINAL_MARCH_OPEN_RECORDING)
+    set(recording "${FDPSSDL_ORIGINAL_MARCH_OPEN_RECORDING}")
+    add_test(NAME fdps_original_march_open COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --march-open
+        "${recording}/seed.SAV" "${recording}")
+    set_tests_properties(fdps_original_march_open PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+
+if(FDPSSDL_ORIGINAL_MARCH_REPLY_RECORDING)
+    set(recording "${FDPSSDL_ORIGINAL_MARCH_REPLY_RECORDING}")
+    add_test(NAME fdps_original_march_reply COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --march-reply
+        "${recording}/seed.SAV" "${recording}")
+    set_tests_properties(fdps_original_march_reply PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+
+if(FDPSSDL_ORIGINAL_FIELD_AI_ROUND_RECORDING)
+    set(recording "${FDPSSDL_ORIGINAL_FIELD_AI_ROUND_RECORDING}")
+    add_test(NAME fdps_original_field_ai_round COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --field-ai-round
+        "${recording}/dos/FDE.SAV" "${recording}")
+    set_tests_properties(fdps_original_field_ai_round PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+
+if(FDPSSDL_ORIGINAL_FIELD_AI_RETURN_RECORDING)
+    set(recording "${FDPSSDL_ORIGINAL_FIELD_AI_RETURN_RECORDING}")
+    add_test(NAME fdps_original_field_ai_returns COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --field-ai-returns
+        "${recording}/dos/FDE.SAV" "${recording}")
+    set_tests_properties(fdps_original_field_ai_returns PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+
+if(FDPSSDL_ORIGINAL_FIELD_ROUND_REST_RECORDING)
+    set(recording "${FDPSSDL_ORIGINAL_FIELD_ROUND_REST_RECORDING}")
+    add_test(NAME fdps_original_field_round_rest COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --field-round-rest
+        "${recording}/dos/FDE.SAV" "${recording}")
+    set_tests_properties(fdps_original_field_round_rest PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+
+add_test(NAME fdps_original_resources COMMAND ${Python3_EXECUTABLE} -B
+    "${PROJECT_SOURCE_DIR}/tests/fdps/original_resources.py"
+    "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" "${fdps_reference_cd2}"
+    "$<TARGET_FILE:fdps_vfs_inspect>" "$<TARGET_FILE:fdps_map_inspect>"
+    "$<TARGET_FILE:fdps_cel_test>" "$<TARGET_FILE:fdps_saf_test>"
+    "$<TARGET_FILE:fdps_wav_test>" "$<TARGET_FILE:fdpssdl>")
+set_tests_properties(fdps_original_resources PROPERTIES
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" LABELS "original-resources" TIMEOUT 420)

@@ -1,4 +1,4 @@
-#include "input.h"
+#include "fd2/input.h"
 #include "platform/host.h"
 #include <signal.h>
 #include <string.h>

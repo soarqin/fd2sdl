@@ -38,10 +38,13 @@ class IndependentFixup:
     target_offset: int
     target_linear: int
     flags: int
+    source_type: int
 
 
-def decode_independently(path: Path) -> tuple[bytes, object, list[object], list[IndependentFixup]]:
-    data = path.read_bytes()
+def decode_independently(
+    source: Path | bytes, *, allow_selector_fixups: bool = False
+) -> tuple[bytes, object, list[object], list[IndependentFixup]]:
+    data = source.read_bytes() if isinstance(source, Path) else source
     le = parse_le(data)
     objects = parse_objects(data, le)
     page_table = le.le_off + le.fixup_page_table_off
@@ -65,33 +68,40 @@ def decode_independently(path: Path) -> tuple[bytes, object, list[object], list[
         owner, local_page = page_owners[page]
         while cursor < limit:
             record_start = cursor
-            if cursor + 7 > limit:
+            if cursor + 5 > limit:
                 raise ValueError(f"truncated fixup at page {page}, file {cursor:#x}")
             source_type = data[cursor]
             flags = data[cursor + 1]
-            if source_type != 0x07:
+            selector_fixup = source_type == 0x02 and allow_selector_fixups
+            if source_type != 0x07 and not selector_fixup:
                 raise ValueError(f"unknown FD2 source type {source_type:#x} at {cursor:#x}")
-            if flags not in (0x00, 0x10):
+            if flags not in ((0x00,) if selector_fixup else (0x00, 0x10)):
                 raise ValueError(f"unknown FD2 target flags {flags:#x} at {cursor:#x}")
             source = i16(data, cursor + 2)
             target_object = data[cursor + 4]
             if not 1 <= target_object <= len(objects):
                 raise ValueError(f"invalid target object {target_object} at {cursor:#x}")
-            if flags == 0x10:
+            if selector_fixup:
+                target_offset = 0
+                cursor += 5
+            elif flags == 0x10:
                 if cursor + 9 > limit:
                     raise ValueError(f"truncated u32 target at {cursor:#x}")
                 target_offset = u32(data, cursor + 5)
                 cursor += 9
             else:
+                if cursor + 7 > limit:
+                    raise ValueError(f"truncated u16 target at {cursor:#x}")
                 target_offset = u16(data, cursor + 5)
                 cursor += 7
             source_relbase = owner.relbase + local_page * le.page_size + source
-            if source_relbase < owner.relbase or source_relbase + 4 > owner.relbase + owner.vsize:
+            width = 2 if selector_fixup else 4
+            if source_relbase < owner.relbase or source_relbase + width > owner.relbase + owner.vsize:
                 raise ValueError(f"source outside object at {record_start:#x}")
             target_linear = objects[target_object - 1].relbase + target_offset
             records.append(IndependentFixup(
                 record_start, page, source, source_relbase, target_object,
-                target_offset, target_linear, flags))
+                target_offset, target_linear, flags, source_type))
         if cursor != limit:
             raise ValueError(f"page {page} did not end at its page-table boundary")
     return data, le, objects, records

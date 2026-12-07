@@ -1,5 +1,5 @@
 /* 宿主文件边界。配置与 FD2.SAV 共用 UTF-8 路径及同目录原子替换。 */
-#include "host_files.h"
+#include "common/fs/host_files.h"
 #include "platform/host.h"
 #include <SDL3/SDL.h>
 #include <errno.h>
@@ -101,6 +101,32 @@ bool fd2_publish_exclusive(const char *tmp, const char *path) {
     free(from);
     free(to);
     return ok;
+}
+
+intptr_t fd2_try_lock_file(const char *path) {
+    wchar_t *wide = wide_path(path);
+    HANDLE file = wide ? CreateFileW(wide, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                    NULL, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, NULL) : INVALID_HANDLE_VALUE;
+    free(wide);
+    if (file != INVALID_HANDLE_VALUE) {
+        BY_HANDLE_FILE_INFORMATION info;
+        OVERLAPPED start = {0};
+        if (GetFileInformationByHandle(file, &info) &&
+            !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
+            !info.nFileSizeHigh && !info.nFileSizeLow &&
+            LockFileEx(file, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &start))
+            return (intptr_t)file;
+        CloseHandle(file);
+    }
+    SDL_SetError("Cannot lock save for update (%s)", path);
+    return -1;
+}
+
+void fd2_unlock_file(intptr_t lock) {
+    HANDLE file = (HANDLE)lock;
+    OVERLAPPED start = {0};
+    UnlockFileEx(file, 0, 1, 0, &start);
+    CloseHandle(file);
 }
 
 unsigned fd2_process_id(void) {

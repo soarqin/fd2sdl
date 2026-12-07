@@ -15,9 +15,10 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from PIL import Image, ImageChops
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tests/platform")]
 from package_windows_release import DOCUMENTED_RESOURCE_FILES
 from run_original_comparison import Capture, driver_call, running
+from setup_glyphs import check_glyphs, setup_glyphs
 
 
 def select_path(process, report, path=None):
@@ -90,19 +91,22 @@ def select_path(process, report, path=None):
             press(2)  # IDCANCEL
         else:
             is_directory = path.is_dir()
-            # Folder picker uses edt1. The file-name Edit is nested in cmb13.
-            edit_id = 1152 if is_directory else 1148
-            edit = find(lambda hwnd: text(user.GetClassNameW, hwnd) == "Edit" and
-                        user.GetDlgCtrlID(hwnd) == edit_id, dialog)
-            assert owned(edit), "Owned dialog has no visible file-name Edit"
+            # Folder selection can use edt1 or the SHBrowseForFolder edit box.
+            # The file-name Edit is nested in cmb13.
+            edit_ids = (1152, 14148) if is_directory else (1148,)
+            edit = wait_for(lambda: find(lambda hwnd: text(user.GetClassNameW, hwnd) == "Edit" and
+                                         user.GetDlgCtrlID(hwnd) in edit_ids, dialog))
+            assert owned(edit)
+            edit_id = user.GetDlgCtrlID(edit)
             value = ctypes.create_unicode_buffer(str(path))
             result = ctypes.c_size_t()
             delivered = bool(user.SendMessageTimeoutW(edit, 0x000C, 0, ctypes.addressof(value), 2, 2000,
                                                       ctypes.byref(result)))  # WM_SETTEXT, SMTO_ABORTIFHUNG
-            report.append({"pid": process.pid, "dialog": dialog, "edit": edit, "delivered": delivered})
+            report.append({"pid": process.pid, "dialog": dialog, "edit": edit, "edit_id": edit_id,
+                           "delivered": delivered})
             assert delivered and result.value
             press(1)
-            if is_directory:
+            if edit_id == 1152:
                 wait_for(lambda: not user.IsWindowVisible(dialog) or find(
                         lambda hwnd: text(user.GetClassNameW, hwnd) == "ToolbarWindow32" and
                         text(user.GetWindowTextW, hwnd).endswith(str(path)), dialog))
@@ -129,11 +133,7 @@ def run(game, driver, artifacts):
     env = dict(os.environ, SDL_AUDIODRIVER="dummy", FD2SDL_SAVE_PATH=str(work / "FD2.SAV"))
     report = {"processes": [], "checkpoints": [], "picker_input": [],
               "exe_sha256": hashlib.sha256(game.read_bytes()).hexdigest()}
-    font = {}
-    for line in (ROOT / "src/third_party/setup-glyphs.hex").read_text().splitlines():
-        cp, data = line.split(":")
-        stride = len(data) // 16
-        font[chr(int(cp, 16))] = (stride * 4, [int(data[i:i+stride], 16) for i in range(0, len(data), stride)])
+    font = setup_glyphs()
 
     def frame(p, name, size=(800, 540)):
         target = work / (name + ".bmp")
@@ -156,13 +156,7 @@ def run(game, driver, artifacts):
         return image
 
     def glyphs(image, x, y, label):
-        for char in label:
-            width, rows = font[char]
-            for j, row in enumerate(rows):
-                for i in range(width):
-                    bright = min(image.getpixel((x+i, y+j))) > 96
-                    assert bright == bool(row & (1 << (width-1-i))), (label, char, i, j)
-            x += width
+        check_glyphs(font, image, x, y, label)
         report["checkpoints"][-1].setdefault("labels", []).append(label)
 
     def launch(name, args, settings, locale="zh_CN", cwd=ROOT):

@@ -24,7 +24,27 @@ ctest --test-dir build/linux-test --output-on-failure --no-tests=error
 
 配置时加 `-DFD2SDL_TEST_ORIGINAL=ON` 可注册依赖原版数据的代表用例：标题和动画、回合与战斗、存取档、准备交接、过场及原版资源读取。需要[运行资源](../user-guide.md#游戏资源和启动模式)和 `original_game/START.SAV`；缺文件时 CTest 报未运行，不记为通过。用 `-L original-resources` 只选这组，用 `-LE original-resources` 排除这组。它们运行的是 SDL，不是 DOSBox 对照。
 
-Linux 的独立窗口烟测需要 X11 和 XTest 开发库及 `xvfb-run`／`xauth`；无需游戏资源。Windows WGC 工具需要 MSVC、Windows SDK 和 C++/WinRT。用 `ctest --test-dir build/linux-test -N` 或 `ctest --test-dir build/windows-test -C Debug -N` 核对清单。需要将图形依赖缺失视为配置错误时，加 `-DFD2SDL_REQUIRE_GUI_TESTS=ON`。原生测试的范围和原版对照命令见[图形测试](gui-testing.md)。
+FD2 的 Linux 窗口烟测需要 X11 和 XTest 开发库及 `xvfb-run`／`xauth`。FDPS 使用 `xdotool` 和支持 XCB 的 Pillow 操作和检查 Xvfb 窗口。两者的这些用例均使用合成资源。Windows WGC 工具需要 MSVC、Windows SDK 和 C++/WinRT。用 `ctest --test-dir build/linux-test -N` 或 `ctest --test-dir build/windows-test -C Debug -N` 核对清单。需要将图形依赖缺失视为配置错误时，加 `-DFD2SDL_REQUIRE_GUI_TESTS=ON`。原生测试的范围和原版对照命令见[图形测试](gui-testing.md)。
+
+### FDPS 原版资源回归
+
+启用 `FDPSSDL_TEST_ORIGINAL` 后，CTest 注册 `fdps_original_resources`。该用例按参照身份核对安装文件与两盘的 `PACK.VFS`，检查 VFS 目录、安装版 MAP/COD 和存档头，并校验两份 LE 程序。CEL 帧及 SAF 图块比对独立解码校验值。用例按介质读取归档 WAV，并检查安装版及两盘 `FIGHT.VFS` 中由 SAF 帧引用的音效。两类音效的 48 kHz 双声道离线输出均逐帧比对。文件缺失、盘序错误或 SHA-256 不符会使测试失败。[参照身份清单](../fdps/reference-identity.json)
+
+`FDPSSDL_ORIGINAL_INSTALL` 默认为 `original_game/fdps`。`FDPSSDL_ORIGINAL_CD1` 和 `FDPSSDL_ORIGINAL_CD2` 为空时，分别使用安装目录下的 `cd1/` 和 `cd2/`。以下示例指定不同位置的安装和光盘目录，光盘目录须包含已提取的 `PACK.VFS`。[双盘资源准备](../fdps/cd-and-audio.md#从双盘镜像准备资源)
+
+```powershell
+$discs = (Resolve-Path build/game-data).Path
+cmake -S . -B build/windows-fdps-reference -A x64 -DBUILD_TESTING=ON -DFD_BUILD_FD2=OFF -DFD_BUILD_FDPS=ON -DFDPSSDL_TEST_ORIGINAL=ON -DFDPSSDL_ORIGINAL_INSTALL=D:/DOS/FDPS "-DFDPSSDL_ORIGINAL_CD1=$discs/cd1" "-DFDPSSDL_ORIGINAL_CD2=$discs/cd2"
+cmake --build build/windows-fdps-reference --config Release --parallel
+ctest --test-dir build/windows-fdps-reference -C Release -N -L original-resources
+ctest --test-dir build/windows-fdps-reference -C Release -R '^fdps_original_resources$' --output-on-failure --no-tests=error
+```
+
+用例只读访问参照资源。单配置生成器省略 `--config Release` 和 `-C Release`。
+
+### FDPS 战役预设回归
+
+`fdps_campaign_preset` 通过正式命令行入口检查合成双盘战役。用例覆盖回合和到达格事件、离场演出、战前对白、资源缺失和存档写保护，并验证入场 SAF 的第二帧和结局 AFM 的末帧损坏时的报错及修复后重查。有 FFmpeg 时，用例生成两条测试音轨，核对缺轨、损坏音轨和按盘解码。[战役预检](../fdps/data-formats.md#独立战役预设)
 
 ### Web 资源与存档回归
 
@@ -60,7 +80,7 @@ ctest --test-dir build/windows-test -C Debug -R '^(settings|input|gamepad|pacing
 |---|---|
 | 合成存档：校验和、读回、覆写、坏文件拒绝 | `ctest` 加 `-R '^save_synthetic$'` |
 | Python 工具回归 | `python -B -m unittest discover -s tools/tests`（Linux 用 `python3`） |
-| 检查源码规范地址 | `python tools/ida/check_src_addresses.py`（Linux 用 `python3`） |
+| 检查 FD2 与共用层的源码规范地址 | `python tools/ida/check_src_addresses.py`（Linux 用 `python3`） |
 | 从 FD2.EXE 导出冷表、生成 C 定义及核对原字节 | [冷定义工具](static-data.md) |
 | 确认原版资源和模拟器配置身份 | [`original_reference.py`](../../tools/original_reference.py)，见[原版参照规范](../formats/original-reference.md) |
 | 导出／调试原版 | [IDA 流程](ida.md)、[DOSBox debugger](dosbox-debug.md) |

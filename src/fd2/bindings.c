@@ -1,0 +1,35 @@
+/* FD2 配置和引导界面的虚拟键名及手柄默认值。 */
+#include "bindings.h"
+
+#define KEY(name) {#name, SDL_SCANCODE_##name}
+static const fd_virtual_key targets[] = {
+    {"Up", SDL_SCANCODE_UP}, {"Down", SDL_SCANCODE_DOWN},
+    {"Left", SDL_SCANCODE_LEFT}, {"Right", SDL_SCANCODE_RIGHT},
+    {"Enter", SDL_SCANCODE_RETURN}, {"Space", SDL_SCANCODE_SPACE},
+    {"Esc", SDL_SCANCODE_ESCAPE}, {"Delete", SDL_SCANCODE_DELETE},
+    {"Insert", SDL_SCANCODE_INSERT}, {"Home", SDL_SCANCODE_HOME},
+    {"PageUp", SDL_SCANCODE_PAGEUP}, {"Keypad5", SDL_SCANCODE_KP_5},
+    KEY(G), KEY(Z), KEY(F1), KEY(F2), KEY(F3), KEY(F4), KEY(F5), KEY(F6),
+    KEY(F7), KEY(F8), KEY(F9), KEY(F10), KEY(F11), KEY(F12)
+};
+#undef KEY
+
+static const SDL_Scancode pad_defaults[FD_PAD_SOURCES] = {
+    [SDL_GAMEPAD_BUTTON_DPAD_UP] = SDL_SCANCODE_UP,
+    [SDL_GAMEPAD_BUTTON_DPAD_DOWN] = SDL_SCANCODE_DOWN,
+    [SDL_GAMEPAD_BUTTON_DPAD_LEFT] = SDL_SCANCODE_LEFT,
+    [SDL_GAMEPAD_BUTTON_DPAD_RIGHT] = SDL_SCANCODE_RIGHT,
+    [SDL_GAMEPAD_BUTTON_SOUTH] = SDL_SCANCODE_RETURN,
+    [SDL_GAMEPAD_BUTTON_EAST] = SDL_SCANCODE_ESCAPE,
+    [SDL_GAMEPAD_BUTTON_WEST] = SDL_SCANCODE_F2,
+    [SDL_GAMEPAD_BUTTON_NORTH] = SDL_SCANCODE_F1,
+    [SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] = SDL_SCANCODE_Z,
+    [SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER] = SDL_SCANCODE_Z,
+    [SDL_GAMEPAD_BUTTON_BACK] = SDL_SCANCODE_G,
+    [SDL_GAMEPAD_BUTTON_START] = SDL_SCANCODE_SPACE,
+    [FD_STICK_UP] = SDL_SCANCODE_UP, [FD_STICK_DOWN] = SDL_SCANCODE_DOWN,
+    [FD_STICK_LEFT] = SDL_SCANCODE_LEFT, [FD_STICK_RIGHT] = SDL_SCANCODE_RIGHT,
+};
+
+static const fd_binding_profile profile = {targets, SDL_arraysize(targets), pad_defaults};
+fd_bindings fd2_bindings = {.profile = &profile};

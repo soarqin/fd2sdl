@@ -65,7 +65,7 @@ if(BUILD_TESTING)
     endif()
     foreach(test IN ITEMS web_game_data web_game_save)
         add_test(NAME ${test} COMMAND "${FD2SDL_NODE}"
-            "${PROJECT_SOURCE_DIR}/tests/${test}_test.mjs" "${fd2_web_dir}")
+            "${PROJECT_SOURCE_DIR}/tests/fd2/${test}_test.mjs" "${fd2_web_dir}")
         set_tests_properties(${test} PROPERTIES TIMEOUT 20)
     endforeach()
 endif()

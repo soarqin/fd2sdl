@@ -22,12 +22,12 @@ CALLS={
     'call_cinematic_card_first':'stage.cinematic.card_first','call_cinematic_montage_round':'stage.cinematic.montage_round'}
 # 这里列的是审查过的不同热owner；不是把它们套进Scene的共享计数器。
 DYNAMIC_OWNERS={
-    ('loot','loot'):('src/field_loot_flow.h','loot_flow_run: local budget per call; collection/descriptor counters and emit/ready continuation'),
-    ('preparation','services'):('src/field_prepare_play.c','prepare_service_execute: consumed input_epoch resets steps'),
-    ('preparation','deployment'):('src/field_prepare_play.c','prepare_service_execute: consumed input_epoch resets steps'),
-    ('progress','reward'):('src/field_reward_flow.h','fd2_reward_advance: local budget per advance; notice returns before ACK continuation'),
-    ('progress','phase.status'):('src/field_game.c','status advance uses actor/status-byte counters and notice continuation'),
-    ('runtime','choice'):('src/field_round.c','fd2_field_choice_run explicitly has unbounded input wait, no Scene step budget')}
+    ('loot','loot'):('src/fd2/field_loot_flow.h','loot_flow_run: local budget per call; collection/descriptor counters and emit/ready continuation'),
+    ('preparation','services'):('src/fd2/field_prepare_play.c','prepare_service_execute: consumed input_epoch resets steps'),
+    ('preparation','deployment'):('src/fd2/field_prepare_play.c','prepare_service_execute: consumed input_epoch resets steps'),
+    ('progress','reward'):('src/fd2/field_reward_flow.h','fd2_reward_advance: local budget per advance; notice returns before ACK continuation'),
+    ('progress','phase.status'):('src/fd2/field_game.c','status advance uses actor/status-byte counters and notice continuation'),
+    ('runtime','choice'):('src/fd2/field_round.c','fd2_field_choice_run explicitly has unbounded input wait, no Scene step budget')}
 
 def canonical(document):
     result={}
@@ -141,40 +141,40 @@ def consumer_contracts(root,read_source=None):
     """固定C审阅依据；规则变更时失败并要求重新审查，不静默沿用旧模型。"""
     if read_source is None:read_source=lambda p:Path(p).read_bytes()
     contracts={
-        'src/static_flow.h':['#define FD2_FLOW_STEP_BUDGET 65536u'],
-        'src/scene.c':['while (c->flow_steps++ < FD2_FLOW_STEP_BUDGET)',
+        'src/fd2/static_flow.h':['#define FD2_FLOW_STEP_BUDGET 65536u'],
+        'src/fd2/scene.c':['while (c->flow_steps++ < FD2_FLOW_STEP_BUDGET)',
             'if (!c || c->flow_depth >= 8u) return -1;',
             'if (!c->flow_depth) {c->flow_steps=0;scene_render_error=0;}',
             'scene_flow_run(c,scene_stage_flow("scene.opening",(size_t)a[0]))',
             'return flow ? flow : fd2_static_flow_lookup("stage", id);'],
-        'src/scene_cinematic_flow.h':['unsigned parent_steps=c->flow_steps;',
+        'src/fd2/scene_cinematic_flow.h':['unsigned parent_steps=c->flow_steps;',
             'c->flow_steps=0;', 'c->flow_steps=parent_steps;',
             '} else if(!strcmp(op,"cin_credits_epoch")) {'],
-        'src/field_prepare_play.c':['while(steps++<FD2_FLOW_STEP_BUDGET)',
+        'src/fd2/field_prepare_play.c':['while(steps++<FD2_FLOW_STEP_BUDGET)',
             'if(s->input_epoch!=epoch){epoch=s->input_epoch;steps=0;}'],
-        'src/field_prepare_service_present.h':['s->input_epoch++;return 1;',
+        'src/fd2/field_prepare_service_present.h':['s->input_epoch++;return 1;',
             'if (prepare_service_take_key(ui,event)) break;', 'if (prepare_service_take_key(ui,event)) return 0;'],
-        'src/field_prepare_service_pick.h':['if (!count) { *port=FD2_FLOW_CANCEL;return 1; }',
+        'src/fd2/field_prepare_service_pick.h':['if (!count) { *port=FD2_FLOW_CANCEL;return 1; }',
             's->input_epoch++;'],
-        'src/field_loot_flow.h':['ctx->scan = ctx->pending.count = 0;', 'case 3: ctx->scan++; break;',
+        'src/fd2/field_loot_flow.h':['ctx->scan = ctx->pending.count = 0;', 'case 3: ctx->scan++; break;',
             'else l->cursor++;', 'ctx->game->loot.count > FD2_FIELD_MAX_UNITS'],
-        'src/field_reward_flow.h':['cursor->growth_cursor = cursor->learn_cursor = 0;',
+        'src/fd2/field_reward_flow.h':['cursor->growth_cursor = cursor->learn_cursor = 0;',
             'cursor->growth_cursor++;','cursor->learn_cursor++;'],
-        'src/field_unit_base.c':['prepared.level = (uint8_t)(unit->level + 1u);',
+        'src/fd2/field_unit_base.c':['prepared.level = (uint8_t)(unit->level + 1u);',
             'for (size_t i = 0; i < 6u; i++)'],
-        'src/field_unit.h':['#define FD2_FIELD_MAX_UNITS 96'],
-        'src/field_game.c':['progress->status_cursor++; progress->status_byte = 0;',
+        'src/fd2/field_unit.h':['#define FD2_FIELD_MAX_UNITS 96'],
+        'src/fd2/field_game.c':['progress->status_cursor++; progress->status_byte = 0;',
             'progress->status_pass = 0; progress->status_cursor = progress->status_byte = 0;',
             'progress->status_pass = 1; progress->status_cursor = progress->status_byte = 0;',
             'progress->status_byte++;', 'if(strcmp(id,"physical.caller.full"))break;',
             'if(run_action_flow(ctx,"physical.full")!=0)return -1;'],
-        'src/field_common_event_projection.h':['enum { MAX_PATHS=64 };',
+        'src/fd2/field_common_event_projection.h':['enum { MAX_PATHS=64 };',
             'size_t used=1;unsigned steps=0;int result=1;',
             'if(++steps>FD2_FLOW_STEP_BUDGET)', 'if(used==MAX_PATHS)',
             'pending[used]=p;pending[used++].pc=fd2_static_flow_edge(flow,source,FD2_FLOW_NO);']}
     # C所有固定call操作和目标都须仍存在；配对语义依据该源码的人工审阅。
-    scene=read_source(root/'src/scene.c').decode('utf8')
-    cin=read_source(root/'src/scene_cinematic_flow.h').decode('utf8')
+    scene=read_source(root/'src/fd2/scene.c').decode('utf8')
+    cin=read_source(root/'src/fd2/scene_cinematic_flow.h').decode('utf8')
     for op,target in CALLS.items():
         source=cin if op.startswith('call_cinematic_') else scene
         if f'"{op}"' not in source or f'"{target}"' not in source:raise ValueError('consumer call mapping changed '+op)
@@ -335,9 +335,9 @@ def audit(root=ROOT):
     # 审阅文本、所记摘要及重复读取均借同一份bytes；晚守卫只验证、不覆盖身份。
     contracts=consumer_contracts(root,snapshot)
     for relative in {r['file'] for r in contracts}|{v[0] for v in DYNAMIC_OWNERS.values()}|{
-            'src/field_prepare_service_pick.h','src/field_prepare_service_flow.h','src/field_prepare_service_present.h',
-            'src/field_common_event_present.h','src/field_common_event_runtime.h','src/field_unit.h',
-            'src/field_unit_base.h','src/field_unit_base.c','src/field_game.h'}:
+            'src/fd2/field_prepare_service_pick.h','src/fd2/field_prepare_service_flow.h','src/fd2/field_prepare_service_present.h',
+            'src/fd2/field_common_event_present.h','src/fd2/field_common_event_runtime.h','src/fd2/field_unit.h',
+            'src/fd2/field_unit_base.h','src/fd2/field_unit_base.c','src/fd2/field_game.h'}:
         snapshot(root/relative)
     inventory=[];cycles=[]
     for domain,document in sorted(documents.items()):

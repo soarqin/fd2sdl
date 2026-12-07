@@ -12,6 +12,7 @@
 | OPL AIL model | Copyright (c) 2025-2026 Vitaly Novichkov | MIT；[原文](src/third_party/LICENSE.opl-models-mit)与源文件头保留 |
 | zip.js 2.25.0 | Gildas Lormeau；Web 构建使用 `@zip.js/zip.js` 的 `zip-core.min.js` | BSD-3-Clause。构建时将上游原文复制为 `web/LICENSE.zip.js`。 |
 | miniz 3.1.1 | Rich Geldreich 等。原生构建使用[上游发布包](https://github.com/richgel999/miniz/releases/tag/3.1.1)中的 `miniz.c` 和 `miniz.h` 读取 ZIP | MIT。[许可原文](src/third_party/miniz/LICENSE)随源码提供。 |
+| stb_vorbis 1.22 | Sean Barrett 等。独立 CD 音频后端使用 [stb 提交 `f0569113c93ad095470c54bf34a17b36646bbbb5`](https://github.com/nothings/stb/tree/f0569113c93ad095470c54bf34a17b36646bbbb5) | MIT 或公有领域。仓库中的 `src/third_party/stb/LICENSE.stb` 保留上游许可。FD2 程序不链接该组件。 |
 | Emscripten 运行时 | Web 版使用实际 SDK 的 JavaScript 运行时和系统库 | Emscripten 提供 MIT 和 NCSA 两种许可。构建时将 SDK 提供的许可及系统库声明复制到 `web/emscripten/`。 |
 
 历史保留的 BW MIDI Sequencer 适用 MIT。未进入当前运行路径的 XMIDI converter 原头允许 `LGPL-2.0-or-later`；本项目保留原头，分发时选择其中允许的 LGPL 2.1，并附 [LGPL 2.1 原文](src/third_party/midiseq/LICENSE.xmi-lgpl-2.1)。详细来源见[第三方音乐组件](src/third_party/README.md)。不把历史组件重新声明为本项目 MIT 代码。

@@ -21,7 +21,7 @@ void fd2_folder_complete(fd2_folder_request *request, const char *path, const ch
     fd2_folder_release(request);
 }
 
-fd2_folder_request *fd2_folder_open(SDL_Window *window, fd2_picker_kind kind) {
+fd2_folder_request *fd2_folder_open(SDL_Window *window, fd2_picker_kind kind, const char *directory) {
     fd2_folder_request *request = SDL_calloc(1, sizeof(*request));
     if (!request) return NULL;
     SDL_SetAtomicInt(&request->references, 2);
@@ -32,6 +32,6 @@ fd2_folder_request *fd2_folder_open(SDL_Window *window, fd2_picker_kind kind) {
         return request;
     }
 #endif
-    fd2_platform_open_picker(window, request);
+    fd2_platform_open_picker(window, request, directory);
     return request;
 }

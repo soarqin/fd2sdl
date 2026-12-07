@@ -3,12 +3,15 @@
 /*.[Dd][Aa][Tt]
 /*.[Bb]24
 /*.[Aa][Dd]
+track[0-9][0-9].[Oo][Gg][Gg]
 
 /fd2sdl.cfg
 /FD2.SAV
 
 # 本地构建树（按平台和工具链分目录）
 /build/
+# 可重复读取的本机 DOSBox 原版取证。
+/build/test-artifacts/dosbox-reference/
 # 兼容旧版仓库遗留的构建输出。
 /build-a8-sdk/
 /src/build/

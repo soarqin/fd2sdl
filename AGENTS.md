@@ -35,6 +35,12 @@ Start with the documented commands. For past work, use the recorded revision and
 - Add focused regression coverage for nontrivial changes. Prefer production entry points and cover failure, cancellation and unchanged state where applicable. For phased work, deliver the complete agreed phase and test the changed and directly affected paths, including applicable original-game comparisons. Run the full retained regression at milestone closeout.
 - Run applicable checks on the current platform. Report scope and results for SDL automation, local machine-code comparisons and DOSBox runtime comparisons. Mark missing original comparisons as pending and report unrun platforms, missing dependencies, skips and unregistered cases explicitly. Keep historical evidence tied to its own candidate and platform.
 
+## Test artifacts and evidence
+
+- After every test run, remove disposable copies and other intermediate files once the outcome has been checked. Keep evidence needed to reproduce the result or investigate an unresolved failure.
+- Keep one persistent local copy of repeatable original-game evidence under `build/test-artifacts/dosbox-reference/`. Keep this directory in `.gitignore` and out of Git. Reuse the matching local evidence when comparing with the same media, emulator settings, fixture and inputs. Capture it again when it is missing, including on another computer.
+- Put test intermediates under the shared project-local `build/test-artifacts/` tree. Give each run its own directory and set tool output, scratch and cache paths explicitly. Use a location outside the project only when technically necessary. Keep temporary directories off drive roots.
+
 ## Original game and native testing
 
 - Treat `original_game/` and existing saves, captures and dumps as read-only. Mount an isolated copy in DOSBox and set `FD2SDL_SAVE_PATH` to a writable SDL test path outside the original tree. Resolve both the original tree and output paths through symlinks and junctions before allowing writes.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把 `src/` 注释里的旧坐标函数地址迁移到 canonical relbase VA。
+"""迁移 FD2 源码与共用层注释里的旧坐标函数地址。
 
 只改注释里形如 `@0x…` 的函数地址 token，不改任何代码语义、不改裸十六进制常量
 （那些可能是数据偏移、文件偏移、掩码或记录字段）。
@@ -40,6 +40,8 @@ import csv
 import json
 import re
 from pathlib import Path
+
+from check_src_addresses import source_files
 
 ROOT = Path(__file__).resolve().parents[2]
 FUNCS_TSV = ROOT / "docs" / "generated" / "ida-canonical" / "fd2-functions.tsv"
@@ -109,9 +111,7 @@ def main() -> int:
         return None
 
     changes, skipped = [], []
-    for path in sorted(list(args.src.rglob("*.c")) + list(args.src.rglob("*.h"))):
-        if "third_party" in path.parts or "build" in path.parts:
-            continue
+    for path in source_files(args.src):
         text = path.read_text(encoding="utf-8")
         raw_lines = text.splitlines(keepends=True)
         out_lines = []

@@ -6,7 +6,7 @@
 #include <X11/keysym.h>
 #include <stdio.h>
 
-#include "input.h"
+#include "fd2/input.h"
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr, "%s:%d: %s (%s)\n", __FILE__, __LINE__, #expr, SDL_GetError()); \

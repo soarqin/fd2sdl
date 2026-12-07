@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""检查 `src/` 注释里的原版函数地址是否已迁移到 canonical relbase VA。
+"""检查 FD2 源码与共用层的原版函数地址是否已迁移到 canonical relbase VA。
 
 `AGENTS.md` 要求源码注释写明对应反编译函数的地址与名字。历史上这些注释混用了
 两套已废弃坐标系（旧 dual 地址、旧 Ghidra 窗口地址），需要按
@@ -57,9 +57,11 @@ def load_funcs():
 
 
 def source_files(directory: Path):
+    if directory.resolve().name == "fdps":
+        return
     for path in sorted([*directory.rglob("*.c"), *directory.rglob("*.h")]):
         parts = path.relative_to(directory).parts[:-1]
-        if any(part in ("third_party", "build") or part.startswith("build-") for part in parts):
+        if parts[:1] == ("fdps",) or any(part in ("third_party", "build") or part.startswith("build-") for part in parts):
             continue
         yield path
 

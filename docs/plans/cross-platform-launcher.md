@@ -54,7 +54,7 @@ Android 使用与项目 SDL3 版本匹配的官方 AAR，通过 Prefab 向 CMake
 | `src/platform/android/` | Gradle 工程、Manifest、Activity、资源导入和必要的 JNI 桥接。 |
 | `src/platform/web/` | 迁入现有 `src/web/` 的 HTML 与 JS、`main.c` 中的 Emscripten 导出入口，以及 Web 特有的文件同步处理。 |
 
-根 CMake 按**目标系统**选择入口和源文件。桌面链接可执行程序，Apple 生成对应应用包，Android 链接可装入 APK 的共享库，Web 保留现有 `.mjs` 和 `.wasm`。保留 `src/main.c` 中的公共游戏启动流程，使平台入口和测试都能调用。交叉编译使用宿主 Python 生成冷数据与启动字形，SDL3、系统库和工具链来自目标 SDK。桌面 CTest、Web 的 Node 测试和设备测试分别注册。
+根 CMake 按**目标系统**选择入口和源文件。桌面链接可执行程序，Apple 生成对应应用包，Android 链接可装入 APK 的共享库，Web 保留现有 `.mjs` 和 `.wasm`。保留 `src/fd2/main.c` 中的公共游戏启动流程，使平台入口和测试都能调用。交叉编译使用宿主 Python 生成冷数据与启动字形，SDL3、系统库和工具链来自目标 SDK。桌面 CTest、Web 的 Node 测试和设备测试分别注册。
 
 迁移时一并更新 CMake 字形生成器扫描的源文件及 `DEPENDS`、直接包含 `launcher.c` 或 `main.c` 的测试、Web 资源复制路径，以及 Windows 发布包的源码白名单。当前白名单会排除 `src/third_party/` 之外的嵌套源码；用打包后的源码和 SDK 做一次离线重建，才能确认新目录随包齐全。平台专用测试驱动归入 `tests/platform/<平台>/`，并同步修改 CTest 和工具引用。[Windows 离线重建](../tools/windows-release.md)
 

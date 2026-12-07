@@ -110,13 +110,90 @@ class ReleaseRecorderTest(unittest.TestCase):
         names = {row["path"] for row in packed["files"]}
         self.assertEqual({name for name in names if name.startswith("bin/")}, {"bin/fd2sdl.exe"})
 
+    def test_fdps_release_binds_target_and_keeps_its_own_rebuild_material(self):
+        for name in package.FDPS_REQUIRED_SOURCE - package.REQUIRED_SOURCE:
+            self.put(self.source / name, b"FDPS source fixture\n")
+        notice = b"[Vorbis](src/third_party/stb/LICENSE.stb)\n"
+        self.put(self.source / package.FDPS_NOTICES, notice)
+        for name in ("src/fdps/FDE.SAV", "src/fdps/PACK.VFS", "src/fdps/audio/track02.ogg"):
+            self.put(self.source / name, b"private data\n")
+        self.put(self.source / "data/static/tables/preparation.json", b"FD2-only source\n")
+        self.target["app_target"] = "fdpssdl"
+        self.rejected()  # FD2 源码快照不得录入 FDPS 构建。
+
+        self.snapshot_file = self.root / "before-fdps-build.json"
+        record.snapshot(self.source, self.snapshot_file, "fdpssdl")
+        self.rejected()  # 记录指向的实际程序尚为 fd2sdl.exe。
+
+        fdps_exe = self.exe.with_name("fdpssdl.exe")
+        self.put(fdps_exe, pe(b"fdps"))
+        self.target["executable"] = str(fdps_exe)
+        self.scan["executable"] = str(fdps_exe)
+        self.scan["executable_sha256"] = package.sha256(fdps_exe.read_bytes())
+        utility = "api-ms-win-crt-utility-l1-1-0.dll"
+        self.scan["direct_imports"].append(utility)
+        self.scan["api_set_contracts"].append(utility)
+        self.rejected()  # FDPS 依赖报告还须列明已支持的 utility 合约。
+        self.scan["api_supported"].append(utility)
+        result = self.run_record()
+        self.assertEqual(result["app_target"], "fdpssdl")
+        self.assertIn(utility, result["system_dependencies"])
+        self.assertEqual(result["runtime_dependencies"], [])
+
+        kit = self.root / "fdps-package"
+        packed = package.package(self.source, self.output, kit)
+        names = {row["path"] for row in packed["files"]}
+        self.assertEqual(packed["app_target"], "fdpssdl")
+        self.assertEqual({name for name in names if name.startswith("bin/")}, {"bin/fdpssdl.exe"})
+        self.assertIn("source/src/common/game_profile.c", names)
+        self.assertNotIn("source/src/fd2/profile.c", names)
+        self.assertIn("source/src/common/audio/audio.c", names)
+        self.assertIn("source/src/common/audio/audio_pcm_capture.c", names)
+        self.assertNotIn("source/src/fd2/audio.c", names)
+        self.assertNotIn("source/src/fd2/audio.h", names)
+        self.assertIn("source/src/common/input/events.c", names)
+        self.assertIn("source/src/common/input/bindings.c", names)
+        self.assertNotIn("source/src/fd2/input.c", names)
+        self.assertNotIn("source/src/fd2/bindings.c", names)
+        self.assertIn("source/src/fdps/session.c", names)
+        self.assertIn("source/src/fdps/session.h", names)
+        self.assertIn("source/src/common/save/save_crypto.c", names)
+        self.assertIn("source/src/common/audio/cdda_vorbis.c", names)
+        self.assertIn("source/src/third_party/stb/stb_vorbis.c", names)
+        self.assertIn("source/CMake/WindowsRelease.cmake", names)
+        self.assertIn("source/data/static/manifest.json", names)
+        self.assertIn("source/data/static/tables/attack.json", names)
+        self.assertIn("source/data/static/tables/fdps_turn_events.json", names)
+        self.assertIn("source/tools/static_data/generate.py", names)
+        self.assertNotIn("source/data/static/tables/preparation.json", names)
+        self.assertNotIn("source/CMake/FD2.cmake", names)
+        self.assertNotIn("source/src/fd2/main.c", names)
+        self.assertTrue(all("nuked" not in name and not name.endswith((".SAV", ".VFS", ".ogg"))
+                            for name in names))
+
+        self.assertEqual((kit / "source" / package.FDPS_NOTICES).read_bytes(), notice)
+        self.assertIn("[Vorbis](source/src/third_party/stb/LICENSE.stb)",
+                      (kit / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8"))
+        rebuild = (kit / "rebuild.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("-DFD_BUILD_FD2=OFF -DFD_BUILD_FDPS=ON", rebuild)
+        self.assertIn("--target fdpssdl", rebuild)
+        self.assertIn('"bin\\fdpssdl.exe" %*', (kit / "play.cmd").read_text(encoding="ascii"))
+
+        result["executable"] = {"path": str(self.exe), "sha256": package.sha256(self.exe.read_bytes())}
+        wrong = self.root / "wrong-executable.json"
+        wrong.write_text(json.dumps(result), encoding="utf-8")
+        rejected = self.root / "rejected-package"
+        with self.assertRaisesRegex(ValueError, "executable does not match"):
+            package.package(self.source, wrong, rejected)
+        self.assertFalse(rejected.exists())
+
     def test_reject_changed_added_or_removed_source_since_snapshot(self):
         cases = ("changed", "added", "removed")
         for case in cases:
             with self.subTest(case=case):
-                main = self.source / "src/main.c"
+                main = self.source / "src/fd2/main.c"
                 old = main.read_bytes()
-                extra = self.source / "src/new_runtime.c"
+                extra = self.source / "src/fd2/new_runtime.c"
                 if case == "changed":
                     main.write_bytes(old + b"changed\n")
                 elif case == "added":
@@ -273,7 +350,8 @@ class ReleaseRecorderTest(unittest.TestCase):
 
     def test_direct_imports_and_virtual_contracts_need_actual_backing(self):
         original = copy.deepcopy(self.scan)
-        for name in ("unresolved-vendor.dll", "api-ms-win-crt-filesystem-l1-1-0.dll"):
+        for name in ("unresolved-vendor.dll", "api-ms-win-crt-filesystem-l1-1-0.dll",
+                     "api-ms-win-crt-utility-l1-1-0.dll"):
             with self.subTest(name=name):
                 self.scan = copy.deepcopy(original)
                 self.scan["direct_imports"].append(name)

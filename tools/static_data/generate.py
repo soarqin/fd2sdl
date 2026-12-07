@@ -570,7 +570,22 @@ def validate_flow_contract(document, contract, script_ids, all_flows):
             visit(flow["entry"])
 
 
-def generate(root: Path, output: Path, check=False):
+def write_outputs(output, check, inputs, outputs):
+    if any(path.read_bytes() != data for path, data in inputs.items()):
+        raise ValueError("static inputs changed during generation")
+    for name, data in outputs.items():
+        path = output / name
+        if path.exists() and path.read_bytes() == data:
+            continue
+        if check:
+            raise ValueError(f"generated file stale/missing: {path}")
+        output.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary.write_bytes(data)
+        temporary.replace(path)
+
+
+def generate(root: Path, output: Path, check=False, attack_terrain_only=False, fdps_only=False):
     if output.resolve().is_relative_to((root / "original_game").resolve()) or output.resolve().is_relative_to((root / "data").resolve()):
         raise ValueError("output must not overwrite source definitions or original_game")
     manifest_path = root / "data/static/manifest.json"
@@ -587,6 +602,28 @@ def generate(root: Path, output: Path, check=False):
     flows_dir = root / "data/static/flows"
     if not isinstance(table_contracts, dict) or not table_contracts or movement_file in table_contracts:
         raise ValueError("invalid table contracts")
+    if attack_terrain_only or fdps_only:
+        path = tables_dir / "attack.json"
+        inputs[path] = path.read_bytes()
+        contracts = table_contracts.get(path.name)
+        if not isinstance(contracts, dict) or not contracts:
+            raise ValueError("invalid attack table contracts")
+        records = project_tables("attack", decode_json(inputs[path]), contracts)
+        terrain = [record for record in records if record["name"] in {
+            "k_terrain_attack_percent", "k_terrain_defense_percent",
+            "k_fdps_extra_terrain_attack_percent", "k_fdps_extra_terrain_defense_percent"}]
+        if len(terrain) != 4 or any(not -100 <= value <= 100 for record in terrain for value in record["values"]):
+            raise ValueError("missing or out-of-range attack terrain coefficients")
+        outputs = {"attack_terrain.inc": render_tables(terrain)}
+        count = len(terrain)
+        if fdps_only:
+            path = tables_dir / "fdps_turn_events.json"
+            inputs[path] = path.read_bytes()
+            events = project_tables(path.stem, decode_json(inputs[path]), table_contracts.get(path.name, {}))
+            outputs[path.stem + ".inc"] = render_tables(events)
+            count += len(events)
+        write_outputs(output, check, inputs, outputs)
+        return count
     table_files = set(table_contracts) | {movement_file}
     actual = {p.name for p in tables_dir.glob("*.json")}
     if actual != table_files:
@@ -645,18 +682,7 @@ def generate(root: Path, output: Path, check=False):
     for name, document in flow_documents.items():
         validate_flow_contract(document, flow_contracts[name], scripts.keys(), all_flows)
     # 全部输入验证成功后才更新任何输出，坏数据不能留下半套新定义。
-    if any(path.read_bytes() != data for path, data in inputs.items()):
-        raise ValueError("static inputs changed during generation")
-    for name, data in outputs.items():
-        path = output / name
-        if path.exists() and path.read_bytes() == data:
-            continue
-        if check:
-            raise ValueError(f"generated file stale/missing: {path}")
-        output.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(path.suffix + ".tmp")
-        temporary.write_bytes(data)
-        temporary.replace(path)
+    write_outputs(output, check, inputs, outputs)
     return len(tables) + len(scripts)
 
 
@@ -665,9 +691,12 @@ def main():
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--check", action="store_true")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--attack-terrain-only", action="store_true", help="Generate only the shared attack terrain coefficients")
+    scope.add_argument("--fdps-only", action="store_true", help="Generate the data used by the standalone FDPS build")
     args = parser.parse_args()
     try:
-        count = generate(args.root, args.output, args.check)
+        count = generate(args.root, args.output, args.check, args.attack_terrain_only, args.fdps_only)
     except (ValueError, OSError, TypeError) as error:
         parser.exit(1, f"static data: {error}\n")
     print(f"static data: {count} validated data arrays")

@@ -60,7 +60,7 @@ def parse_dat(data):
 - **11 个顶层样本均有 4 字节间隙**：`6 + N*4 + 4 == offsets[0]`；不外推为所有嵌套容器的要求。
 - 偏移为**绝对文件偏移**，严格递增。
 - 末条目大小 = `文件大小 - offsets[-1]`。
-- 实现侧以首条目偏移作为表的读取上界，并保留越界／非递增终止规则；不把顶层四字节间隙作为所有嵌套资源的硬性要求。`tests/resource_test.c` 覆盖无间隙合成夹具、11 个原版顶层归档及标题／地形解码兼容性。
+- 实现侧以首条目偏移作为表的读取上界，并保留越界／非递增终止规则；不把顶层四字节间隙作为所有嵌套资源的硬性要求。`tests/fd2/resource_test.c` 覆盖无间隙合成夹具、11 个原版顶层归档及标题／地形解码兼容性。
 
 ### 1.4 各文件清单
 
@@ -100,7 +100,7 @@ def parse_dat(data):
 
 SKIP 和 stride-2 未写位置不是强制置零；新建零底图中才自然表现为零。旧摘要将 SKIP 误写为 RUN，会多读一字节并导致后续数据错位，不能继续使用。
 
-SDL 解码器在写入前校验整条指令跨度，拒绝超行、截断和尾随数据；宽高必须为正。实现和损坏资源回归见 `src/image.c`、`tests/resource_test.c`。原版 19 张图及 500 张合法合成图的局部机器码差分见 [9.5 报告](../reverse-engineering/ida-bytecheck-9.5.md#rle-原版机器码执行对照)，其范围限于像素解码分支，不代表完整合成或全部 BG 条目等价。
+SDL 解码器在写入前校验整条指令跨度，拒绝超行、截断和尾随数据；宽高必须为正。实现和损坏资源回归见 `src/fd2/image.c`、`tests/fd2/resource_test.c`。原版 19 张图及 500 张合法合成图的局部机器码差分见 [9.5 报告](../reverse-engineering/ida-bytecheck-9.5.md#rle-原版机器码执行对照)，其范围限于像素解码分支，不代表完整合成或全部 BG 条目等价。
 
 调色板与图像流分离：
 
@@ -253,7 +253,7 @@ SDL 运行时使用 `fd2_field_unit` 保留原版 `DAT_00003a45` 的 0x50 字节
 
 原版阶段顺序由 `field_turn_cycle_run @0x3f51f` 确认为 side 2（玩家）→ side 1 → side 0（敌方）→ 回合数加一。stage 0 与 stage 31 的四条有效记录均为 `(turn,action,phase)=(3,0,1),(4,1,0),(5,2,0),(6,3,1)`。SDL stage 0 先事务化提交 action `0..3` 的持久状态：action 0 依次加入 group 3/7 并执行 script 7/8，action 1 加入 group 4 并执行 script 3，action 2 加入 group 5 并执行 script 4，action 3 加入 group 6 并执行 script 6；任何分组或脚本校验失败都会回滚单位表和镜头。交互演出再从 notice 保存的提交前单位数、镜头和焦点建立临时 session，逐格重放镜头与移动：action 0 先加入 group 3、再平移镜头并播放 FDTXT fragment 11，随后加入 group 7、播放 fragment 3；action 1/2/3 播放 fragment 4/5/6；只有原版调用 `field_actor_group_arrival_effect @0x57bad` 的 action 1/2 使用 FDOTHER[9] 的 12 帧 LMI1，action 0/3 直接显示新增 group。演出终态必须逐记录匹配已提交单位表，成功后清除 `presentation_deferred`；未知 action 继续安全失败。
 
-stage 0 的初始单位顺序为 4 名玩家，再加入模板 group 1 和 group 2，各 4 名敌军。`field_actor_group_append @0x35d6c` 按模板 byte `0x15` 选择 group，并为每个模板调用 `field_unit_stage_template_append @0x35e6e`；后者是已确认的通用 stage 单位构造器，会填写身份、装备、基础属性、HP/MP 和移动字段，再调用战斗派生重算。此前 `apply_stage0_baseline()` 只是捕获样本，现已由 `src/field_unit_base.c` 的通用表驱动派生替代。
+stage 0 的初始单位顺序为 4 名玩家，再加入模板 group 1 和 group 2，各 4 名敌军。`field_actor_group_append @0x35d6c` 按模板 byte `0x15` 选择 group，并为每个模板调用 `field_unit_stage_template_append @0x35e6e`；后者是已确认的通用 stage 单位构造器，会填写身份、装备、基础属性、HP/MP 和移动字段，再调用战斗派生重算。此前 `apply_stage0_baseline()` 只是捕获样本，现已由 `src/fd2/field_unit_base.c` 的通用表驱动派生替代。
 
 战场底图映射：
 
@@ -280,7 +280,7 @@ base_frame  = frames[terrain_id]
 - `field_earthquake_effect @0x4673b` 调用 `field_view_render_scaled @0x44776` 构造 3 帧。`DS:0x2096..0x20b6` 确认的 `(x_offset,y_offset,step)` 为 `(72,-128,128)`、`(128,128,131)`、`(0,0,128)`；播放顺序是 `0,1,2,1` 循环 60 帧。
 - 绘制顺序是基础地形及范围 LUT → FDOTHER[1] 选择框 → 单位 → 经过同一 LUT 的 FDSHAP 遮挡层。因此选择框可被单位和树冠遮挡；原版没有 SDL 旧实现中的稀疏范围内框或路径十字。
 
-本地 DOSBox 第一关实机截图与 SDL 截图确认，frame 0 位于所选单位下方，移动范围表现为地形本身的循环色调变化；SDL 实现位于 `src/field_visual.[ch]` 和 `src/field_game.c`。
+本地 DOSBox 第一关实机截图与 SDL 截图确认，frame 0 位于所选单位下方，移动范围表现为地形本身的循环色调变化；SDL 实现位于 `src/fd2/field_visual.[ch]` 和 `src/fd2/field_game.c`。
 
 普通场景的单位由`sub_127E0 @0x127e0`按单actor绘制，上移6px；全表caller另处理地形遮挡。COMMAND的`field_command_menu_draw @0x179d5`在四向图标之后仅重画当前actor，不再重铺遮挡层，所以其头部覆盖上方图标末6行。SDL共用一个单actor函数供全表与COMMAND调用，最后仍按312×192视区裁边。
 

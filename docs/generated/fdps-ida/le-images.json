@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "images": [
+    {
+      "executable": "FDPS.EXE",
+      "sha256": "22f93aefce021d5baded7e44b4187f4bee53930d84fa0840b77dee071b805c55",
+      "le_header_offset": 10832,
+      "data_pages_file_offset": 61952,
+      "entry": 275096,
+      "fixup_records": 6850,
+      "record_kinds": {
+        "07/00": 5959,
+        "07/10": 890,
+        "02/00": 1
+      },
+      "fixup_sources": 6845,
+      "objects": [
+        {
+          "index": 1,
+          "relbase": 65536,
+          "virtual_size": 293984,
+          "raw_sha256": "da5e7d7796ec1f82673efbdcd2fc300a479d30beb69be12559c88ed436a2d295",
+          "relocated_sha256": "56e1cb8ec81248fa3d14012295cca576eee51bc36ab35ff493c6e787057e55b2"
+        },
+        {
+          "index": 2,
+          "relbase": 393216,
+          "virtual_size": 50112,
+          "raw_sha256": "7c292109447403b3a55b5f92554fcac8497bafa556c13babf8382d568c0763e2",
+          "relocated_sha256": "4d961ef7c2a25040586a00960283b8f5cf3d2eb0eaffa1f95b8dc231fd223307"
+        },
+        {
+          "index": 3,
+          "relbase": 458752,
+          "virtual_size": 84,
+          "raw_sha256": "ec8ae368cd721d93cc2e1f63291cef09bd4f629070176a1f64a3df8afe51d835",
+          "relocated_sha256": "ec8ae368cd721d93cc2e1f63291cef09bd4f629070176a1f64a3df8afe51d835"
+        }
+      ]
+    },
+    {
+      "executable": "FD.EXE",
+      "sha256": "723e6d9be364657646b0c92074dfe8704775b4b3e50be9f46ac92191cd60a3b2",
+      "le_header_offset": 10832,
+      "data_pages_file_offset": 29184,
+      "entry": 74368,
+      "fixup_records": 2458,
+      "record_kinds": {
+        "07/00": 2306,
+        "07/10": 152
+      },
+      "fixup_sources": 2458,
+      "objects": [
+        {
+          "index": 1,
+          "relbase": 65536,
+          "virtual_size": 84137,
+          "raw_sha256": "0161cd2bbd101357d80c1bd33a472bf384ba65ceffed1be38ce27e34b2c9a485",
+          "relocated_sha256": "24a32a3e01650268b777bbf7352fa81324a0fc43049df33c0f55970c80404ec1"
+        },
+        {
+          "index": 2,
+          "relbase": 196608,
+          "virtual_size": 15440,
+          "raw_sha256": "193b55ac1607d90fa8f2d30a4629c88d5ecb82b8b62d338fae751257e54abe36",
+          "relocated_sha256": "19ea9d2d2f30d0743bc098cd4699f37c2e23fd39af8e8904b46fcad954bb3de4"
+        }
+      ]
+    }
+  ]
+}

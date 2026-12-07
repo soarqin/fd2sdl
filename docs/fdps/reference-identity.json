@@ -1,0 +1,177 @@
+{
+  "schema": "fdps-reference-identity-v1",
+  "observed_on": "2026-12-01",
+  "platform": "Windows x64",
+  "installation_path": "D:\\DOS\\FDPS",
+  "config_path": "D:\\DOS\\fdps.conf",
+  "config": {
+    "sha256": "52d0464f7f9db4749ab613a87795c6093d5109db362e8ef8bbf58c6d590a7d70",
+    "size": 92
+  },
+  "disc": {
+    "1": {
+      "audio_track_count": 21,
+      "audio_tracks": [
+        2,
+        22
+      ],
+      "bin": {
+        "sha256": "65154479fe8ee664d0fab48776c2a3032fa0ebb31e6bafbfd0f0ad6f123e63bd",
+        "size": 533962800
+      },
+      "cue": {
+        "sha256": "183b1c5dd81c7dc1dbbb5d35a8713e26dc4e1000c2d7995004ab4f5c75a8e861",
+        "size": 932
+      },
+      "installation_matches": [
+        "FDPS.EXE",
+        "FD.EXE"
+      ],
+      "iso_root_files": 32,
+      "pack": {
+        "entries": 24,
+        "overlays": {
+          "FDE.EXE": "9acbf6f8c96a609c97ae98c6a234633bea174e99718598a96b4993fb6adeeae6",
+          "FDE.SAV": "975b06d7a3c2cecb18c6fa246b8380b00f35884c65b0bf4604f2ddc08e6e2e47",
+          "FIELD.VFS": "152e8f6b1066909910fff495ac88a949fddde5249f037e2a880d048afe490419",
+          "ICONANI.VFS": "fbbb3541a6425086cd32be741b4ded8c854f0baf255b81017f0201f44aac48b4"
+        },
+        "pass_disc": 1,
+        "sha256": "5dbfe9d4213df5976efc7c8fa414f7a4cebfe459a66094d537809995d6500c5b",
+        "size": 82658897
+      },
+      "volume": "DISK_1"
+    },
+    "2": {
+      "audio_track_count": 15,
+      "audio_tracks": [
+        2,
+        16
+      ],
+      "bin": {
+        "sha256": "a9ccb98f4be4fd59b8a8c864e4aa719d7db085722c8dad684e698cd75857af52",
+        "size": 659223264
+      },
+      "cue": {
+        "sha256": "6d1ba60804926d411628d2c49ca656843f4661c9c6350bd611a902fefefb9908",
+        "size": 686
+      },
+      "installation_matches": [
+        "FD.EXE"
+      ],
+      "iso_root_files": 9,
+      "pack": {
+        "entries": 24,
+        "overlays": {
+          "FDE.EXE": "c31df46504155eb1af562cd0721127352591e45f86ba6133257ac4b5fd81d9d9",
+          "FDE.SAV": "5fa9d7a404e02f7fca8bd91ac72123b65de982f92a3b17bdadc5126c9a14387a",
+          "FIELD.VFS": "925305f97c776055640bad9a551bd57e67542011256f00098362cefad668e4f4",
+          "ICONANI.VFS": "b4d2bf8f8e06577330b03083d114b84bdc6af28438bebd8e166d91e53f5622e0"
+        },
+        "pass_disc": 2,
+        "sha256": "213189b99f8bac2d9197a3fee0e0382d9a39c8623b11796abbf9c778c93dcb05",
+        "size": 82658243
+      },
+      "pack1": {
+        "type": "ARJ",
+        "member": "ARCHIVE.RAR",
+        "encrypted": true,
+        "headers_crc32": ["1dc2e840", "6371c346"],
+        "sha256": "65112a769658f784c3b195f9a103d701e2b5cea1cb5426e22c2571717cbd3dba",
+        "size": 139466029
+      },
+      "volume": ""
+    }
+  },
+  "installation": {
+    "BACKGRND.VFS": {
+      "entries": 63,
+      "sha256": "933364b885b2f82f793abe62dc4d191ddada1df7f188a0ab6b450b0fdf7d3e13",
+      "size": 1421083,
+      "table_offset": 35
+    },
+    "DIG.INI": {
+      "sha256": "517aeb64053a30455bef0c2c937e0c347237226575bb7264d79907f58a069e00",
+      "size": 217
+    },
+    "Disk.No": {
+      "sha256": "14eee859a1913245182290fdbbda72be600b38d87d06de156921e0ece5868324",
+      "size": 14
+    },
+    "FACE.CEL": {
+      "frames": 160,
+      "height": 100,
+      "kind": 2,
+      "sha256": "af472935ec8a1f51ca7281ad4761614671150755a0cc72b6fdfb71fbfffc5fcd",
+      "size": 679928,
+      "table_offset": 15,
+      "width": 125
+    },
+    "FD.EXE": {
+      "sha256": "723e6d9be364657646b0c92074dfe8704775b4b3e50be9f46ac92191cd60a3b2",
+      "size": 125183
+    },
+    "FDE.SAV": {
+      "plain_checksum": "0x002f8831",
+      "sha256": "81792f9b0f6af70eedfdcad354b452ec308ee9bad4f45725da703fd1cde4b0cf",
+      "size": 22987
+    },
+    "FDPS.EXE": {
+      "sha256": "22f93aefce021d5baded7e44b4187f4bee53930d84fa0840b77dee071b805c55",
+      "size": 373301
+    },
+    "FIELD.VFS": {
+      "entries": 223,
+      "font_bytes": 57344,
+      "sha256": "bc2b02e7aea399c46868a00abcb7a2a63fe4b8b8442393fe3f4416206f233d3d",
+      "size": 249545,
+      "table_offset": 35,
+      "text_entries": 66
+    },
+    "FIELD1.VFS": {
+      "entries": 201,
+      "sha256": "48346de5ea4d96749c0b6a424bfc57db5d5f29d2850c966cacfccd09c0f0e5d5",
+      "size": 8934513,
+      "table_offset": 35
+    },
+    "FIELD2.VFS": {
+      "entries": 131,
+      "sha256": "2d86bc5df12df92ed58cdf65c750d09a11b9e91e2b27268bbcea897bc7ea9cae",
+      "size": 112350,
+      "table_offset": 35
+    },
+    "FIGACT.VFS": {
+      "entries": 91,
+      "sha256": "b90e79cc75d16f84f824de7a541ca8c785a27fc8e886060a72b03420be18e18c",
+      "size": 22632235,
+      "table_offset": 35
+    },
+    "FIGHT.VFS": {
+      "entries": 140,
+      "sha256": "8f5f4547a2670d393ee05abb311b5b3b3320d7d5ee0e70b150c7228db61f70ce",
+      "size": 15136893,
+      "table_offset": 35
+    },
+    "ICON.CEL": {
+      "frames": 1920,
+      "height": 24,
+      "kind": 2,
+      "sha256": "e81576d624db3b56ac2e4c6e5ba787c320eb7c4151c21ca1c197043744545e41",
+      "size": 630141,
+      "table_offset": 15,
+      "width": 24
+    },
+    "ICONANI.VFS": {
+      "entries": 133,
+      "sha256": "8628d6298a41aa04309d9ec01d1c17b6031dae8bc267d04edc5cfbf789840c46",
+      "size": 4718103,
+      "table_offset": 35
+    },
+    "MISC.VFS": {
+      "entries": 208,
+      "sha256": "f7514e11e88893903801ddd6c5e8ab9c9915a8508f41ec00937f36254829fd28",
+      "size": 27398923,
+      "table_offset": 35
+    }
+  }
+}

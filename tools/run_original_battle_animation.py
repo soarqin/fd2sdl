@@ -96,12 +96,13 @@ def parse_job(text):
     return row
 
 class OwnedHelper:
-    def __init__(self,driver,arguments,work,label,record):
+    def __init__(self, driver, arguments, work, label, record, *, max_ms=CAPTURE_MAX_MS):
         self.driver,self.arguments,self.work,self.label,self.record=Path(driver),list(arguments),Path(work),label,record
+        self.job_timeout_ms = max(CAPTURE_MAX_MS, max_ms) + 15000
         self.process=None;self.streams=[]
     def start(self):
         stdout=self.work/(self.label+".stdout.json");stderr=self.work/(self.label+".stderr.log")
-        command=[str(self.driver),"run-job",str(CAPTURE_MAX_MS+15000),*map(str,self.arguments)]
+        command = [str(self.driver), "run-job", str(self.job_timeout_ms), *map(str, self.arguments)]
         try:
             self.streams.append(stdout.open("wb"));self.streams.append(stderr.open("wb"))
             self.process=subprocess.Popen(command,stdout=self.streams[0],stderr=self.streams[1],

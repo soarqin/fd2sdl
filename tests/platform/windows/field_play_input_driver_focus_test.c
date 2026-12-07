@@ -137,8 +137,8 @@ static int fake_fprintf(FILE *stream,const char *format,...) {
 
 int fd2_capture_window(HWND window, const char *path) { (void)window; (void)path; return -1; }
 int fd2_capture_window_series(HWND window, DWORD pid, const wchar_t *directory,
-                              unsigned long ms, unsigned long interval) {
-    (void)window; (void)pid; (void)directory; (void)ms; (void)interval; return -1;
+                              unsigned long ms, unsigned long interval, unsigned long frame_limit) {
+    (void)window; (void)pid; (void)directory; (void)ms; (void)interval; (void)frame_limit; return -1;
 }
 
 static void reset(void) {
@@ -172,6 +172,12 @@ static int precise_hold_contract(InputTarget *target) {
         (unsigned long long)posted_down_qpc,(unsigned long long)posted_up_qpc);
     CHECK(strstr(last_receipt,expected) && strstr(last_receipt,"\"down_tick_ms\":") &&
         strstr(last_receipt,"\"up_tick_ms\":"));
+
+    reset();
+    CHECK(tap_keys_duration(target,&key,1u,0,0,0,4u)==0);
+    CHECK(down_count==1 && up_count==1 && closed==1 && !sleep150);
+    CHECK(posted_up_qpc-posted_down_qpc>=4000 && posted_up_qpc-posted_down_qpc<5000);
+    CHECK(strstr(last_receipt,"\"qpc_valid\":true"));
 
     reset();const WORD chord[]={VK_SHIFT,VK_F1};
     CHECK(tap_keys_duration(target,chord,2u,0,0,0,166u)==0 && down_count==2 && up_count==2);
@@ -231,7 +237,7 @@ int main(void) {
     LPARAM down, up;
     reset();
     WORD held=VK_DOWN;
-    CHECK(tap_keys_duration(&target,&held,1u,0,0,0,149u)==-1 && !down_count && closed);
+    CHECK(tap_keys_duration(&target,&held,1u,0,0,0,0)==-1 && !down_count && closed);
     reset();
     CHECK(tap_keys_duration(&target,&held,1u,0,0,0,3001u)==-1 && !down_count && closed);
     reset();

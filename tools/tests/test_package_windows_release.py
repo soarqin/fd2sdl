@@ -83,9 +83,13 @@ class ReleasePackageTest(unittest.TestCase):
         self.put(self.source / "original_game/FD2.SAV", b"private save")
         self.put(self.source / "original_game/FDOTHER.DAT", b"private resource")
         self.put(self.source / "src/Release/SDL3.dll", pe(b"unrelated DLL"))
+        self.put(self.source / "CMake/FDPS.cmake", b"FDPS desktop target")
+        self.put(self.source / "src/fdps/launcher.c", b"FDPS setup")
         result = self.run_package()
         paths = {row["path"] for row in result["files"]}
-        self.assertIn("source/src/launcher/launcher.c", paths)
+        self.assertIn("source/src/fd2/launcher.c", paths)
+        self.assertIn("source/src/common/save/save_crypto.c", paths)
+        self.assertIn("source/src/common/save/save_crypto.h", paths)
         self.assertIn("source/src/platform/app.h", paths)
         self.assertIn("source/src/platform/windows/files.c", paths)
         self.assertIn("source/src/third_party/nukedopl3.c", paths)
@@ -94,7 +98,10 @@ class ReleasePackageTest(unittest.TestCase):
         self.assertIn("source/tools/static_data/generate.py", paths)
         self.assertIn("source/tools/static_data/table_schema.py", paths)
         self.assertIn("source/CMakeLists.txt", paths)
-        self.assertIn("source/CMake/Application.cmake", paths)
+        self.assertIn("source/CMake/FD2.cmake", paths)
+        self.assertIn("source/CMake/Setup.cmake", paths)
+        self.assertNotIn("source/CMake/FDPS.cmake", paths)
+        self.assertFalse(any(path.startswith("source/src/fdps/") for path in paths))
         self.assertNotIn("source/CMake/Tests.cmake", paths)
         self.assertIn("sdk/sdl/lib/SDL3-static.lib", paths)
         self.assertIn("sdk/sdl/include/SDL3/SDL.h", paths)
@@ -103,6 +110,7 @@ class ReleasePackageTest(unittest.TestCase):
         rebuild = (self.output / "rebuild.ps1").read_text(encoding="utf-8-sig")
         self.assertIn('cmake -S "$kit/source"', rebuild)
         self.assertIn("-DBUILD_TESTING=OFF", rebuild)
+        self.assertIn("-DFD_BUILD_FD2=ON -DFD_BUILD_FDPS=OFF", rebuild)
         self.assertIn("-DFETCHCONTENT_FULLY_DISCONNECTED=ON", rebuild)
         self.assertIn("$kit/sdk/sdl/lib/cmake/SDL3", rebuild)
         self.assertFalse(result["offline_rebuild_verified_by_packager"])
@@ -136,18 +144,30 @@ class ReleasePackageTest(unittest.TestCase):
 
     def test_source_whitelist_excludes_tests_build_decomp_and_capture(self):
         for name in ["tests/capture.png", "tests/local_test.c", "CMake/Tests.cmake", "build/windows/fake.c",
-                     "docs/generated/ida-canonical/decomp.c", "src/capture.wav", "src/local.bin"]:
+                     "docs/generated/ida-canonical/decomp.c", "src/capture.wav", "src/local.bin", "src/local.c",
+                     "src/common/save/track02.ogg", "tools/fdps/dump_cd_audio.py",
+                     "src/common/audio/cdda_vorbis.c", "src/third_party/stb/stb_vorbis.c",
+                     "src/third_party/stb/LICENSE.stb", "src/fdps/profile.c", "CMake/CDDA.cmake"]:
             self.put(self.source / name, b"not runtime source")
         names = {row["path"] for row in release.source_inventory(self.source)}
         self.assertTrue(release.REQUIRED_SOURCE <= names)
+        self.assertIn("src/common/game_profile.c", names)
+        self.assertIn("src/fd2/profile.c", names)
         self.assertFalse(any("tests/" in name or "build-win/" in name or "generated/" in name for name in names))
+        self.assertNotIn("src/local.c", names)
+        self.assertNotIn("src/common/save/track02.ogg", names)
+        self.assertNotIn("tools/fdps/dump_cd_audio.py", names)
+        self.assertNotIn("src/common/audio/cdda_vorbis.c", names)
+        self.assertNotIn("src/fdps/profile.c", names)
+        self.assertNotIn("CMake/CDDA.cmake", names)
+        self.assertFalse(any(name.startswith("src/third_party/stb/") for name in names))
 
     def test_reject_debug_configuration(self):
         self.manifest["configuration"] = "Debug"
         self.rejected()
 
     def test_reject_changed_source_before_creating_output(self):
-        self.put(self.source / "src/main.c", b"changed after Release build")
+        self.put(self.source / "src/fd2/main.c", b"changed after Release build")
         self.rejected()
 
     def test_reject_resource_smuggled_into_source_manifest(self):
@@ -255,7 +275,7 @@ class ReleasePackageTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release._relative(name)
         with self.assertRaises(ValueError):
-            release._rebuild("lib/cmake/SDL3", "Visual Studio 18 2026'; unsafe")
+            release._rebuild("lib/cmake/SDL3", "Visual Studio 18 2026'; unsafe", "fd2sdl")
 
 
 if __name__ == "__main__":

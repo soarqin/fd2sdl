@@ -1,0 +1,112 @@
+/* VFS 1.00 未压缩目录，依据 docs/fdps/data-formats.md 的样本核验。 */
+#include "vfs.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+static uint32_t read_le32(const unsigned char *bytes) {
+    return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) |
+           ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
+}
+
+static int upper(int c) {
+    return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c;
+}
+
+static int compare_name(const char *a, const char *b) {
+    while (*a && *b && upper(*a) == upper(*b)) { a++; b++; }
+    return upper((unsigned char)*a) - upper((unsigned char)*b);
+}
+
+static int by_name(const void *left, const void *right) {
+    const fdps_vfs_entry *a = left, *b = right;
+    return compare_name(a->name, b->name);
+}
+
+static int by_offset(const void *left, const void *right) {
+    const fdps_vfs_entry *a = left, *b = right;
+    return (a->offset > b->offset) - (a->offset < b->offset);
+}
+
+static int read_entry(FILE *file, fdps_vfs_entry *entry, uint64_t start, uint64_t size) {
+    unsigned char raw[26];
+    if (fread(raw, 1, sizeof(raw), file) != sizeof(raw)) return -1;
+    const unsigned char *end = memchr(raw, 0, 13);
+    if (!end || end == raw || raw[21]) return -1;
+    for (const unsigned char *p = raw; p < end; p++)
+        if (*p < 32 || *p > 126 || *p == '/' || *p == '\\' || *p == ':') return -1;
+    entry->size = read_le32(raw + 17);
+    entry->offset = read_le32(raw + 22);
+    if (entry->size != read_le32(raw + 13) || entry->offset < start ||
+        (uint64_t)entry->offset + entry->size > size) return -1;
+    size_t length = (size_t)(end - raw);
+    memcpy(entry->name, raw, length);
+    entry->name[length] = 0;
+    return 0;
+}
+
+static int open_region(fdps_vfs *index, FILE *file, const fdps_vfs_entry *container) {
+    unsigned char header[11];
+    if (!index || index->entries || index->count || !file || fseek(file, 0, SEEK_END) != 0)
+        return -1;
+    long file_size = ftell(file);
+    if (file_size < 0) return -1;
+    uint32_t base = container ? container->offset : 0;
+    uint64_t size = container ? container->size : (uint64_t)file_size;
+    if (size < sizeof(header) || (uint64_t)base + size > (uint64_t)file_size ||
+        fseek(file, (long)base, SEEK_SET) != 0 ||
+        fread(header, 1, sizeof(header), file) != sizeof(header) ||
+        memcmp(header, "VFS\x01\0", 5)) return -1;
+    long directory = (long)header[5] | ((long)header[6] << 8);
+    uint32_t count = read_le32(header + 7);
+    uint64_t start = (uint64_t)directory + (uint64_t)count * 26u;
+    if (directory < (long)sizeof(header) || start > size ||
+        (uint64_t)count * sizeof(fdps_vfs_entry) > SIZE_MAX ||
+        fseek(file, (long)base + directory, SEEK_SET) != 0) return -1;
+    if (!count) return 0;
+
+    fdps_vfs_entry *entries = malloc((size_t)count * sizeof(*entries));
+    if (!entries) return -1;
+    for (uint32_t i = 0; i < count; i++)
+        if (read_entry(file, &entries[i], start, size) != 0) goto invalid;
+    qsort(entries, count, sizeof(*entries), by_offset);
+    for (uint32_t i = 0; i < count; i++) {
+        fdps_vfs_entry *entry = &entries[i];
+        if (entry->size) {
+            if (entry->offset < start) goto invalid;
+            start = (uint64_t)entry->offset + entry->size;
+        }
+        if (entry->offset > UINT32_MAX - base) goto invalid;
+        entry->offset += base;
+    }
+    qsort(entries, count, sizeof(*entries), by_name);
+    for (uint32_t i = 1; i < count; i++)
+        if (by_name(&entries[i - 1], &entries[i]) == 0) goto invalid;
+    *index = (fdps_vfs){entries, count};
+    return 0;
+
+invalid:
+    free(entries);
+    return -1;
+}
+
+int fdps_vfs_open(fdps_vfs *index, FILE *file) {
+    return open_region(index, file, NULL);
+}
+
+int fdps_vfs_open_nested(fdps_vfs *index, FILE *file, const fdps_vfs_entry *container) {
+    return container ? open_region(index, file, container) : -1;
+}
+
+void fdps_vfs_close(fdps_vfs *index) {
+    if (!index) return;
+    free(index->entries);
+    *index = (fdps_vfs){0};
+}
+
+const fdps_vfs_entry *fdps_vfs_find(const fdps_vfs *index, const char *name) {
+    if (!index || !name) return NULL;
+    for (size_t i = 0; i < index->count; i++)
+        if (compare_name(index->entries[i].name, name) == 0) return &index->entries[i];
+    return NULL;
+}

@@ -617,11 +617,12 @@ def generate(root: Path, output: Path, check=False, attack_terrain_only=False, f
         outputs = {"attack_terrain.inc": render_tables(terrain)}
         count = len(terrain)
         if fdps_only:
-            path = tables_dir / "fdps_turn_events.json"
-            inputs[path] = path.read_bytes()
-            events = project_tables(path.stem, decode_json(inputs[path]), table_contracts.get(path.name, {}))
-            outputs[path.stem + ".inc"] = render_tables(events)
-            count += len(events)
+            for name in ("fdps_turn_events", "fdps_village"):
+                path = tables_dir / (name + ".json")
+                inputs[path] = path.read_bytes()
+                records = project_tables(name, decode_json(inputs[path]), table_contracts.get(path.name, {}))
+                outputs[name + ".inc"] = render_tables(records)
+                count += len(records)
         write_outputs(output, check, inputs, outputs)
         return count
     table_files = set(table_contracts) | {movement_file}

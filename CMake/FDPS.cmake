@@ -9,7 +9,8 @@ add_library(fdps_fmv STATIC src/fdps/fmvideo.c src/fdps/saf_playback.c)
 target_link_libraries(fdps_fmv PUBLIC fdps_wav fd_afm fd_vga_core)
 
 set(fdps_data_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/fdps")
-set(fdps_data "${fdps_data_dir}/attack_terrain.inc" "${fdps_data_dir}/fdps_turn_events.inc")
+set(fdps_data "${fdps_data_dir}/attack_terrain.inc" "${fdps_data_dir}/fdps_turn_events.inc"
+    "${fdps_data_dir}/fdps_village.inc")
 add_custom_command(OUTPUT ${fdps_data}
     COMMAND ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tools/static_data/generate.py"
         --root "${PROJECT_SOURCE_DIR}" --output "${fdps_data_dir}" --fdps-only
@@ -19,6 +20,7 @@ add_custom_command(OUTPUT ${fdps_data}
         "${PROJECT_SOURCE_DIR}/data/static/manifest.json"
         "${PROJECT_SOURCE_DIR}/data/static/tables/attack.json"
         "${PROJECT_SOURCE_DIR}/data/static/tables/fdps_turn_events.json"
+        "${PROJECT_SOURCE_DIR}/data/static/tables/fdps_village.json"
     VERBATIM)
 add_library(fdps_save STATIC src/fdps/save.c src/fdps/resume.c src/fdps/session.c src/fdps/opening.c src/common/save/save_crypto.c
     ${fdps_data})

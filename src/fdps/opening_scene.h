@@ -121,6 +121,7 @@ bool fdps_opening_scene_field_round_rest(fdps_opening_scene *scene, const fdps_f
                                         const fdps_saved_unit *actors, const unsigned *slots, size_t count,
                                         unsigned clock, uint8_t *pixels);
 bool fdps_opening_scene_cure_status(fdps_opening_scene *scene, int x, int y, unsigned tick, uint8_t *pixels);
+bool fdps_opening_scene_spell_miss(fdps_opening_scene *scene, int x, int y, unsigned tick, uint8_t *pixels);
 void fdps_opening_scene_begin_range(fdps_opening_scene *scene);
 void fdps_opening_scene_menu_palette(uint8_t palette[VGA_PALETTE_SIZE], unsigned phase);
 bool fdps_opening_scene_seed_title_resume(fdps_opening_scene *scene, const fdps_resume_state *state);
@@ -143,6 +144,10 @@ typedef struct {
     bool transition;
 } fdps_village_frame;
 bool fdps_opening_scene_load_village(fdps_opening_scene *scene);
+bool fdps_opening_scene_draw_revival(fdps_opening_scene *scene, const fdps_active_snapshot *party,
+                                     const uint16_t costs[FDPS_SAVE_ROSTER_CAPACITY], unsigned clock, uint8_t *pixels);
+bool fdps_opening_scene_draw_manual_save(fdps_opening_scene *scene, const fdps_manual_slot *slots,
+                                         unsigned selected, unsigned clock, uint8_t *pixels);
 void fdps_opening_scene_unload_village(fdps_opening_scene *scene);
 bool fdps_opening_scene_draw_village(const fdps_opening_scene *scene, uint8_t icon,
                                      fdps_village_frame frame, uint8_t *pixels);
@@ -154,6 +159,11 @@ bool fdps_opening_scene_shop_stock(const fdps_opening_scene *scene, const fdps_v
                                    unsigned first, unsigned selection, unsigned clock, uint8_t *pixels);
 bool fdps_opening_scene_shop_members(const fdps_opening_scene *scene, const fdps_active_snapshot *party,
                                      unsigned first, unsigned selection, unsigned clock, uint8_t *pixels);
+bool fdps_opening_scene_church_ranks(const fdps_opening_scene *scene, const fdps_active_snapshot *party,
+                                     const uint8_t *members, const fdps_saved_unit *ranks, unsigned count,
+                                     unsigned selection, unsigned clock, uint8_t *pixels);
+bool fdps_opening_scene_church_growth(const fdps_opening_scene *scene, const fdps_saved_unit *before,
+                                      const fdps_saved_unit *after, unsigned page, uint8_t *pixels);
 bool fdps_opening_scene_shop_equipment(const fdps_opening_scene *scene, const fdps_active_snapshot *party,
                                        const fdps_village_equipment *equipment, unsigned first,
                                        unsigned selection, unsigned clock, uint8_t *pixels);

@@ -204,22 +204,23 @@ def stationary_shadows(install, misc, dac, plane, stage, camera, sprites):
     return patches
 
 
-def shadow_blender(dac):
+def shadow_blender(dac, weight=6):
     palette = tuple(zip(dac[::3], dac[1::3], dac[2::3]))
 
     @cache
     def mixed(source, ground):
-        # sub_5761B blends the shadow with weight 6/16 before the RGB lookup.
-        target = tuple(4 * ((6 * (src >> 2) + 10 * (dst >> 2)) // 16)
+        # sub_5761B blends RGB components at the given weight before the RGB lookup.
+        target = tuple(4 * ((weight * (src >> 2) + (16 - weight) * (dst >> 2)) // 16)
                        for src, dst in zip(palette[source], palette[ground]))
         return min(range(256), key=lambda i: sum((c - t) ** 2 for c, t in zip(palette[i], target)))
 
     return mixed
 
 
-def still_field_poses(install, stage, camera, cursor, actors, plane, foreground=None):
+def still_field_poses(install, stage, camera, cursor, actors, plane, foreground=None, *,
+                      clock_steps=False, ground_transform=None):
     """Recompose stationary slots in a recorded field viewport."""
-    assert stage in (2, 21, 29) and len(actors) % 80 == 0
+    assert stage in (2, 21, 26, 29) and len(actors) % 80 == 0
     data = (install / "MISC.VFS").read_bytes()
     misc = dict(archived_entries(data, "MISC.VFS", ".CEL"))
     dac = dict(archived_entries(data, "MISC.VFS", ".PAL"))["MISC.VFS/FDE.PAL"]
@@ -255,10 +256,12 @@ def still_field_poses(install, stage, camera, cursor, actors, plane, foreground=
             tx, sx = divmod(x + bx - 4, 24)
             ty, sy = divmod(y + by - 4, 24)
             index = frame(3, background_tile(tx, ty)).getpixel((sx, sy))
-        return index
+        return index if ground_transform is None else ground_transform(x, y, index)
 
     # sub_2D240 renders all shadows, then all sprites, in slot order. sub_2CDA0
     # steps through 0,1,2,1 and can advance between the two passes.
+    ticks = range(16) if clock_steps else range(3)
+    phases = [((0, 1, 2, 1)[tick // 4] if clock_steps else tick) for tick in ticks]
     pixels = {}
     for kind in range(2):
         for offset in range(0, len(actors), 80):
@@ -270,17 +273,23 @@ def still_field_poses(install, stage, camera, cursor, actors, plane, foreground=
             if kind == 0 and (translucent or icon in (60, 61, 62, 142)):
                 continue
             fixed = bool(flags & 128)
-            unsupported = step or translucent or any(record[0x22:0x28]) or (kind == 1 and fixed)
+            locked = bool(record[0x26])
+            unsupported = (step or translucent or any(record[0x22:0x26]) or record[0x27] or
+                           (locked and not clock_steps) or (kind == 1 and fixed))
             start = 12 * icon + 3 * facing if kind else 0
-            art = [frame(kind, start + (1 if fixed else phase)) for phase in range(3)]
+            # sub_2CDA0 @0x2cf2c fixes frame zero and adds the clock parity to X for action lock.
+            art = [(frame(kind, start + (1 if fixed else 0 if locked and clock_steps else phase)),
+                    (tick & 1) if locked and clock_steps else 0) for tick, phase in zip(ticks, phases, strict=True)]
             left, top = 4 + 24 * x - cx, 24 * y - cy - 2 * kind
             for sy in range(max(0, 4 - top), min(24, 196 - top)):
-                for sx in range(max(0, 4 - left), min(24, 316 - left)):
-                    indices = tuple(image.getpixel((sx, sy)) for image in art)
+                for sx in range(max(0, 4 - left), min(24 + (locked and clock_steps), 316 - left)):
+                    indices = tuple(image.getpixel((sx - dx, sy)) if 0 <= sx - dx < 24 else -1
+                                    for image, dx in art)
                     if max(indices) >= 0 and (foreground is None or not foreground(left + sx, top + sy)):
                         pixels.setdefault((top + sy) * 320 + left + sx, []).append((kind, indices, unsupported))
 
-    poses = [(a, b) for a in range(3) for b in range(3) if abs(a - b) <= 1]
+    poses = ([(a, (a + delta) % 16) for a in ticks for delta in (0, 1)] if clock_steps else
+             [(a, b) for a in ticks for b in ticks if abs(a - b) <= 1])
     offsets, variants = [], [bytearray() for _ in poses]
     for offset, draws in pixels.items():
         if any(unsupported for _, _, unsupported in draws):

@@ -97,7 +97,7 @@ if(WIN32)
                     set_tests_properties(fdps_original_first_victory_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 365 LABELS "e2e;graphics;original-resources")
                 endif()
-                foreach(case IN ITEMS shops village_services bad_ending player_spell)
+                foreach(case IN ITEMS shops village_services bad_ending player_spell church stage26_good spell_heal spell_status spell_off)
                     set(supplemental_recording "${fdps_${case}_recording}")
                     if(FDPSSDL_TEST_ORIGINAL AND supplemental_recording)
                         string(REPLACE "_" "-" case_arg "${case}")

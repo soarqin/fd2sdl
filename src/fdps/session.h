@@ -229,6 +229,13 @@ const fdps_field_spell_choice *fdps_session_field_spell(const fdps_session *sess
 /* 扣费与每个命中点分开处理，演出结束前保留活动记录。 */
 bool fdps_session_charge_field_spell(fdps_session *session, uint16_t *mp);
 bool fdps_session_roll_field_spell_hit(fdps_session *session, unsigned target, uint16_t *hp, bool *hit);
+bool fdps_session_spell_on_map(const fdps_session *session);
+typedef struct {
+    unsigned value;
+    enum { FDPS_MAP_SPELL_NONE, FDPS_MAP_SPELL_DAMAGE, FDPS_MAP_SPELL_HEAL, FDPS_MAP_SPELL_MISS,
+           FDPS_MAP_SPELL_CURE } kind;
+} fdps_map_spell_result;
+bool fdps_session_resolve_map_spell(fdps_session *session, fdps_map_spell_result results[FDPS_SAVE_ACTOR_CAPACITY]);
 bool fdps_session_commit_field_spell(fdps_session *session);
 uint8_t fdps_session_field_spell_experience(const fdps_session *session);
 /* 敌方优先遍历只为高分道具及法术候选准备行动，零分的扫描耗时也会返回。 */
@@ -397,6 +404,8 @@ typedef enum {
     FDPS_VILLAGE_TRADE_ERROR, FDPS_VILLAGE_TRADE_READY, FDPS_VILLAGE_TRADE_FULL, FDPS_VILLAGE_TRADE_FUNDS
 } fdps_village_trade_result;
 uint32_t fdps_session_village_funds(const fdps_active_snapshot *party);
+bool fdps_session_village_revive(fdps_active_snapshot *party, uint16_t costs[FDPS_SAVE_ROSTER_CAPACITY]);
+const char *fdps_session_church_glow(uint8_t class_id);
 /* 买入时选择货品编号，卖出时选择名册成员的实际物品槽。 */
 fdps_village_trade_result fdps_session_village_trade(const fdps_disc *disc, fdps_active_snapshot *party,
                                                      unsigned member, unsigned selection, bool sell,

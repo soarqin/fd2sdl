@@ -502,6 +502,10 @@ def field_game_effects(t):
     t.rows("k_field_quake_parameters", "earthquake", "x_offset_fp y_offset_fp step_fp")
 
 
+def fdps_village(t):
+    t.plain(revival_prices="k_fdps_revival_prices", church_glow_by_class="k_fdps_church_glow_by_class")
+
+
 def field_info(t):
     t.record("k_field_overview_condition_policy", "conditions", "fragment_base stage_stride defeat_offset")
     t.rows("k_field_overview_roster_rules", "roster_rules", "stage text_id absent_delta present_delta")
@@ -515,7 +519,7 @@ def runtime(t):
     t.plain(range_frames="k_field_range_sequence", auxiliary_color_by_side="k_field_auxiliary_side_colors")
 
 
-LAYOUTS = {layout.__name__: layout for layout in (attack, battle_animation, common_event, fdps_turn_events, field_audio,
+LAYOUTS = {layout.__name__: layout for layout in (attack, battle_animation, common_event, fdps_turn_events, fdps_village, field_audio,
     field_background, field_game_effects, field_info, items, magic, magic_fx, movement, preparation,
     runtime, stage, unit_base)}
 

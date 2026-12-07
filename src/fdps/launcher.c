@@ -134,6 +134,10 @@ typedef struct {
     uint8_t chapter_palette[VGA_PALETTE_SIZE];
     uint8_t dialogue_background[VGA_W * VGA_H];
     unsigned frame_index, frame_tick, panel_frame, dialogue_frames_left;
+    unsigned award_frame;
+    fdps_opening_motion award_focus;
+    bool award_level, award_ack;
+    Uint64 award_audio_until;
     fdps_field_event_action field_event;
     Uint64 next_tick_ns, chapter_deadline_ms, copy_ns;
     fdps_frame_wait script_wait;
@@ -142,13 +146,30 @@ typedef struct {
 } original_opening;
 
 typedef enum {
-    VILLAGE_ZOOM_IN, VILLAGE_READY, VILLAGE_PANEL_OPEN, VILLAGE_PANEL_CLOSE, VILLAGE_ZOOM_OUT,
+    VILLAGE_REVIVAL, VILLAGE_MANUAL_SAVE, VILLAGE_ZOOM_IN, VILLAGE_READY, VILLAGE_PANEL_OPEN, VILLAGE_PANEL_CLOSE, VILLAGE_ZOOM_OUT,
     VILLAGE_INVENTORY_OPEN, VILLAGE_INVENTORY_CLOSE
 } village_phase;
 
+typedef struct {
+    unsigned frame, tick;
+} duel_cursor;
+
+enum { CHURCH_STAND_BEFORE, CHURCH_STAND_AFTER, CHURCH_GLOW_CLIP, CHURCH_CLIP_COUNT };
+enum { CHURCH_IDLE_BEFORE, CHURCH_GLOW_BEFORE, CHURCH_GLOW_AFTER, CHURCH_IDLE_AFTER };
+typedef struct {
+    fdps_saf clips[CHURCH_CLIP_COUNT];
+    uint8_t *bytes[CHURCH_CLIP_COUNT];
+    duel_cursor cursor[CHURCH_CLIP_COUNT];
+    fdps_saf_audio audio;
+    fdps_saf_palette palette;
+    uint8_t dac[VGA_PALETTE_SIZE];
+    unsigned part, tick;
+} church_film;
+
 typedef enum {
     SHOP_COMMAND, SHOP_BUY_LIST, SHOP_BUY_PARTY, SHOP_EQUIPMENT_PARTY, SHOP_PICK_MEMBER, SHOP_PICK_ITEM,
-    SHOP_TRANSFER_TO, SHOP_TRADE_IN, SHOP_QUOTE, SHOP_NOTICE, SHOP_PAID
+    SHOP_TRANSFER_TO, SHOP_TRADE_IN, SHOP_QUOTE, SHOP_NOTICE, SHOP_PAID,
+    SHOP_CHURCH_RANKS, SHOP_CHURCH_QUOTE, SHOP_CHURCH_FILM, SHOP_CHURCH_GROWTH
 } village_shop_phase;
 
 typedef struct {
@@ -156,6 +177,13 @@ typedef struct {
     fdps_opening_scene *scene;
     fdps_active_snapshot party;
     fdps_village_frame frame;
+    fdps_manual_slot saves[FDPS_SAVE_MANUAL_SLOTS];
+    uint16_t revival_costs[FDPS_SAVE_ROSTER_CAPACITY];
+    unsigned save_selection;
+    fdps_saved_unit ranks[FDPS_SAVE_ROSTER_CAPACITY], before_rank;
+    uint8_t rank_members[FDPS_SAVE_ROSTER_CAPACITY];
+    unsigned rank_count, rank_selected, rank_first, rank_page;
+    church_film *promotion;
     uint8_t palette[VGA_PALETTE_SIZE];
     Uint64 next_frame;
     village_phase phase;
@@ -239,6 +267,18 @@ typedef struct {
     bool holding;
 } field_cure;
 
+typedef struct {
+    fdps_field_spell_choice choice;
+    fdps_map_spell_result result[FDPS_SAVE_ACTOR_CAPACITY];
+    fdps_saf clip;
+    uint8_t *bytes;
+    enum { MAP_SPELL_FLASH, MAP_SPELL_SAF, MAP_SPELL_STATUS, MAP_SPELL_POPUP, MAP_SPELL_HOLD } step;
+    unsigned tick;
+    char source[32];
+    fdps_frame_wait wait;
+    bool published;
+} field_map_spell;
+
 enum { FIELD_EXPERIENCE_TICKS = 15, FIELD_LEVEL_TICKS = 250,
        FIELD_ITEM_REWARD_TICKS = 30, FIELD_FUNDS_REWARD_TICKS = 50 };
 typedef struct {
@@ -290,6 +330,7 @@ typedef struct {
     field_fall *fall;
     field_defeat *defeat;
     field_cure *cure;
+    field_map_spell *map_spell;
     field_march *march;
     field_reward reward;
     fdps_field_view frame;
@@ -348,10 +389,6 @@ typedef enum { EVENT_NEXT, EVENT_SKIP, EVENT_OTHERWISE } battle_event_branch;
 
 enum { DUEL_ENTRY_TICKS = 9, DUEL_SETTLE_TICKS = 12, DUEL_BAR_WIDTH = 145, DUEL_BAR_HEIGHT = 9,
        DUEL_CRITICAL_FLASH_MS = 50, DUEL_FIELD_RETURN_US = 8080 };
-typedef struct {
-    unsigned frame, tick;
-} duel_cursor;
-
 enum { SPELL_MAGIC, SPELL_BEGIN, SPELL_HIT, SPELL_END, SPELL_CLIP_COUNT, SPELL_TARGET_SLIDE_TICKS = 16 };
 typedef struct {
     fdps_saved_unit actor;
@@ -489,6 +526,7 @@ static bool check_field_outcome(setup *ui);
 static bool begin_field_reward(setup *ui, Uint64 now, Uint64 started);
 static void play_field_sfx(setup *ui, const char *cue, const char *action);
 static bool start_field_cure(setup *ui);
+static bool start_original_spell(setup *ui, const fdps_field_spell_choice *spell);
 static bool start_field_inventory(setup *ui, unsigned slot);
 static bool advance_field_inventory(setup *ui, Uint64 now);
 static bool advance_field_walk(setup *ui, Uint64 now);
@@ -1698,7 +1736,7 @@ static bool original_field_panel(fdps_field_mode mode) {
 }
 
 static bool original_field_moving(const original_field *field) {
-    return field->defeat || field->fall || field->cure || field->march || field->rest ||
+    return field->defeat || field->fall || field->cure || field->map_spell || field->march || field->rest ||
            field->reward.phase != FIELD_REWARD_QUEUED ||
            (field->round && !field->round->failed) ||
            field->walk_queued || field->frame.mode == FDPS_FIELD_WALK ||
@@ -2055,6 +2093,44 @@ static Uint64 next_world_draw_delay(const field_round *round) {
     return 8850;
 }
 
+/* sub_29100 @0x29100 改写色号 0，sub_26E00 @0x26e00 为每个目标合成同一 SAF 帧。 */
+static bool draw_field_map_spell(setup *ui, unsigned clock, uint8_t *pixels) {
+    original_field *field = &ui->field;
+    const field_map_spell *spell = field->map_spell;
+    const unsigned id = spell->choice.id;
+    if (spell->step == MAP_SPELL_FLASH) {
+        const bool lit = !(spell->tick & 1u);
+        const uint8_t color[] = {id == 24 ? 0 : 63, id <= 2 || id == 12 ? 0 : id == 32 ? 9 : 63,
+                                 id <= 2 || id == 12 || id == 24 || id == 32 ? 0 : 63};
+        for (unsigned i = 0; i < 3; ++i) field->view.dac[i] = lit ? color[i] : 0;
+        return true;
+    }
+    const fdps_saved_unit *units = ui->session.active.snapshot.actors;
+    for (unsigned i = 0; i < spell->choice.count; ++i) {
+        const fdps_saved_unit *unit = &units[spell->choice.targets[i]];
+        const fdps_saved_cell cell = field->frame.walking == unit ? field->frame.walking_cell : unit->cell;
+        const int x = cell.x * FDPS_TILE_PREVIEW_SIDE - field->frame.camera_x;
+        const int y = cell.y * FDPS_TILE_PREVIEW_SIDE - field->frame.camera_y;
+        if (spell->step == MAP_SPELL_SAF) {
+            if (!fdps_opening_scene_field_saf(field->scene, &spell->clip, spell->tick / 2,
+                                              x - 48, y - 54, true, pixels, NULL)) return false;
+        } else if (spell->step == MAP_SPELL_STATUS) {
+            if (!fdps_opening_scene_field_flash(field->scene, &field->frame, unit,
+                                                (spell->tick & 2u) != 0, clock, pixels)) return false;
+        } else if (spell->step == MAP_SPELL_POPUP) {
+            const fdps_map_spell_result result = spell->result[i];
+            if (result.kind == FDPS_MAP_SPELL_MISS) {
+                if (!fdps_opening_scene_spell_miss(field->scene, x, y, spell->tick, pixels)) return false;
+            } else if (result.kind == FDPS_MAP_SPELL_CURE) {
+                if (!fdps_opening_scene_cure_status(field->scene, x, y, spell->tick, pixels)) return false;
+            } else if (result.kind != FDPS_MAP_SPELL_NONE &&
+                       !fdps_opening_scene_field_number(field->scene, x, y, result.value,
+                           result.kind == FDPS_MAP_SPELL_HEAL ? FIELD_HEAL_HP_DIGIT : 0, spell->tick, pixels)) return false;
+        }
+    }
+    return true;
+}
+
 static bool compose_original_field(setup *ui, Uint64 now, bool presenting, Uint64 *world_copy,
                                    const unsigned *rest_slots, size_t rest_count) {
     original_field *field = &ui->field;
@@ -2092,13 +2168,15 @@ static bool compose_original_field(setup *ui, Uint64 now, bool presenting, Uint6
     const bool menu_waiting = (menu || inventory) &&
                               (field->menu_motion == FIELD_MENU_WAITING || field->menu_motion == FIELD_MENU_ACCEPT);
     const bool march_choice = march && march->step == FIELD_MARCH_WAIT;
-    const bool hold = (cure && cure->holding) ||
+    const bool hold = (cure && cure->holding) || (field->map_spell && field->map_spell->step == MAP_SPELL_HOLD) ||
                       (march && (march->step == FIELD_MARCH_QUESTION || march->step == FIELD_MARCH_REPLY)) ||
                       (reward->phase == FIELD_REWARD_LEVEL && reward->acknowledged) || reward->phase == FIELD_REWARD_LOOT_DELAY;
     const bool round_refresh = round && round->step == FIELD_ROUND_REFRESH;
     const bool rest = field->rest == FIELD_REST_DRAW;
+    const bool spell_draw = field->map_spell && !hold;
     /* sub_2BEB0 @0x2beb0 推进地形色。中毒演出、对白等待和爆炸直接合成当前地形色。 */
     const bool update_terrain = !cure && !rest && (!march || march_choice) &&
+        (!field->map_spell || field->map_spell->step == MAP_SPELL_FLASH) &&
         (!round || (!round->cue && !round_refresh)) &&
         (!defeat || defeat->step == FIELD_LOSS_RESTORE) &&
         (reward->phase == FIELD_REWARD_QUEUED ||
@@ -2122,7 +2200,7 @@ static bool compose_original_field(setup *ui, Uint64 now, bool presenting, Uint6
     const bool round_status_refresh = round && round->step == FIELD_ALLY_STATUS && round->world_publish;
     const bool ai_action_frame = round && round->world_publish == FIELD_WORLD_AI_ACTION;
     const bool cursor_loop = original_field_cursor_loop(field);
-    const bool raster_world = presenting && (rest || round_refresh || fall || experience || (terrain_palette &&
+    const bool raster_world = presenting && (rest || round_refresh || fall || experience || spell_draw || (terrain_palette &&
                               (cursor_loop || menu_restore || victory_field || player_focus || march_walk || resume_map ||
                                event_focus || round_status_refresh || ai_action_frame || loss_restore)));
     const bool timed_round_map = raster_world &&
@@ -2378,6 +2456,7 @@ static bool compose_original_field(setup *ui, Uint64 now, bool presenting, Uint6
                 } else if (!fdps_opening_scene_cure_status(field->scene, x, y, step, pixels)) return false;
             }
         }
+        if (field->map_spell && !draw_field_map_spell(ui, time.actor_steps, pixels)) return false;
         if (explosion) {
             const fdps_saved_unit *actors = ui->session.active.snapshot.actors;
             for (size_t i = 0; i < fall->count; ++i) {
@@ -2439,7 +2518,7 @@ static bool compose_original_field(setup *ui, Uint64 now, bool presenting, Uint6
                 SDL_LogTrace(SDL_LOG_CATEGORY_APPLICATION, "FDPS field %s menu restore raster start_ns=%" PRIu64
                              " previous_copy_ns=%" PRIu64 " copied_ns=%" PRIu64 " ready_ns=%" PRIu64,
                              menu_name, raster_started, prev_menu_copy, copied, raster_ready);
-        } else if ((rest || round_refresh || fall || experience) && presenting) {
+        } else if ((rest || round_refresh || fall || experience || spell_draw) && presenting) {
             const Uint64 copied = finish_world_copy(begin_field_retrace_at(field, raster_ready));
             if (world_copy) *world_copy = copied;
             if (experience)
@@ -2514,6 +2593,7 @@ static bool draw_original_field(setup *ui, Uint64 now) {
      * sub_16130、sub_16200 和 sub_161B0 只在命令推进时绘制，窗口重绘复用已提交的帧。 */
     const bool frame_due = fall ? !fall->published : !field->landing_actor && field->rest != FIELD_REST_HOLD &&
                            !menu_restored && !victory_presented && !ai_holds_field &&
+                           (!field->map_spell || !field->map_spell->published) &&
                            (!(loot_frame || experience) || !reward->published) &&
                            (!defeat || !defeat->published) &&
                            (!ai_victory_frame || (round && round->world_publish)) &&
@@ -2573,6 +2653,18 @@ static bool draw_original_field(setup *ui, Uint64 now) {
         SDL_GetLogPriority(SDL_LOG_CATEGORY_APPLICATION) <= SDL_LOG_PRIORITY_TRACE ? SDL_GetPerformanceCounter() : 0;
     fd_vga_core_upload(&field->view);
     if (fd_vga_core_output_error(&field->view) != 0) return false;
+    if (frame_due && field->map_spell) {
+        /* sub_26E00 @0x26f8a 复制视口后检查游戏时钟，每个 SAF 帧提交两次。 */
+        field_map_spell *spell = field->map_spell;
+        spell->published = true;
+        if (spell->step != MAP_SPELL_HOLD) {
+            const Uint64 ready = field_present_ready(field, &spell->wait, copied_ns);
+            field->next_motion = field_wait_ms(ready, spell->wait.pending);
+        }
+        if (spell->step == MAP_SPELL_SAF)
+            SDL_LogTrace(SDL_LOG_CATEGORY_APPLICATION, "FDPS map spell SAF id=%u frame=%u pass=%u clock=%" PRIu64,
+                         spell->choice.id, spell->tick / 2, spell->tick % 2, raster_tick(field, copied_ns));
+    }
     /* 等待中的宿主重绘复用已提交的帧。 */
     if (!frame_due) return true;
     if (field->rest == FIELD_REST_DRAW) {
@@ -3898,6 +3990,14 @@ static void close_field_cure(original_field *field) {
     field->frame.cure_target = NULL;
 }
 
+static void close_map_spell(original_field *field) {
+    if (field->map_spell) {
+        SDL_free(field->map_spell->bytes);
+        SDL_free(field->map_spell);
+        field->map_spell = NULL;
+    }
+}
+
 static bool start_attack_animation(setup *ui, const fdps_attack_animation *animation, scene_phase_kind kind) {
     char attack[13], counter[13];
     const char *names[SCENE_SAF_CLIPS];
@@ -4638,6 +4738,7 @@ static void close_snapshot(setup *ui) {
     }
     close_field_round(&ui->field);
     close_field_cure(&ui->field);
+    close_map_spell(&ui->field);
     ui->field.reward = (field_reward){0};
     fdps_session_close(&ui->session);
     fdps_battle_config_close(&ui->battle);
@@ -6424,7 +6525,7 @@ next_action:
             round->action = FIELD_AI_SPELL_PLAY;
         } else {
             round->action = FIELD_AI_IDLE;
-            if (!prepare_original_spell_duel(ui, spell)) phase_error(ui, SCENE_PHASE_ATTACK);
+            if (!start_original_spell(ui, spell)) field_round_error(ui);
         }
         return true;
     }
@@ -7190,6 +7291,107 @@ static bool start_field_cure(setup *ui) {
     return true;
 }
 
+static bool start_original_spell(setup *ui, const fdps_field_spell_choice *spell) {
+    if (!fdps_session_spell_on_map(&ui->session)) return prepare_original_spell_duel(ui, spell);
+    field_map_spell *effect = SDL_calloc(1, sizeof(*effect));
+    if (!effect) return SDL_OutOfMemory();
+    effect->choice = *spell;
+    char asset[16];
+    SDL_snprintf(asset, sizeof(asset), "EMG%02u.SAF", spell->id);
+    install_archive misc = {0};
+    const bool loaded = open_install_archive(&misc, &ui->disc, "MISC.VFS") &&
+                        read_scene_saf(&misc, "MISC.VFS", asset, &effect->clip, &effect->bytes);
+    (void)close_install_archive(&misc);
+    if (!loaded) {
+        SDL_free(effect->bytes);
+        SDL_free(effect);
+        return false;
+    }
+    SDL_snprintf(effect->source, sizeof(effect->source), "MISC.VFS/%s", asset);
+    ui->field.map_spell = effect;
+    ui->field.frame.mode = FDPS_FIELD_PHASE;
+    ui->field.next_motion = next_field_tick_ms(&ui->field, SDL_GetTicks());
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS original map spell id=%u source=%s targets=%u", spell->id,
+                 effect->source, spell->count);
+    return true;
+}
+
+static bool finish_map_spell(setup *ui, Uint64 now) {
+    original_field *field = &ui->field;
+    fdps_session *session = &ui->session;
+    const fdps_saved_unit *actor = fdps_session_route_actor(session);
+    const fdps_saved_unit *mover = field->round ? NULL : route_mover(session);
+    const unsigned caster = (unsigned)(actor - session->active.snapshot.actors);
+    const unsigned experience = fdps_session_field_spell_experience(session);
+    if (!fdps_session_commit_field_spell(session)) return false;
+    const field_map_spell *effect = field->map_spell;
+    for (unsigned i = 0; i < effect->choice.count; ++i) {
+        const unsigned slot = effect->choice.targets[i];
+        const fdps_saved_unit *unit = &session->active.snapshot.actors[slot];
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS map spell result id=%u target=%u hp=%u mp=%u status=%u,%u,%u exp=%u",
+                     effect->choice.id, slot, fdps_save_unit_hp(unit), fdps_save_unit_mp(actor),
+                     unit->poison_turns, unit->action_lock, unit->bytes_27_36[0], experience);
+    }
+    close_map_spell(field);
+    field->frame.walking = NULL;
+    if (field->round) {
+        ++field->round->actor;
+    } else {
+        field->frame.mode = FDPS_FIELD_FREE;
+        place_field_camera(ui, fdps_session_cursor(session));
+        queue_cell_event(ui, mover);
+    }
+    field_reward *reward = &field->reward;
+    reward->actor = reward->loot_actor = (uint8_t)caster;
+    reward->amount = (uint8_t)experience;
+    reward->loot_count = fdps_session_field_loot(session, reward->loot);
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field spell committed");
+    return begin_field_fall(ui, 0) && (field->fall || begin_field_reward(ui, now, 0));
+}
+
+/* sub_288F0 @0x288f0 按闪屏、扣 MP、逐帧效果、状态及结果队列的顺序推进。 */
+static bool advance_map_spell(setup *ui, Uint64 now) {
+    field_map_spell *effect = ui->field.map_spell;
+    resume_frame_wait(&effect->wait, field_tick(&ui->field, now));
+    effect->published = false;
+    ++effect->tick;
+    if (effect->step == MAP_SPELL_FLASH) {
+        if (effect->tick < 8) return true;
+        uint16_t mp;
+        if (!fdps_session_charge_field_spell(&ui->session, &mp)) return false;
+        effect->step = MAP_SPELL_SAF;
+        effect->tick = 0;
+        return play_field_saf_sample(ui, &effect->clip, 0, effect->source);
+    }
+    if (effect->step == MAP_SPELL_SAF) {
+        if (effect->tick < 2u * effect->clip.info.entries[FDPS_SAF_FRAMES])
+            return (effect->tick & 1u) || play_field_saf_sample(ui, &effect->clip, effect->tick / 2, effect->source);
+        if (effect->choice.id == 17) {
+            effect->step = MAP_SPELL_STATUS;
+            effect->tick = 0;
+            return true;
+        }
+    }
+    if (effect->step == MAP_SPELL_STATUS && effect->tick < 16) return true;
+    if (effect->step <= MAP_SPELL_STATUS) {
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS map spell resolve id=%u RNG=0x%08" PRIx32,
+                     effect->choice.id, ui->session.field_random_state);
+        if (!fdps_session_resolve_map_spell(&ui->session, effect->result)) return false;
+        for (unsigned i = 0; i < effect->choice.count; ++i) {
+            if (effect->result[i].kind == FDPS_MAP_SPELL_NONE) continue;
+            effect->step = MAP_SPELL_POPUP;
+            effect->tick = 0;
+            return true;
+        }
+    } else if (effect->step == MAP_SPELL_POPUP) {
+        if (effect->tick < FIELD_CURE_RESULT) return true;
+        effect->step = MAP_SPELL_HOLD;
+        ui->field.next_motion = now + 500;
+        return true;
+    }
+    return finish_map_spell(ui, now);
+}
+
 static bool advance_field_cure(setup *ui, Uint64 now) {
     original_field *field = &ui->field;
     fdps_session *session = &ui->session;
@@ -7325,7 +7527,7 @@ static bool advance_original_field(setup *ui, Uint64 now) {
         /* sub_15D00 @0x15f4b 仅在 sub_2B4F0 的确认帧和等待返回后进入攻防。 */
         if (view->mode == FDPS_FIELD_SPELL_TARGET) {
             const fdps_field_spell_choice *spell = fdps_session_field_spell(&ui->session);
-            if (!spell || !prepare_original_spell_duel(ui, spell)) {
+            if (!spell || !start_original_spell(ui, spell)) {
                 phase_error(ui, SCENE_PHASE_ATTACK);
                 fdps_session_cancel_targets(&ui->session);
                 place_field_camera(ui, view->walking_cell);
@@ -7368,14 +7570,16 @@ static bool advance_original_field(setup *ui, Uint64 now) {
         return false;
     }
     if (field->reward.phase == FIELD_REWARD_VICTORY) return true;
-    if (field->defeat || field->fall || field->cure || field->reward.phase != FIELD_REWARD_QUEUED) {
+    if (field->defeat || field->fall || field->cure || field->map_spell || field->reward.phase != FIELD_REWARD_QUEUED) {
         if ((field->fall && !field->fall->published) || (field->defeat && !field->defeat->published) ||
+            (field->map_spell && !field->map_spell->published) ||
             (field->reward.phase == FIELD_REWARD_EXPERIENCE && !field->reward.published)) return true;
         if (now < field->next_motion) return false;
         field->next_motion = next_field_tick_ms(field, now);
         if (field->defeat && field->defeat->step == FIELD_LOSS_WAIT) return false;
         if (field->defeat ? advance_field_defeat(ui) : field->fall ? advance_field_fall(ui) :
-            field->cure ? advance_field_cure(ui, now) : advance_field_reward(ui, now)) return true;
+            field->cure ? advance_field_cure(ui, now) : field->map_spell ? advance_map_spell(ui, now) :
+            advance_field_reward(ui, now)) return true;
         ui->result = DESKTOP_ERROR;
         ui->done = true;
         return false;
@@ -7602,7 +7806,7 @@ static bool original_field_key(setup *ui, SDL_Scancode key) {
         }
         return false;
     }
-    if (field->fall || field->cure || field->rest) return false;
+    if (field->fall || field->cure || field->map_spell || field->rest) return false;
     if (field->reward.phase != FIELD_REWARD_QUEUED) {
         if (field->reward.phase == FIELD_REWARD_LOOT_SELECT) return field_inventory_key(ui, key, confirm, cancel);
         if (field->reward.phase == FIELD_REWARD_LOOT_WAIT && field->reward.loot_message == FIELD_LOOT_REPLACE) {
@@ -8062,33 +8266,72 @@ static bool advance_opening_clip(setup *ui, bool *playing) {
     return true;
 }
 
+static void close_church_film(church_film *film) {
+    if (!film) return;
+    for (unsigned i = 0; i < SDL_arraysize(film->bytes); ++i) SDL_free(film->bytes[i]);
+    SDL_free(film);
+}
+
 static void close_village(original_village *village) {
     if (!village) return;
     fd_vga_core_close(&village->view);
     fdps_opening_scene_close(village->scene);
+    close_church_film(village->promotion);
     SDL_free(village);
 }
 
-/* sub_31210 @0x31210 在首关过场结束后使用更新过的名册进入村落。 */
-static bool enter_original_village(setup *ui) {
+/* sub_31210 @0x31210：章节 27 直接进入手工存档界面，章节 1 进入村落。 */
+static bool advance_interlude(setup *ui, original_village *village) {
+    if (village->party.header.stage == 27) {
+        const char *path = fdps_save_path(&ui->paths);
+        fdps_save_info info;
+        const fdps_save_result result = fdps_save_inspect(path, &info);
+        if (result != FDPS_SAVE_OK && result != FDPS_SAVE_MISSING)
+            return SDL_SetError("FDE.SAV %s (%s)", fdps_save_error_text(result), path);
+        for (unsigned i = 0; i < FDPS_SAVE_MANUAL_SLOTS; ++i) {
+            if (result == FDPS_SAVE_OK && info.manual[i].state != FDPS_SAVE_EMPTY) {
+                if (!fdps_save_load_manual(path, i + 1, &village->saves[i])) return false;
+            } else village->saves[i].header.stage = UINT8_MAX;
+        }
+        village->phase = VILLAGE_MANUAL_SAVE;
+        stop_desktop_music(ui);
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS interlude SAVE.CEL stage=27 selection=%u", village->save_selection);
+        return true;
+    }
+    if (!fdps_opening_scene_load_village(village->scene)) return false;
+    village->phase = VILLAGE_ZOOM_IN;
+    if (village->party.header.cd_music) play_scene_track(ui, 3, true);
+    return true;
+}
+
+/* sub_39E70 @0x39e70 在分派下一关前处理倒地名册。 */
+static bool enter_original_village(setup *ui, unsigned stage) {
     original_opening *opening = ui->opening;
     const fdps_resume_state *state = fdps_opening_current(opening->script).scene;
     if (!state->snapshot.header.roster_count) return SDL_SetError("Village requires a party");
-    for (unsigned i = 0; i < state->snapshot.header.roster_count; ++i)
-        if (!fdps_save_unit_hp(&state->snapshot.roster[i]))
-            return SDL_SetError("Original revival presentation is required before the village");
     original_village *village = SDL_calloc(1, sizeof(*village));
     if (!village) return SDL_OutOfMemory();
-    if (!fdps_opening_scene_load_village(opening->scene)) {
+    village->scene = opening->scene;
+    village->party = state->snapshot;
+    village->party.header.stage = (uint8_t)stage;
+    village->phase = VILLAGE_ZOOM_IN;
+    if (!fdps_session_village_revive(&village->party, village->revival_costs)) {
+        SDL_free(village);
+        return false;
+    }
+    for (unsigned i = 0; i < village->party.header.roster_count; ++i) {
+        if (!village->revival_costs[i]) continue;
+        village->phase = VILLAGE_REVIVAL;
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS revival member=%u hp=%u price=%u funds=%u", i,
+                     fdps_save_unit_hp(&village->party.roster[i]), village->revival_costs[i],
+                     (unsigned)fdps_session_village_funds(&village->party));
+    }
+    if (village->phase != VILLAGE_REVIVAL && !advance_interlude(ui, village)) {
         SDL_free(village);
         return false;
     }
     village->view = opening->view;
-    village->scene = opening->scene;
-    village->party = state->snapshot;
-    village->party.header.stage = 1;
     village->frame.travel = 6;
-    village->phase = VILLAGE_ZOOM_IN;
     village->menu_palette_phase = ui->field.menu_palette_phase;
     SDL_memcpy(village->palette, state->palette, sizeof(village->palette));
     opening->view = (fd_vga_core){0};
@@ -8097,13 +8340,16 @@ static bool enter_original_village(setup *ui) {
     ui->opening = NULL;
     ui->village = village;
     ui->page = DESKTOP_VILLAGE;
-    if (village->party.header.cd_music) play_scene_track(ui, 3, true);
     return true;
 }
 
 static unsigned village_shop_group(const original_village *village) {
-    return village->frame.option == 4 ? FDPS_SHOP_WEAPON :
+    return village->frame.option == 2 ? FDPS_VILLAGE_CHURCH : village->frame.option == 4 ? FDPS_SHOP_WEAPON :
            village->frame.option == 5 ? FDPS_SHOP_HIDDEN : FDPS_SHOP_ITEM;
+}
+
+static bool village_selling(const original_village *village) {
+    return village->shop_option == 2 && village_shop_group(village) != FDPS_VILLAGE_CHURCH;
 }
 
 static bool shop_equipment_offer(const original_village *village) {
@@ -8121,13 +8367,14 @@ static bool draw_village_shop(original_village *village, bool zooming, bool read
     const fdps_active_snapshot *party = &village->party;
     const village_shop_phase trade = village->trade;
     uint8_t *pixels = village->view.framebuffer;
+    const unsigned group = village_shop_group(village);
     const int option = ready && trade == SHOP_COMMAND ? (int)village->shop_option : -1;
     const bool funds = ready && trade != SHOP_PICK_MEMBER && trade != SHOP_TRANSFER_TO &&
-                       trade != SHOP_PICK_ITEM &&
+                       trade != SHOP_PICK_ITEM && (group != FDPS_VILLAGE_CHURCH || trade == SHOP_COMMAND) &&
                        !(trade == SHOP_NOTICE && (village->notice == 507 || village->shop_option == 3));
     if (!fdps_opening_scene_draw_shop(village->scene, fdps_session_village_funds(party), option, frame->zoom,
                                       zooming || trade == SHOP_PICK_ITEM ? -1 : (int)village->panel,
-                                      village_shop_group(village), funds, village->returning, pixels)) return false;
+                                      group, funds, village->returning, pixels)) return false;
     if (trade == SHOP_PICK_ITEM) {
         fdps_opening_scene_inventory_background(village->scene, pixels);
         return fdps_opening_scene_draw_inventory(village->scene, party->roster[village->sender].icon_id,
@@ -8135,6 +8382,18 @@ static bool draw_village_shop(original_village *village, bool zooming, bool read
     }
     if (!ready) return true;
     switch (trade) {
+    case SHOP_CHURCH_RANKS:
+        return fdps_opening_scene_church_ranks(village->scene, party, village->rank_members, village->ranks,
+                                               village->rank_count, village->rank_selected, frame->clock, pixels);
+    case SHOP_CHURCH_QUOTE: {
+        const unsigned rank = village->rank_selected;
+        const fdps_text_values values = {.common = {{party->roster[village->rank_members[rank]].icon_id + 1u, true},
+                                                   {village->ranks[rank].class_id + 161u, true}}};
+        return fdps_opening_scene_shop_message(village->scene, 533, &values, 131, village->refused, frame->clock, pixels);
+    }
+    case SHOP_CHURCH_GROWTH:
+        return fdps_opening_scene_church_growth(village->scene, &village->before_rank,
+                                                &village->ranks[village->rank_selected], village->rank_page, pixels);
     case SHOP_BUY_LIST:
         return fdps_opening_scene_shop_stock(village->scene, &village->stock, village->first_offer, village->offer,
                                              frame->clock, pixels);
@@ -8194,8 +8453,56 @@ static void village_inventory_ready(original_village *village) {
                  village->shop_option == 2 ? "sale" : "transfer", village->sender, village->item_slot);
 }
 
+/* sub_34C10 @0x34c10 在驻足 SAF 两侧各播放 25 个时钟周期。 */
+static bool advance_church_film(setup *ui, Uint64 now) {
+    original_village *village = ui->village;
+    church_film *film = village->promotion;
+    const unsigned mode = film->part;
+    const unsigned actor = mode <= CHURCH_GLOW_BEFORE ? CHURCH_STAND_BEFORE : CHURCH_STAND_AFTER;
+    const bool glow = mode == CHURCH_GLOW_BEFORE || mode == CHURCH_GLOW_AFTER;
+    const unsigned glow_frame = film->cursor[CHURCH_GLOW_CLIP].frame;
+    bool effect_done = false;
+    uint8_t *pixels = village->view.framebuffer;
+    fd_vga_core_clear(&village->view, 0);
+    for (unsigned i = 0; i < (glow ? 2u : 1u); ++i) {
+        const unsigned id = i ? CHURCH_GLOW_CLIP : actor;
+        const fdps_saf *clip = &film->clips[id];
+        duel_cursor *cursor = &film->cursor[id];
+        fdps_saf_frame frame;
+        if (fdps_saf_read_frame(clip, cursor->frame, &frame) != 0 ||
+            fdps_saf_blit_frame(clip, &frame, pixels, VGA_W, VGA_H, VGA_STRIDE, VGA_W * VGA_H,
+                                0, 0, &film->palette) != FDPS_SAF_BLIT_OK)
+            return SDL_SetError("Cannot draw original church SAF");
+        if (i && ui->cd.audio && village->party.header.wave_effects &&
+            fdps_saf_audio_tick(&film->audio, ui->cd.audio, clip, cursor->frame, 1.0f) < 0) return false;
+        if (advance_duel_cursor(clip, cursor, &frame, 0) && i) effect_done = true;
+    }
+    fd_vga_core_set_palette(&village->view, film->dac);
+    ++film->tick;
+    if ((mode == CHURCH_IDLE_BEFORE && film->tick == 25) ||
+        (mode == CHURCH_GLOW_BEFORE && glow_frame == 30) ||
+        (mode == CHURCH_GLOW_AFTER && effect_done)) {
+        ++film->part;
+        film->tick = 0;
+    } else if (mode == CHURCH_IDLE_AFTER && film->tick == 25) {
+        const unsigned rank = village->rank_selected;
+        const unsigned member = village->rank_members[rank];
+        village->party.roster[member] = village->ranks[rank];
+        close_church_film(film);
+        village->promotion = NULL;
+        village->trade = SHOP_CHURCH_GROWTH;
+        village->rank_page = 0;
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS church promoted member=%u icon=%u level=%u class=%u", member,
+                     village->ranks[rank].icon_id, village->ranks[rank].level, village->ranks[rank].class_id);
+    }
+    wait_field_copy(&ui->field);
+    village->next_frame = next_field_tick_ms(&ui->field, now);
+    return true;
+}
+
 static bool advance_village(setup *ui, Uint64 now) {
     original_village *village = ui->village;
+    if (village->promotion) return advance_church_film(ui, now);
     fdps_village_frame *frame = &village->frame;
     const bool zooming = village->phase == VILLAGE_ZOOM_IN || village->phase == VILLAGE_ZOOM_OUT;
     const bool panel_moving = village->phase == VILLAGE_PANEL_OPEN || village->phase == VILLAGE_PANEL_CLOSE;
@@ -8204,6 +8511,20 @@ static bool advance_village(setup *ui, Uint64 now) {
     frame->transition = zooming;
     uint8_t palette[VGA_PALETTE_SIZE];
     SDL_memcpy(palette, village->palette, sizeof(palette));
+    if (village->phase == VILLAGE_REVIVAL || village->phase == VILLAGE_MANUAL_SAVE) {
+        if (village->phase == VILLAGE_MANUAL_SAVE) {
+            /* sub_24650 @0x24650 绘制选择框时调用 sub_15BE0 @0x15be0 更新色号 8 至 15。 */
+            fdps_opening_scene_menu_palette(palette, village->menu_palette_phase);
+            village->menu_palette_phase = (village->menu_palette_phase + 15u) & 15u;
+        }
+        fd_vga_core_set_palette(&village->view, palette);
+        village->next_frame = next_field_tick_ms(&ui->field, now);
+        return village->phase == VILLAGE_REVIVAL ?
+               fdps_opening_scene_draw_revival(village->scene, &village->party, village->revival_costs,
+                                               frame->clock, village->view.framebuffer) :
+               fdps_opening_scene_draw_manual_save(village->scene, village->saves, village->save_selection,
+                                                   frame->clock, village->view.framebuffer);
+    }
     if (village->shop) {
         if (village->trade == SHOP_PAID && now >= village->paid_until) {
             finish_village_trade(village);
@@ -8229,6 +8550,9 @@ static bool advance_village(setup *ui, Uint64 now) {
                           panel_moving ? now + FIELD_RETRACE_MS : next_field_tick_ms(&ui->field, now);
 
     switch (village->phase) {
+    case VILLAGE_REVIVAL:
+    case VILLAGE_MANUAL_SAVE:
+        break;
     case VILLAGE_ZOOM_IN:
         if (frame->zoom < 8) {
             ++frame->zoom;
@@ -8244,7 +8568,8 @@ static bool advance_village(setup *ui, Uint64 now) {
             ++village->panel;
         } else {
             village->phase = VILLAGE_READY;
-            static const char *const names[] = {"item shop ITEM.CEL", "weapon shop WEAPON.CEL", "hidden shop SECRET.CEL"};
+            static const char *const names[] = {"item shop ITEM.CEL", "weapon shop WEAPON.CEL", "hidden shop SECRET.CEL",
+                                                "church CHURCH.CEL"};
             SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS %s selection=%u",
                          names[village_shop_group(village)], village->shop_option);
         }
@@ -8307,6 +8632,57 @@ static bool village_cancel_key(SDL_Scancode key) {
     return key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_DELETE;
 }
 
+/* sub_241E0 @0x241e0 仅覆盖所选槽的有效字节。 */
+static bool write_interlude_save(setup *ui) {
+    original_village *village = ui->village;
+    const fdps_saved_active_header *head = &village->party.header;
+    fdps_manual_slot manual = {.header = {head->stage, head->roster_count}};
+    SDL_memcpy(manual.roster, village->party.roster, sizeof(manual.roster));
+    SDL_Time stamp;
+    SDL_DateTime local;
+    if (!SDL_GetCurrentTime(&stamp) || !SDL_TimeToDateTime(stamp, &local, true)) return false;
+    const uint32_t time[] = {0, SDL_Swap32LE((uint32_t)local.minute), SDL_Swap32LE((uint32_t)local.hour),
+                             SDL_Swap32LE((uint32_t)local.day), SDL_Swap32LE((uint32_t)local.month)};
+    SDL_memcpy((uint8_t *)manual.roster + sizeof(manual.roster) - sizeof(time), time, sizeof(time));
+    SDL_memcpy(manual.header.bytes_02_09, head->funds_le, 4);
+    manual.header.bytes_02_09[4] = head->show_terrain_info;
+    manual.header.bytes_02_09[5] = head->battle_animations;
+    manual.header.bytes_02_09[6] = head->cd_music;
+    manual.header.bytes_02_09[7] = head->wave_effects;
+    const char *path = fdps_save_path(&ui->paths);
+    if (!fdps_campaign_can_save(&ui->campaign, path)) return SDL_SetError("Cannot write the game save path");
+    const char *read_only[] = {ui->disc.roots[1], ui->disc.roots[2], fdps_disc_directory(&ui->disc, 1),
+                              fdps_disc_directory(&ui->disc, 2)};
+    const fd2_output_policy policy = fd_game_output_policy(&fdps_game_profile, ui->disc.roots[0],
+                                                           read_only, SDL_arraysize(read_only));
+    if (fdps_save_update_manual(path, village->save_selection + 1, &manual, &policy) == FD2_REPLACE_FAILED) return false;
+    village->saves[village->save_selection] = manual;
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS interlude saved stage=%u slot=%u",
+                 head->stage, village->save_selection + 1);
+    return true;
+}
+
+static bool interlude_key(setup *ui, SDL_Scancode key) {
+    original_village *village = ui->village;
+    if (!village->next_frame) return true;
+    if (village->phase == VILLAGE_REVIVAL) return advance_interlude(ui, village);
+    if (key == SDL_SCANCODE_ESCAPE) {
+        const unsigned stage = village->party.header.stage;
+        if (!start_script(ui, fdps_opening_begin_chapter(&ui->disc, &village->party, stage), OPEN_BATTLE)) return false;
+        close_village(village);
+        ui->village = NULL;
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS chapter entry ICONANI.VFS/ICON%02u.DAT", stage);
+    } else if (village_confirm_key(key)) {
+        if (!write_interlude_save(ui)) return false;
+        play_field_sfx(ui, "MORSURE.WAV", "interlude save");
+    } else if (key == SDL_SCANCODE_UP || key == SDL_SCANCODE_LEFT || key == SDL_SCANCODE_DOWN || key == SDL_SCANCODE_RIGHT) {
+        const unsigned step = key == SDL_SCANCODE_UP || key == SDL_SCANCODE_LEFT ? FDPS_SAVE_MANUAL_SLOTS - 1 : 1;
+        village->save_selection = (village->save_selection + step) % FDPS_SAVE_MANUAL_SLOTS;
+        play_field_sfx(ui, preview_wav, "interlude slot");
+    }
+    return true;
+}
+
 /* sub_32710 @0x32710、sub_32C40 @0x32c40 和 sub_336D0 @0x336d0 的列表页宽。 */
 static bool move_shop_selection(SDL_Scancode key, unsigned count, unsigned columns, unsigned page,
                                 unsigned *selected, unsigned *first) {
@@ -8330,7 +8706,7 @@ static bool prepare_shop_item(setup *ui) {
 
 static bool prepare_shop_quote(setup *ui) {
     original_village *village = ui->village;
-    const bool sell = village->shop_option == 2;
+    const bool sell = village_selling(village);
     const unsigned member = shop_trade_member(village);
     const unsigned item = sell ? village->item_slot : village->stock.ids[village->offer];
     const fdps_village_trade_result quote = fdps_session_village_trade(&ui->disc, &village->party, member,
@@ -8350,14 +8726,87 @@ static bool prepare_shop_quote(setup *ui) {
     return true;
 }
 
+static bool start_church_film(setup *ui) {
+    original_village *village = ui->village;
+    const unsigned rank = village->rank_selected;
+    const fdps_saved_unit before = village->party.roster[village->rank_members[rank]];
+    const fdps_saved_unit *after = &village->ranks[rank];
+    const char *glow = fdps_session_church_glow(after->class_id);
+    if (!glow) return SDL_SetError("Unknown church SAF class %u", after->class_id);
+    church_film *film = SDL_calloc(1, sizeof(*film));
+    if (!film) return SDL_OutOfMemory();
+    install_archive misc = {0}, fight = {0};
+    uint8_t *palette = read_fight_palette(&misc, &ui->disc);
+    bool ok = palette && fdps_saf_palette_init(&film->palette, palette, VGA_PALETTE_SIZE) == 0;
+    if (ok) SDL_memcpy(film->dac, palette, sizeof(film->dac));
+    SDL_free(palette);
+    char old_stand[16], new_stand[16];
+    SDL_snprintf(old_stand, sizeof(old_stand), "STAND%03u.SAF", before.character_id);
+    SDL_snprintf(new_stand, sizeof(new_stand), "STAND%03u.SAF", after->icon_id);
+    ok = ok && open_install_archive(&fight, &ui->disc, "FIGHT.VFS") &&
+         read_scene_saf(&fight, "FIGHT.VFS", old_stand, &film->clips[0], &film->bytes[0]) &&
+         read_scene_saf(&fight, "FIGHT.VFS", new_stand, &film->clips[1], &film->bytes[1]) &&
+         read_scene_saf(&misc, "MISC.VFS", glow, &film->clips[2], &film->bytes[2]);
+    if (ok && film->clips[CHURCH_GLOW_CLIP].info.entries[FDPS_SAF_FRAMES] <= 30)
+        ok = SDL_SetError("Church effect SAF %s has no frame 30", glow);
+    (void)close_install_archive(&fight);
+    (void)close_install_archive(&misc);
+    if (!ok) {
+        close_church_film(film);
+        return false;
+    }
+    village->before_rank = before;
+    village->promotion = film;
+    village->trade = SHOP_CHURCH_FILM;
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS church promotion SAF %s %s %s", old_stand, new_stand, glow);
+    return true;
+}
+
+static bool start_church_ranks(setup *ui) {
+    original_village *village = ui->village;
+    village->rank_count = village->rank_selected = village->rank_first = 0;
+    for (unsigned i = 0; i < village->party.header.roster_count; ++i) {
+        const fdps_saved_unit *unit = &village->party.roster[i];
+        if (unit->level < 20 || unit->icon_id >= 9) continue;
+        const unsigned rank = village->rank_count;
+        if (!fdps_resume_project_church_rank(&ui->disc, unit, &village->ranks[rank])) return false;
+        village->rank_members[village->rank_count++] = (uint8_t)i;
+    }
+    village->trade = village->rank_count ? SHOP_CHURCH_RANKS : SHOP_NOTICE;
+    village->notice = 532;
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS church promotion candidates=%u", village->rank_count);
+    return true;
+}
+
 /* sub_33B80 @0x33b80、sub_34000 @0x34000 和 sub_34210 @0x34210 的确认与返回。 */
 static bool village_trade_key(setup *ui, SDL_Scancode key) {
     original_village *village = ui->village;
     const bool confirm = village_confirm_key(key), cancel = village_cancel_key(key);
-    const bool sell = village->shop_option == 2;
+    const bool sell = village_selling(village);
     const unsigned member = shop_trade_member(village), count = village->party.header.roster_count;
     SDL_ClearError();
     switch (village->trade) {
+    case SHOP_CHURCH_RANKS:
+        if (cancel) {
+            village->trade = SHOP_COMMAND;
+            village->returning = true;
+        } else if (confirm) {
+            village->trade = SHOP_CHURCH_QUOTE;
+            village->refused = false;
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS church promotion quote member=%u",
+                         village->rank_members[village->rank_selected]);
+        } else if (move_shop_selection(key, village->rank_count, 3, 3, &village->rank_selected, &village->rank_first))
+            play_field_sfx(ui, preview_wav, "church promotion");
+        return true;
+    case SHOP_CHURCH_QUOTE:
+        if (key == SDL_SCANCODE_LEFT || key == SDL_SCANCODE_RIGHT) village->refused = key == SDL_SCANCODE_RIGHT;
+        if (cancel || (confirm && village->refused)) return start_church_ranks(ui);
+        return !confirm || start_church_film(ui);
+    case SHOP_CHURCH_GROWTH:
+        if ((confirm || cancel) && ++village->rank_page == 3) return start_church_ranks(ui);
+        return true;
+    case SHOP_CHURCH_FILM:
+        return true;
     case SHOP_BUY_LIST:
         if (cancel) {
             village->trade = SHOP_COMMAND;
@@ -8476,7 +8925,12 @@ static bool village_trade_key(setup *ui, SDL_Scancode key) {
         return true;
     }
     case SHOP_NOTICE:
-        if (confirm || cancel) finish_village_trade(village);
+        if (confirm || cancel) {
+            if (village->notice == 532) {
+                village->trade = SHOP_COMMAND;
+                village->returning = true;
+            } else finish_village_trade(village);
+        }
         return true;
     case SHOP_QUOTE:
         if (key == SDL_SCANCODE_LEFT) village->refused = false;
@@ -8516,6 +8970,7 @@ static bool item_shop_key(setup *ui, SDL_Scancode key) {
     case SDL_SCANCODE_RETURN:
     case SDL_SCANCODE_KP_ENTER:
     case SDL_SCANCODE_SPACE:
+        if (group == FDPS_VILLAGE_CHURCH && village->shop_option == 1) return start_church_ranks(ui);
         if (village->shop_option == 1) {
             if (!fdps_resume_read_village_stock(&ui->disc, village->party.header.stage, group,
                                                 &village->stock)) return false;
@@ -8550,6 +9005,10 @@ static bool village_event(setup *ui, const SDL_Event *event) {
     if (!fd_input_key_pressed(event)) return false;
     original_village *village = ui->village;
     fdps_village_frame *frame = &village->frame;
+    if (village->phase == VILLAGE_REVIVAL || village->phase == VILLAGE_MANUAL_SAVE) {
+        if (!interlude_key(ui, event->key.scancode)) SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", SDL_GetError());
+        return false;
+    }
     if (village->phase != VILLAGE_READY || frame->travel < 6) return false;
     if (village->shop) {
         if (!item_shop_key(ui, event->key.scancode))
@@ -8584,7 +9043,7 @@ static bool village_event(setup *ui, const SDL_Event *event) {
     case SDL_SCANCODE_RETURN:
     case SDL_SCANCODE_KP_ENTER:
     case SDL_SCANCODE_SPACE:
-        if (!frame->option || frame->option >= 3) {
+        if (frame->option != 1) {
             village->departing = !frame->option;
             village->phase = VILLAGE_ZOOM_OUT;
         }
@@ -8760,17 +9219,9 @@ static bool finish_opening(setup *ui) {
             return finish_player_field_landing(ui);
         return true;
     }
-    if (ui->opening->flow == FIRST_VICTORY) return enter_original_village(ui);
+    if (ui->opening->flow == FIRST_VICTORY) return enter_original_village(ui, 1);
     if (ui->opening->flow == FINAL_VICTORY || ui->opening->flow == BAD_ENDING) return start_final_cast(ui);
-    if (ui->opening->flow == STAGE26_CONTINUE) {
-        original_opening *finished = ui->opening;
-        const fdps_active_snapshot *party = &fdps_opening_current(finished->script).scene->snapshot;
-        fdps_opening *next = fdps_opening_begin_chapter(&ui->disc, party, 27);
-        if (!start_script(ui, next, OPEN_BATTLE)) return false;
-        close_opening(finished);
-        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS chapter entry ICONANI.VFS/ICON27.DAT");
-        return true;
-    }
+    if (ui->opening->flow == STAGE26_CONTINUE) return enter_original_village(ui, 27);
     if (ui->opening->flow == EPILOGUE) {
         SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS epilogue ICONANI.VFS/GOODEND.DAT completed");
         ui->result = DESKTOP_CLOSED;
@@ -9072,6 +9523,51 @@ static bool advance_opening_dialogue(setup *ui, bool *redraw, bool *finished) {
     }
 }
 
+/* sub_1DD30 @0x1dd30 先播放经验浮字，再显示升级和习得法术。 */
+static bool draw_opening_award(setup *ui, Uint64 now, bool *finished) {
+    original_opening *opening = ui->opening;
+    const unsigned actor = opening->step.value;
+    const fdps_opening_view view = fdps_opening_current(opening->script);
+    const fdps_saved_unit *unit = &view.scene->snapshot.actors[actor];
+    *finished = false;
+    if (fdps_opening_motion_next(&opening->award_focus, false)) {
+        if (!draw_opening_focus(ui, opening->award_focus.view, false, -1)) return false;
+        opening->output = OPENING_OUTPUT_WORLD;
+        return true;
+    }
+    if (opening->award_frame == FIELD_EXPERIENCE_TICKS && !opening->award_level) {
+        fdps_saved_unit before;
+        const uint32_t random = ui->session.field_random_state;
+        if (!fdps_opening_stage26_award(opening->script, &ui->session.field_random_state, &before)) return false;
+        if (before.level != unit->level) {
+            if (!play_field_level_sample(ui, now, &opening->award_audio_until) ||
+                !fdps_opening_scene_prepare_level(opening->scene, &before, unit)) return false;
+            opening->award_level = true;
+            SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS stage26 level actor=%u level=%u RNG=0x%08" PRIx32,
+                         actor, unit->level, random);
+        } else *finished = true;
+    }
+    if (opening->award_level && (opening->award_ack || opening->award_frame >= FIELD_EXPERIENCE_TICKS + FIELD_LEVEL_TICKS)) {
+        *finished = now >= opening->award_audio_until;
+        if (!*finished) opening->next_tick_ns = SDL_MS_TO_NS(opening->award_audio_until);
+        return true;
+    }
+    if (*finished) return true;
+    if (!draw_opening_focus(ui, view, false, -1)) return false;
+    uint8_t *pixels = opening->view.framebuffer;
+    if (opening->award_level) {
+        if (!fdps_opening_scene_draw_level(opening->scene, unit->icon_id, (unsigned)field_tick(&ui->field, now), pixels))
+            return false;
+    } else {
+        const int x = unit->cell.x * FDPS_TILE_PREVIEW_SIDE - view.camera_x;
+        const int y = unit->cell.y * FDPS_TILE_PREVIEW_SIDE - view.camera_y;
+        if (!fdps_opening_scene_experience(opening->scene, x, y, 99, opening->award_frame, pixels)) return false;
+    }
+    ++opening->award_frame;
+    opening->output = OPENING_OUTPUT_WORLD;
+    return true;
+}
+
 static bool advance_opening(setup *ui, Uint64 now_ns, bool *redraw) {
     original_opening *opening = ui->opening;
     *redraw = false;
@@ -9120,6 +9616,13 @@ static bool advance_opening(setup *ui, Uint64 now_ns, bool *redraw) {
                 return true;
             }
             break;
+        }
+        case FDPS_OPENING_AWARD: {
+            bool finished;
+            if (!draw_opening_award(ui, now, &finished)) return false;
+            if (finished) break;
+            *redraw = opening->output != OPENING_OUTPUT_IDLE;
+            return true;
         }
         case FDPS_OPENING_CHAPTER:
             if (now < opening->chapter_deadline_ms) {
@@ -9196,6 +9699,12 @@ static bool advance_opening(setup *ui, Uint64 now_ns, bool *redraw) {
             if (!open_cue_clip(ui, false, opening->step.value)) return false;
             opening->copy_ns = 0;
             opening->script_wait = (fdps_frame_wait){0};
+            break;
+        case FDPS_OPENING_AWARD:
+            opening->award_frame = 0;
+            opening->award_level = opening->award_ack = false;
+            fdps_opening_focus(opening->script, view.scene->snapshot.actors[opening->step.value].cell,
+                               &opening->award_focus);
             break;
         case FDPS_OPENING_CHAPTER:
             if (!open_cue_clip(ui, true, opening->step.value) ||
@@ -9412,6 +9921,8 @@ static bool handle_event(setup *ui, SDL_Event *event) {
     if (ui->village) return village_event(ui, event);
     if (ui->page == DESKTOP_OPENING) {
         original_opening *opening = ui->opening;
+        if (opening->step.kind == FDPS_OPENING_AWARD && opening->award_level && fd_input_key_pressed(event))
+            opening->award_ack = true;
         if (opening->step.kind == FDPS_OPENING_DIALOGUE && fd_input_key_pressed(event)) {
             if (opening->dialogue_step == OPENING_WAIT_PAGE) opening->page_advance = true;
             else if (opening->dialogue_step == OPENING_FIRST_CHOICE || opening->dialogue_step == OPENING_WAIT_CHOICE)
@@ -9854,6 +10365,7 @@ done:
     if (ui.field.fall) close_field_fall(&ui.field);
     close_field_defeat(&ui.field);
     close_field_cure(&ui.field);
+    close_map_spell(&ui.field);
     close_field_round(&ui.field);
     SDL_free(ui.field.march);
     fdps_opening_scene_close(ui.field.scene);

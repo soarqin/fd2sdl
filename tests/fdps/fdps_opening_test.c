@@ -4528,20 +4528,23 @@ static bool match_village_services(const fdps_disc *disc, const char *directory)
     return true;
 }
 
-static bool match_player_spell(fdps_disc *disc, const char *file, const char *directory) {
+static bool match_player_spell(fdps_disc *disc, const char *file, const char *directory, bool field_capture) {
     fdps_session session = {.disc = disc};
     fdps_spell_parameters spells[FDPS_SAVE_SPELL_COUNT];
     fdps_saved_unit expected[FDPS_SAVE_ACTOR_CAPACITY];
-    uint32_t args[3], seed, result_seed, exp;
+    uint32_t args[4], seed, result_seed = 0, exp;
+    uint8_t slot = 0;
     bool ok = fdps_session_begin_load(&session, file, 0) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK &&
         fdps_resume_read_spell_parameters(disc, spells) &&
-        read_reward_sample(directory, "SPELL-IMPACT-0", "-ARGS", args, sizeof(args)) &&
+        (field_capture ? read_reward_sample(directory, "SPELL", "-ARGS", args, sizeof(args)) &&
+                         read_reward_sample(directory, "SPELL-TARGET", "-SLOT", &slot, sizeof(slot)) :
+                         read_reward_sample(directory, "SPELL-IMPACT-0", "-ARGS", args, 3 * sizeof(args[0]))) &&
         read_reward_sample(directory, "SPELL", "-SEED", &seed, sizeof(seed)) &&
-        read_reward_sample(directory, "SPELL-IMPACT-0", "-SEED", &result_seed, sizeof(result_seed)) &&
-        read_reward_sample(directory, "SPELL", "-EXPERIENCE", &exp, sizeof(exp));
+        (field_capture || read_reward_sample(directory, "SPELL-IMPACT-0", "-SEED", &result_seed, sizeof(result_seed)));
     if (!ok) goto done;
     ok = false;
-    const unsigned caster = SDL_Swap32LE(args[0]), target = SDL_Swap32LE(args[1]), id = SDL_Swap32LE(args[2]);
+    const unsigned caster = SDL_Swap32LE(args[0]), target = field_capture ? slot : SDL_Swap32LE(args[1]);
+    const unsigned id = SDL_Swap32LE(args[field_capture ? 1 : 2]);
     fdps_active_snapshot *battle = &session.active.snapshot;
     const unsigned count = battle->header.actor_count;
     if (caster >= count || target >= count || id >= SDL_arraysize(spells) || count > SDL_arraysize(expected)) {
@@ -4550,6 +4553,19 @@ static bool match_player_spell(fdps_disc *disc, const char *file, const char *di
     }
     const fdps_saved_cell center = battle->actors[target].cell;
     if (!read_reward_sample(directory, "SPELL-ACTION", "-ACTORS", expected, count * sizeof(expected[0]))) goto done;
+    unsigned amount;
+    if (field_capture && id == 0) {
+        /* 关闭演出的样本在命中前取种子，并在返回后记录完整行动者。 */
+        const fdps_saved_unit *start = &battle->actors[caster], *end = &expected[caster];
+        if (start->level != end->level || start->experience > end->experience) {
+            SDL_SetError("Original animation-off sample requires a cast without a level-up");
+            goto done;
+        }
+        amount = end->experience - start->experience;
+    } else {
+        if (!read_reward_sample(directory, "SPELL", "-EXPERIENCE", &exp, sizeof(exp))) goto done;
+        amount = SDL_min(99u, SDL_Swap32LE(exp));
+    }
     const fdps_active_snapshot saved = *battle;
     if (!fdps_session_begin_field_route(&session) || !fdps_session_begin_field_spell(&session, id, spells[id]))
         goto done;
@@ -4567,37 +4583,72 @@ static bool match_player_spell(fdps_disc *disc, const char *file, const char *di
     const fdps_field_spell_choice *choice = fdps_session_field_spell(&session);
     uint16_t mp, hp;
     bool hit;
-    const uint8_t amount = (uint8_t)SDL_min(99u, SDL_Swap32LE(exp));
     if (!choice || choice->count != 1 || choice->targets[0] != target) {
         SDL_SetError("Original player spell target count or order differs");
         goto done;
     }
     /* 原版样本在入场之后、命中抽签之前记录随机状态。 */
     session.field_random_state = SDL_Swap32LE(seed);
+    const bool on_map = fdps_session_spell_on_map(&session);
+    if (on_map != (field_capture && id != 0)) {
+        SDL_SetError("Original player spell presentation differs");
+        goto done;
+    }
+    fdps_map_spell_result results[FDPS_SAVE_ACTOR_CAPACITY];
     if (!fdps_session_charge_field_spell(&session, &mp) ||
-        !fdps_session_roll_field_spell_hit(&session, target, &hp, &hit)) goto done;
-    if (mp != fdps_save_unit_mp(&expected[caster]) || hp != fdps_save_unit_hp(&expected[target]) ||
-        session.field_random_state != SDL_Swap32LE(result_seed) || fdps_session_field_spell_experience(&session) != amount) {
+        (on_map ? !fdps_session_resolve_map_spell(&session, results) :
+                  !fdps_session_roll_field_spell_hit(&session, target, &hp, &hit))) goto done;
+    if (mp != fdps_save_unit_mp(&expected[caster]) || (!on_map && hp != fdps_save_unit_hp(&expected[target])) ||
+        (!field_capture && session.field_random_state != SDL_Swap32LE(result_seed)) ||
+        fdps_session_field_spell_experience(&session) != amount) {
         SDL_SetError("Original player spell results differ (MP %u/%u, HP %u/%u, RNG %08" PRIx32 "/%08" PRIx32 ", XP %u/%u)",
-                     (unsigned)mp, (unsigned)fdps_save_unit_mp(&expected[caster]), (unsigned)hp,
+                     (unsigned)mp, (unsigned)fdps_save_unit_mp(&expected[caster]), on_map ? 0u : (unsigned)hp,
                      (unsigned)fdps_save_unit_hp(&expected[target]), session.field_random_state, SDL_Swap32LE(result_seed),
                      (unsigned)fdps_session_field_spell_experience(&session), (unsigned)amount);
         goto done;
     }
     if (!fdps_session_commit_field_spell(&session)) goto done;
     uint8_t balance;
-    if (amount && !fdps_session_apply_field_growth(&session, caster, amount, &balance)) goto done;
+    if (amount) {
+        if (!fdps_session_apply_field_growth(&session, caster, amount, &balance)) goto done;
+        battle->actors[caster].experience = balance;
+    }
     fdps_session_finish_field_attack(&session);
     if (SDL_memcmp(battle->actors, expected, count * sizeof(expected[0]))) {
         SDL_SetError("Original player spell actor records differ");
         goto done;
     }
     printf("Original player spell %u: MP=%u, target HP=%u, XP=%u and %zu actor bytes exact\n",
-           id, (unsigned)mp, (unsigned)hp, (unsigned)amount, count * sizeof(expected[0]));
+           id, (unsigned)mp, (unsigned)fdps_save_unit_hp(&battle->actors[target]), (unsigned)amount, count * sizeof(expected[0]));
     ok = true;
 done:
     fdps_session_close(&session);
     return ok;
+}
+
+static bool match_church(fdps_disc *disc, const char *directory) {
+    fdps_active_snapshot party = {.header.roster_count = 2};
+    fdps_saved_unit revived[2], promoted[2];
+    if (!read_reward_sample(directory, "REVIVE-BEFORE", "-MEMBERS", party.roster, sizeof(revived)) ||
+        !read_reward_sample(directory, "REVIVE-FUNDS", "-BEFORE", party.header.funds_le, sizeof(party.header.funds_le)) ||
+        !read_reward_sample(directory, "REVIVE-AFTER", "-MEMBERS", revived, sizeof(revived)) ||
+        !read_reward_sample(directory, "PROMOTION-DONE", "-MEMBERS", promoted, sizeof(promoted))) return false;
+    const unsigned funds_before = fdps_session_village_funds(&party);
+    uint32_t raw_funds_after;
+    if (!read_reward_sample(directory, "REVIVE-FUNDS", "-AFTER", &raw_funds_after, sizeof(raw_funds_after))) return false;
+    const unsigned cost = funds_before - SDL_Swap32LE(raw_funds_after);
+    uint16_t costs[FDPS_SAVE_ROSTER_CAPACITY];
+    if (!fdps_session_village_revive(&party, costs) || costs[0] || costs[1] != cost ||
+        SDL_memcmp(party.roster, revived, sizeof(revived)) ||
+        fdps_session_village_funds(&party) != (cost > funds_before ? 0 : funds_before - cost))
+        return SDL_SetError("Original revival records or balance differ");
+    fdps_saved_unit next;
+    if (!fdps_resume_project_church_rank(disc, &party.roster[0], &next) ||
+        SDL_memcmp(&next, &promoted[0], sizeof(next)) || SDL_memcmp(&party.roster[1], &promoted[1], sizeof(next)))
+        return SDL_SetError("Original church promotion records differ");
+    printf("Original revival and church: cost %u, class %u, icon %u, level %u, %zu roster bytes exact\n",
+           cost, (unsigned)next.class_id, (unsigned)next.icon_id, (unsigned)next.level, sizeof(promoted));
+    return true;
 }
 
 static bool match_stage26_result(fdps_disc *disc, const char *file) {
@@ -4680,15 +4731,17 @@ int main(int argc, char **argv) {
     const bool landing_event = argc == 7 && !SDL_strcmp(argv[3], "--landing-event");
     const bool stage26_result = argc == 5 && !SDL_strcmp(argv[3], "--stage26-result");
     const bool player_spell = argc == 6 && !SDL_strcmp(argv[3], "--player-spell");
+    const bool expanded_spell = argc == 6 && !SDL_strcmp(argv[3], "--expanded-spell");
     const bool cd2 = final_field || final_field_clock || final_target_clock || final_target_sequence || resumed_field_clock ||
                      final_victory || final_dialogue || final_raster ||
                      spell_damage || ai_attack || ai_reward || ai_round || ai_returns || round_rest ||
-                     march_open || march_reply || final_arrival || stage26_result || player_spell ||
+                     march_open || march_reply || final_arrival || stage26_result || player_spell || expanded_spell ||
                      ((turn_event || ordered_turn_event || ai_spell || strategy_arrival || reinforcement_arrival || landing_event) &&
                       SDL_atoi(argv[6]) > 25);
     bool ok = fdps_disc_init(&disc, argv[1], cd2 ? NULL : argv[2], cd2 ? argv[2] : NULL) == 0;
     if (ok && stage26_result) ok = match_stage26_result(&disc, argv[4]);
-    else if (ok && player_spell) ok = match_player_spell(&disc, argv[4], argv[5]);
+    else if (ok && (player_spell || expanded_spell)) ok = match_player_spell(&disc, argv[4], argv[5], expanded_spell);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--church")) ok = match_church(&disc, argv[4]);
     else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--village-trades")) ok = match_village_trades(&disc, argv[4]);
     else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--village-services")) ok = match_village_services(&disc, argv[4]);
     else if (ok && argc == 6 && !SDL_strcmp(argv[3], "--first-victory-dialogue"))

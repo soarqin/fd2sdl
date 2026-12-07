@@ -80,6 +80,9 @@ bool fdps_resume_refresh_combat_stats_batch(const fdps_disc *disc, fdps_saved_un
 /* 自定义升级使用图标对应行的五项成长下限。失败保留单位。 */
 bool fdps_resume_grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool learn_spells);
 bool fdps_resume_grow_field_level(const fdps_disc *disc, fdps_saved_unit *unit, uint32_t *random);
+bool fdps_resume_field_experience(const fdps_disc *disc, fdps_saved_unit *unit, unsigned amount, uint32_t *random,
+                                  uint8_t *balance);
+bool fdps_resume_sync_victory(const fdps_disc *disc, fdps_active_snapshot *snapshot);
 bool fdps_resume_enemy_reward(const fdps_disc *disc, unsigned icon, unsigned *reward);
 typedef struct {
     int16_t power;
@@ -95,7 +98,8 @@ typedef struct {
 /* sub_252B0 @0x252b0 和 sub_13040 @0x13040 按持有的物品编号读表。 */
 bool fdps_resume_read_items(const fdps_disc *disc, const fdps_saved_unit *unit,
                             fdps_item_parameters parameters[FDPS_SAVED_ITEM_SLOTS]);
-enum { FDPS_SHOP_ITEM, FDPS_SHOP_WEAPON, FDPS_SHOP_HIDDEN, FDPS_SHOP_COUNT, FDPS_SHOP_OFFER_CAPACITY = 12 };
+enum { FDPS_SHOP_ITEM, FDPS_SHOP_WEAPON, FDPS_SHOP_HIDDEN, FDPS_SHOP_COUNT,
+       FDPS_VILLAGE_CHURCH = FDPS_SHOP_COUNT, FDPS_SHOP_OFFER_CAPACITY = 12 };
 typedef struct {
     unsigned count;
     uint8_t ids[FDPS_SHOP_OFFER_CAPACITY];
@@ -115,6 +119,7 @@ bool fdps_resume_village_equipment(const fdps_disc *disc, const fdps_saved_unit 
 /* 从安装表投影活动单位和名册记录。两个输出全部成功后才写回。 */
 bool fdps_resume_project_promotion(const fdps_disc *disc, unsigned slot,
                                    const fdps_saved_unit before[2], fdps_saved_unit after[2]);
+bool fdps_resume_project_church_rank(const fdps_disc *disc, const fdps_saved_unit *before, fdps_saved_unit *after);
 /* 重建图标索引，成功后与单位记录一起替换。 */
 bool fdps_resume_replace_actor(fdps_resume_state *state, const fdps_disc *disc, unsigned index, const fdps_saved_unit *actor);
 bool fdps_resume_refresh_actor_icons(fdps_resume_state *state, const fdps_disc *disc);

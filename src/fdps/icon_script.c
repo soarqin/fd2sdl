@@ -15,7 +15,8 @@ static const command_span spans[] = {
     [FDPS_ICON_PLACE] = {5, 0}, [FDPS_ICON_HIDE] = {2, 0}, [FDPS_ICON_SHOW] = {2, 0},
     [FDPS_ICON_CAMERA] = {3, 0}, [FDPS_ICON_FADE_OUT] = {2, 0}, [FDPS_ICON_FADE_IN] = {2, 0},
     [FDPS_ICON_SHAKE] = {3, 2}, [FDPS_ICON_MAP] = {2, 0}, [0x12] = {4, 0}, [FDPS_ICON_TERRAIN_STATE] = {3, 0},
-    [FDPS_ICON_TILE] = {5, 0}, [FDPS_ICON_RGB] = {4, 0}, [0x61] = {1, 0}, [0x62] = {3, 0}, [0x63] = {1, 0},
+    [FDPS_ICON_TILE] = {5, 0}, [FDPS_ICON_RGB] = {4, 0}, [FDPS_ICON_BONUS_EXPERIENCE] = {1, 0},
+    [0x62] = {3, 0}, [0x63] = {1, 0},
 };
 
 bool fdps_icon_decode(const uint8_t *data, size_t size, size_t offset, const char *name,

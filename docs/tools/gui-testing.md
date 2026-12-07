@@ -263,7 +263,7 @@ ctest --test-dir build/windows-fdps-reference -C Release `
 
 最终关桌面运行对照使用同一份本地存档。从最后一击开始，核对胜利标志、角色展示顺序、CD2 曲目和 `END.VID`／`END.AUD` 的读取路径。对照时从镜头平移前采集，记录进入剧情时的地形循环相位。结尾影片开头有 183 帧黑画面，采集需覆盖后续有内容的画面及影片返回后 `GOODEND.DAT` 的实际显示。分别记录逐帧显存检查、运行状态和 640×400 原版窗口对照的结果。
 
-### FDPS 商店交易、玩家施法与坏结局
+### FDPS 村落、玩家施法与第 27 关分支
 
 这些用例使用原版资源，从标题载入 `fixture.sav` 的可写副本。用例按键跳过片头，第 27 关用例从启动时插入 CD2。取证目录默认位于 `build/test-artifacts/dosbox-reference/fdps/` 下，可通过对应的 CMake 变量指定其他本地位置。目录须包含 `report.json`、`SHA256SUMS` 和用例所需的原版截图与状态转储。
 
@@ -271,16 +271,22 @@ ctest --test-dir build/windows-fdps-reference -C Release `
 | --- | --- | --- |
 | `village-shops` | `FDPSSDL_ORIGINAL_SHOPS_RECORDING` | 首个村落的道具店和隐藏商店。核对隐藏入口、货表、选人、确认、款项和物品栏，另检查卖出后物品栏的紧缩顺序。 |
 | `village-services` | `FDPSSDL_ORIGINAL_VILLAGE_SERVICES_RECORDING` | 首个村落卖出道具、转交给另一名队员和折价购买武器。窗口用例核对两家商店的 12 个 WGC 检查点及音效来源。逻辑用例核对每笔交易前后的两条名册记录和资金。 |
+| `church` | `FDPSSDL_ORIGINAL_CHURCH_RECORDING` | 首关胜利后复活队友，再进教堂转职。核对费用、确认画面、转职动画来源和 160 字节名册。 |
 | `player-spell` | `FDPSSDL_ORIGINAL_PLAYER_SPELL_RECORDING` | 第 27 关玩家施放法术 0。核对列表、目标格、取消时的 MP、确认后的扣费与资源。无窗口用例从原版命中前的随机状态重放，核对 HP、经验和完整单位记录。 |
+| `spell-heal` | `FDPSSDL_ORIGINAL_SPELL_HEAL_RECORDING` | 法术 14 的列表、选格及三帧地图施法。核对 `EMG14.SAF` 的提交顺序、MP、HP 和经验。 |
+| `spell-status` | `FDPSSDL_ORIGINAL_SPELL_STATUS_RECORDING` | 法术 17 对免疫目标的结算和地图演出。核对 `EMG17.SAF`、MP、HP、经验和状态。 |
+| `spell-off` | `FDPSSDL_ORIGINAL_SPELL_OFF_RECORDING` | 关闭战斗演出后施放法术 0。核对列表、目标和战斗演出，确认仍读取 `ML00.SAF`。 |
 | `stage26-bad-ending` | `FDPSSDL_ORIGINAL_BAD_ENDING_RECORDING` | 第 27 关按关键物品判定胜利分支。窗口用例核对坏结局对白、角色顺序、曲目与结局影片来源，并等待正常退出。对白首页以原版显存、调色板和原版色表生成 SDL 所在相位的完整画面，再逐像素核对。 |
+| `stage26-good` | `FDPSSDL_ORIGINAL_STAGE26_GOOD_RECORDING` | 第 27 关胜利后执行 `WINGA26.DAT` 的经验奖励、复活和存档。核对第 28 关入场、战场和名册，按各自实际写入的时间核对存档页。 |
 
 ```powershell
 ctest --test-dir build/windows-fdps-reference -C Release `
-  -R '^fdps_original_(village_trades|shops_window|village_services(_window)?|stage26_result|bad_ending_window|player_spell(_window)?)$' `
+  -R '^fdps_original_(village_trades|shops_window|village_services(_window)?|church(_window)?|stage26_result|(stage26_good|bad_ending)_window|player_spell(_window)?|spell_(heal|status|off)(_window)?)$' `
+  -j 1 `
   --output-on-failure --no-tests=error
 ```
 
-`village-services` 在首关残局存档副本中沿用 500 资金，并用 CD2 原版存档的角色 6 记录作为第二个名册成员。两端均通过最后一击和过关对白进入村落，卖出物品 180 后转交另一件同一物品，再在武器店以 225 折价买入标价 300 的武器 2。复用取证前检查 `SHA256SUMS` 和原版资源身份。缺少取证时，用相同的存档、原版介质和按键重新采集。
+`village-services` 在首关残局存档副本中沿用 500 资金，并用 CD2 原版存档的角色 6 记录作为第二个名册成员。两端均通过最后一击和过关对白进入村落，卖出物品 180 后转交另一件同一物品，再用旧武器抵扣 225，以 75 买入标价 300 的武器 2。复用取证前检查 `SHA256SUMS` 和原版资源身份。缺少取证时，用相同的存档、原版介质和按键重新采集。
 
 ### FDPS 回合事件
 

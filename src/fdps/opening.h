@@ -7,7 +7,7 @@ typedef struct fdps_opening fdps_opening;
 
 typedef enum {
     FDPS_OPENING_FRAME, FDPS_OPENING_DIALOGUE, FDPS_OPENING_ANIMATION, FDPS_OPENING_MUSIC,
-    FDPS_OPENING_PALETTE, FDPS_OPENING_BRIGHTEN, FDPS_OPENING_CHAPTER, FDPS_OPENING_FINISHED
+    FDPS_OPENING_PALETTE, FDPS_OPENING_BRIGHTEN, FDPS_OPENING_CHAPTER, FDPS_OPENING_FINISHED, FDPS_OPENING_AWARD
 } fdps_opening_step_kind;
 
 typedef struct {
@@ -50,6 +50,7 @@ fdps_opening *fdps_opening_begin_field_script(const fdps_disc *disc, fdps_resume
 void fdps_opening_close(fdps_opening *opening);
 /* 当前演出步由宿主消费，等待、对白或动画结束后再推进。 */
 bool fdps_opening_next(fdps_opening *opening, fdps_opening_step *step);
+bool fdps_opening_stage26_award(fdps_opening *opening, uint32_t *random, fdps_saved_unit *before);
 fdps_opening_view fdps_opening_current(const fdps_opening *opening);
 /* sub_20A70 / sub_2D7C0 计算说话人镜头，逐步显示需要重绘的中间帧。 */
 void fdps_opening_focus(fdps_opening *opening, fdps_saved_cell cell, fdps_opening_motion *motion);

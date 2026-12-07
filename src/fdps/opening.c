@@ -38,6 +38,8 @@ struct fdps_opening {
     size_t script_size, offset, command_offset;
     fdps_icon_command command;
     unsigned frame, frames;
+    unsigned stage26_awards;
+    bool stage26_sync;
     int camera_x, camera_y, cursor_x, cursor_y;
     int initial_x, initial_y, target_x, target_y, step_x, step_y;
     bool standalone, chapter, finished, failed;
@@ -772,6 +774,14 @@ static bool prepare_command(fdps_opening *opening, fdps_opening_step *step, bool
         *step = (fdps_opening_step){FDPS_OPENING_BRIGHTEN, bytes[1], 0, opening->command_offset};
         *emitted = true;
         break;
+    case FDPS_ICON_BONUS_EXPERIENCE:
+        if (!opening->standalone || SDL_strcasecmp(opening->script_name, "WINGA26.DAT") != 0 ||
+            snapshot->header.actor_count <= 3)
+            return SDL_SetError("Unresolved ICON experience command in %s", opening->script_name);
+        /* sub_21650 @0x21650 对槽 3 重复执行十次 99 经验，再同步名册。 */
+        opening->stage26_awards = 10;
+        opening->stage26_sync = true;
+        break;
     case FDPS_ICON_END:
         if (opening->standalone) {
             opening->finished = true;
@@ -806,6 +816,19 @@ bool fdps_opening_next(fdps_opening *opening, fdps_opening_step *step) {
         return true;
     }
     for (;;) {
+        if (opening->stage26_awards) {
+            const fdps_saved_unit *unit = &opening->scene.snapshot.actors[3];
+            if (!(unit->flags & FDPS_SAVED_UNIT_ABSENT) && unit->level < (unit->icon_id == 9 ? 99 : 40)) {
+                --opening->stage26_awards;
+                *step = (fdps_opening_step){FDPS_OPENING_AWARD, 3, 0, opening->command_offset};
+                return true;
+            }
+            opening->stage26_awards = 0;
+        }
+        if (opening->stage26_sync) {
+            if (!fdps_resume_sync_victory(opening->disc, &opening->scene.snapshot)) return false;
+            opening->stage26_sync = false;
+        }
         if (opening->frame < opening->frames) {
             *step = frame_step(opening);
             return true;
@@ -828,4 +851,15 @@ bool fdps_opening_next(fdps_opening *opening, fdps_opening_step *step) {
         opening->offset += opening->command.size;
         if (emitted) return true;
     }
+}
+
+bool fdps_opening_stage26_award(fdps_opening *opening, uint32_t *random, fdps_saved_unit *before) {
+    if (opening->command.opcode != FDPS_ICON_BONUS_EXPERIENCE || !opening->stage26_sync)
+        return SDL_SetError("No stage 26 experience award is pending");
+    fdps_saved_unit *unit = &opening->scene.snapshot.actors[3];
+    *before = *unit;
+    uint8_t balance;
+    if (!fdps_resume_field_experience(opening->disc, unit, 99, random, &balance)) return false;
+    unit->experience = balance;
+    return true;
 }

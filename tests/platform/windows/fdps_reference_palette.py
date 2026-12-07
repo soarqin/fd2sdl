@@ -20,7 +20,9 @@ def terrain_palette(executable, original_dac, stage, terrain, highlight=None):
         assert terrain == 0 and highlight is None
         return dac, {}
     # sub_2EAB0 reads the three channel tables and changes the DAC rotation once per four steps.
+    stage = {26: 0, 27: 28}.get(stage, stage)
     ground, first, count = {
+        0: ((0x2b2a0, 0x2b2a9, 0x2b2b2), 240, 5),
         2: ((0x2b2bb, 0x2b2d8, 0x2b2f5), 240, 15),
         21: ((0x2b39d, 0x2b3aa, 0x2b3b7), 248, 7),
         22: ((0x2b3c4, 0x2b3e1, 0x2b3fe), 240, 15),

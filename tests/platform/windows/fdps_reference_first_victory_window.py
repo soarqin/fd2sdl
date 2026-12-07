@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import sys
 import tempfile
 import time
@@ -14,9 +15,12 @@ from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
 from fdps_intro_window import skip_opening
+from fdps_reference_art_phases import map_tiles
+from fdps_reference_cel import cel_frame, icon_panel_frames
 from fdps_reference_cd2_field_window import SIZE
 from fdps_snapshot_window import capture_series, wait_for_wgc_frame
 from original_resources import ASSET_SUFFIXES, verify
+from index_inputs import iter_resources
 from run_original_comparison import Capture, running
 
 
@@ -74,6 +78,33 @@ def verify_victory_wait(log, victory):
     return {"presented_tick": presented, "completed_tick": resumed, "waited_for_tick": waits}
 
 
+def strike_hud_options(install, snapshot, frames):
+    # sub_2DCF0 @0x2deaf reads the terrain HUD icon clock after the field has been drawn.
+    misc = install / "MISC.VFS"
+    palette = next(data for name, data in iter_resources(misc, ".PAL") if name.upper() == "MISC.VFS/FDE.PAL")
+    palette_rgb = bytes((index << 2) | (index >> 4) for index in palette)
+    number = next(data for name, data in iter_resources(misc, ".CEL") if name.upper() == "MISC.VFS/NUMBER.CEL")
+    icons = (install / "ICON.CEL").read_bytes()
+    terrain, tile_at = map_tiles(install, 0)
+    options = {}
+    for name, slot in (("last-strike-field", 0), ("last-strike-target", 3)):
+        offset = 0x12a3 + 80 * slot
+        unit = snapshot[offset:offset + 80]
+        hp, max_hp = struct.unpack_from("<2H", unit, 64)
+        assert hp < 10000
+        base = cel_frame(terrain, tile_at(*unit[:2]))
+        original = reference_rgb(frames[name])
+        variants = options[name] = []
+        for panel in icon_panel_frames(base, icons, unit[7], number=number, hp=hp, color=0 if hp == max_hp else 3):
+            colors = Image.frombytes("P", panel.size, panel.convert("L").tobytes())
+            colors.putpalette(palette_rgb)
+            expected = original.copy()
+            expected.paste(colors.convert("RGB").resize((48, 48), Image.Resampling.NEAREST), (28, 310))
+            variants.append(expected)
+        assert any(image.tobytes() == original.tobytes() for image in variants), name
+    return options
+
+
 def run(app, driver, artifacts, install, cd1, cd2, recording):
     protected = (install, cd1, cd2, recording, (ROOT / "original_game").resolve())
     assert not any(artifacts.is_relative_to(path) for path in protected)
@@ -109,6 +140,8 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
     music = {track: cd1 / "audio" / f"track{track:02d}.ogg" for track in tracks}
     sources.extend((path, fact(path)) for path in (app, driver, *music.values(), cd1 / "FD1.VID", cd1 / "FD1.AUD"))
     verify(sources)
+    hud_options = strike_hud_options(install, plain, frames)
+    matched_hud = {}
 
     artifacts.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="first-victory-", dir=artifacts)).resolve(strict=True)
@@ -161,7 +194,12 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
                     see_page(page)
                 else:
                     seen(response)
-            match = wait_for_wgc_frame(folder, expected, seconds, after_ms=after_ms)
+            options = hud_options.get(name, ())
+            match = wait_for_wgc_frame(folder, expected, seconds, after_ms=after_ms, additional=options)
+            if match and options:
+                with Image.open(folder / match["file"]) as actual:
+                    rgb = actual.convert("RGB").tobytes()
+                matched_hud[name] = next(phase for phase, image in enumerate(options) if image.tobytes() == rgb)
         captures.append((name, folder, record, after_ms, match))
 
     try:
@@ -235,10 +273,14 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
         for name, folder, record, after_ms, match in captures:
             paths = [folder / match["file"]] if match else [
                 folder / row["file"] for row in record["frames"] if row["arrival_tick_ms"] >= after_ms]
-            if compare_checkpoint(name, frames[name], reference_rgb(frames[name]), work / f"{name}.png", paths, report):
+            hud_phase = matched_hud.get(name)
+            expected = reference_rgb(frames[name]) if hud_phase is None else hud_options[name][hud_phase]
+            if compare_checkpoint(name, frames[name], expected, work / f"{name}.png", paths, report):
                 passed_series[folder] = record["frames"]
             else:
                 failed_series.add(folder)
+            if hud_phase is not None:
+                report["checkpoints"][-1]["hud_phase"] = hud_phase
         for folder, rows in passed_series.items():
             if folder not in failed_series:
                 for row in rows:

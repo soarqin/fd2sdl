@@ -1,6 +1,16 @@
 {
   "schema_version": 2,
   "table_contracts": {
+    "fdps_village.json": {
+      "k_fdps_revival_prices": {
+        "c_type": "uint8_t",
+        "dimensions": [26]
+      },
+      "k_fdps_church_glow_by_class": {
+        "c_type": "uint8_t",
+        "dimensions": [25]
+      }
+    },
     "field_game_effects.json": {
       "k_field_quake_parameters": {
         "c_type": "int32_t",

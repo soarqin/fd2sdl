@@ -19,6 +19,7 @@
 #include "field_rng.h"
 #include "opening.h"
 #include "profile.h"
+#include "fdps_village.inc"
 #include <SDL3/SDL.h>
 #include <inttypes.h>
 #include <limits.h>
@@ -44,6 +45,7 @@ typedef struct {
 typedef struct {
     fdps_field_spell_choice choice;
     uint16_t hp[FDPS_SAVE_ACTOR_CAPACITY], mp;
+    uint8_t status[FDPS_SAVE_ACTOR_CAPACITY];
     unsigned resolved, experience;
     bool charged;
 } field_damage_spell;
@@ -1837,18 +1839,7 @@ bool fdps_session_apply_field_growth(fdps_session *session, unsigned actor, uint
     fdps_saved_unit *unit = &session->active.snapshot.actors[actor];
     if (!fdps_save_unit_hp(unit) || (unit->flags & FDPS_SAVED_UNIT_ABSENT) || unit->side != FDPS_PLAYER_SIDE)
         return SDL_SetError("The unit cannot receive field experience");
-    fdps_saved_unit next = *unit;
-    const unsigned limit = next.icon_id == 9 ? 99 : 40;
-    unsigned experience = next.experience;
-    if (next.level < limit) experience += amount;
-    if (experience >= FDPS_EXPERIENCE_PER_LEVEL) {
-        if (!fdps_resume_grow_field_level(session->disc, &next, &session->field_random_state)) return false;
-        ++next.level;
-        experience = next.level == limit || next.level == 40 ? 0 : experience - FDPS_EXPERIENCE_PER_LEVEL;
-    }
-    *balance = (uint8_t)experience;
-    *unit = next;
-    return true;
+    return fdps_resume_field_experience(session->disc, unit, amount, &session->field_random_state, balance);
 }
 
 bool fdps_session_commit_attack(fdps_session *session, fdps_attack_resolver resolve, void *userdata,
@@ -2191,22 +2182,7 @@ bool fdps_session_prepare_victory(const fdps_session *session, fdps_active_snaps
         return true;
     }
     if (next.header.stage == 0) next.actors[0].learned_spells[0] |= 1u;
-    for (unsigned i = 0; i < next.header.actor_count; ++i) {
-        const fdps_saved_unit *actor = &next.actors[i];
-        if (!actor->character_id && (actor->flags & FDPS_SAVED_UNIT_ABSENT)) continue;
-        for (unsigned j = 0; j < next.header.roster_count; ++j) {
-            fdps_saved_unit *member = &next.roster[j];
-            if (actor->character_id != member->character_id) continue;
-            *member = *actor;
-            member->flags &= FDPS_SAVED_UNIT_ABSENT;
-            member->attack_boost = member->defense_boost = member->accuracy_boost = 0;
-            member->poison_turns = member->action_lock = member->bytes_27_36[0] = 0;
-            if (!(member->flags & FDPS_SAVED_UNIT_ABSENT)) fdps_save_set_unit_hp(member, fdps_save_unit_max_hp(member));
-            fdps_save_set_unit_mp(member, fdps_save_unit_max_mp(member));
-            if (member->experience > 99) member->experience = 0;
-        }
-    }
-    if (!fdps_resume_refresh_combat_stats_batch(session->disc, next.roster, next.header.roster_count)) return false;
+    if (!fdps_resume_sync_victory(session->disc, &next)) return false;
     *result = next;
     return true;
 }
@@ -3064,8 +3040,21 @@ bool fdps_session_score_field_spell(const fdps_session *session, unsigned index,
 }
 
 /* sub_1A4C0 @0x1a4c0 的普通伤害分支使用 B、L、E 三段 SAF。 */
-static bool field_damage_spell_supported(unsigned id, unsigned area) {
-    return (id <= 9 || id == 12 || id == 23 || id == 25 || id == 32 || id == 37) && area <= 3;
+static bool spell_always_on_map(unsigned id) {
+    return (id >= 14 && id <= 19) || id == 22 || id == 24;
+}
+
+static bool field_spell_supported(unsigned id, unsigned area) {
+    return ((id <= 9 || id == 12 || id == 23 || id == 25 || id == 32 || id == 37) && area <= 3) ||
+           spell_always_on_map(id);
+}
+
+/* sub_27C20 @0x28083 始终调用 sub_1A4C0；只有 sub_13C90 @0x13d89 先检查动画开关。 */
+bool fdps_session_spell_on_map(const fdps_session *session) {
+    const fdps_field_spell_choice *spell = fdps_session_field_spell(session);
+    const fdps_saved_unit *actor = fdps_session_route_actor(session);
+    return spell && actor && (spell_always_on_map(spell->id) ||
+           (actor->side != FDPS_PLAYER_SIDE && session->active.snapshot.header.battle_animations != 1));
 }
 
 /* sub_27C20 @0x27dce 先计算射程，再由 sub_2B4F0 聚焦第一个可选目标。 */
@@ -3080,8 +3069,7 @@ bool fdps_session_begin_field_spell(fdps_session *session, unsigned id, fdps_spe
         fdps_save_unit_mp(caster) < spell.mp_cost ||
         (route->length > 1 && caster->character_id != 3 && caster->character_id != 7))
         return SDL_SetError("The caster cannot select original spell %u", id);
-    if (!field_damage_spell_supported(id, spell.area) || !spell.range ||
-        scene->snapshot.header.battle_animations != 1)
+    if (!field_spell_supported(id, spell.area) || !spell.range)
         return SDL_SetError("Original spell %u uses a different battle presentation", id);
     field_damage_spell *cast = SDL_calloc(1, sizeof(*cast));
     if (!cast) return SDL_OutOfMemory();
@@ -3094,8 +3082,9 @@ bool fdps_session_begin_field_spell(fdps_session *session, unsigned id, fdps_spe
     route->attack_weapon = (fdps_weapon_range){.maximum = spell.range};
     for (unsigned i = 0; i < scene->snapshot.header.actor_count; ++i) {
         const fdps_saved_unit *target = &scene->snapshot.actors[i];
+        const fdps_saved_cell cell = i == route->actor_index ? route->target : target->cell;
         if (actor_on_grid(target, &scene->detail) && table_side_matches(spell.side_mode, target->side) &&
-            in_attack_range(route->attack_weapon, route->attack_reach, route->target, target->cell))
+            in_attack_range(route->attack_weapon, route->attack_reach, route->target, cell))
             route->targets[route->target_count++] = (uint8_t)i;
     }
     route->selected_target = 0;
@@ -3115,8 +3104,9 @@ bool fdps_session_select_field_spell(fdps_session *session, fdps_saved_cell cent
     if (!build_target_reach(scene, center, spell.area, &area)) return false;
     for (unsigned i = 0; i < scene->snapshot.header.actor_count; ++i) {
         const fdps_saved_unit *unit = &scene->snapshot.actors[i];
+        const fdps_saved_cell cell = i == route->actor_index ? route->target : unit->cell;
         if (actor_on_grid(unit, &scene->detail) && table_side_matches(spell.side_mode, unit->side) &&
-            reachable_cell(area, unit->cell))
+            reachable_cell(area, cell))
             cast->choice.targets[cast->choice.count++] = (uint8_t)i;
     }
     free_route(area);
@@ -3198,6 +3188,59 @@ uint8_t fdps_session_field_spell_experience(const fdps_session *session) {
     return divisor ? (uint8_t)SDL_min(99u, session->route->field_spell->experience / divisor) : 0;
 }
 
+static bool status_spell_immune(const fdps_saved_unit *unit) {
+    /* sub_29080 @0x29080 在命中与未受同类状态之后检查职业和图标。 */
+    const unsigned class_id = unit->class_id, icon = unit->icon_id;
+    return class_id == 25 || (class_id >= 33 && class_id <= 34) || (class_id >= 36 && class_id <= 38) ||
+           (icon >= 60 && icon <= 68);
+}
+
+/* sub_288F0 @0x288f0 在效果 SAF 后按目标槽位结算，再统一播放浮字。 */
+bool fdps_session_resolve_map_spell(fdps_session *session, fdps_map_spell_result results[FDPS_SAVE_ACTOR_CAPACITY]) {
+    if (!fdps_session_spell_on_map(session)) return SDL_SetError("A field spell must be prepared");
+    field_damage_spell *cast = session->route->field_spell;
+    if (!cast->charged || cast->resolved) return SDL_SetError("Original spell is not ready to resolve");
+    const unsigned id = cast->choice.id;
+    for (unsigned i = 0; i < cast->choice.count; ++i) {
+        const unsigned slot = cast->choice.targets[i];
+        const fdps_saved_unit *unit = &session->active.snapshot.actors[slot];
+        const unsigned before = fdps_save_unit_hp(unit), max_hp = fdps_save_unit_max_hp(unit);
+        fdps_map_spell_result show = {0};
+        cast->hp[i] = (uint16_t)before;
+        if (id >= 14 && id <= 16) {
+            const int power = cast->choice.parameters.power;
+            if (power < 0 || !max_hp) return SDL_SetError("Invalid original healing spell %u", id);
+            /* sub_27070 @0x27070：浮字为投出的数值，经验只计算实际恢复量。 */
+            const unsigned raw = (unsigned)(9 * power / 10) +
+                                 (unsigned)power * (fdps_field_random(&session->field_random_state) % 100u) / 1000u;
+            const unsigned after = SDL_min(max_hp, before + raw);
+            if (unit->icon_id < 60)
+                cast->experience += (after - before) * 25u * (unit->level +
+                    (unit->icon_id >= 15 && unit->icon_id < 34 ? 30u : 0u)) / max_hp;
+            cast->hp[i] = (uint16_t)after;
+            show = (fdps_map_spell_result){raw, FDPS_MAP_SPELL_HEAL};
+        } else if (id >= 17 && id <= 19) {
+            const uint8_t status = id == 17 ? unit->bytes_27_36[0] : id == 18 ? unit->poison_turns : unit->action_lock;
+            if (fdps_field_random(&session->field_random_state) % 100u < cast->choice.parameters.hit_chance &&
+                !status && !status_spell_immune(unit)) {
+                cast->status[i] = (uint8_t)(2 + fdps_field_random(&session->field_random_state) % 2u);
+                cast->experience += 10u * unit->level;
+            } else show.kind = FDPS_MAP_SPELL_MISS;
+        } else if (id == 24) {
+            if (unit->poison_turns || unit->action_lock || unit->bytes_27_36[0]) show.kind = FDPS_MAP_SPELL_CURE;
+        } else if (id != 22) {
+            uint16_t hp;
+            bool hit;
+            if (!fdps_session_roll_field_spell_hit(session, slot, &hp, &hit)) return false;
+            results[i] = (fdps_map_spell_result){before - hp, hit ? FDPS_MAP_SPELL_DAMAGE : FDPS_MAP_SPELL_MISS};
+            continue;
+        }
+        results[i] = show;
+        ++cast->resolved;
+    }
+    return true;
+}
+
 bool fdps_session_commit_field_spell(fdps_session *session) {
     if (!fdps_session_field_spell(session) || !can_commit_route(session))
         return SDL_SetError("No original spell can be committed");
@@ -3207,7 +3250,18 @@ bool fdps_session_commit_field_spell(fdps_session *session) {
         return SDL_SetError("All original spell targets must resolve before commit");
     fdps_saved_unit *actors = session->active.snapshot.actors;
     fdps_save_set_unit_mp(&actors[route->actor_index], cast->mp);
-    for (unsigned i = 0; i < cast->choice.count; ++i) fdps_save_set_unit_hp(&actors[cast->choice.targets[i]], cast->hp[i]);
+    for (unsigned i = 0; i < cast->choice.count; ++i) {
+        fdps_saved_unit *unit = &actors[cast->choice.targets[i]];
+        fdps_save_set_unit_hp(unit, cast->hp[i]);
+        switch (cast->choice.id) {
+        case 17: if (cast->status[i]) unit->bytes_27_36[0] = cast->status[i]; break;
+        case 18: if (cast->status[i]) unit->poison_turns = cast->status[i]; break;
+        case 19: if (cast->status[i]) unit->action_lock = cast->status[i]; break;
+        case 22: unit->flags &= (uint8_t)~FDPS_SAVED_UNIT_ACTED; break;
+        case 24: unit->poison_turns = unit->action_lock = unit->bytes_27_36[0] = 0; break;
+        default: break;
+        }
+    }
     /* sub_10010 @0x10010 在 sub_13C90 返回后标记行动，倒地阶段沿用战斗收尾。 */
     session->field_attack_actor = route->actor_index + 1;
     commit_route(session, false);
@@ -3378,9 +3432,9 @@ static bool field_attack_beats_spell(const fdps_resume_state *scene, const fdps_
 }
 
 /* sub_1A4C0 @0x1a4c0 的普通伤害分支使用 B、L、E 三段 SAF。 */
-static bool prepare_field_ai_spell(const fdps_resume_state *scene, const fdps_saved_unit *actor,
+static bool prepare_field_ai_spell(const fdps_saved_unit *actor,
                                    fdps_scene_route *route, const fdps_field_spell_choice *spell) {
-    if (!field_damage_spell_supported(spell->id, spell->parameters.area) || scene->snapshot.header.battle_animations != 1)
+    if (!field_spell_supported(spell->id, spell->parameters.area))
         return SDL_SetError("Original AI spell %u uses a different battle presentation", spell->id);
     route->field_spell = SDL_calloc(1, sizeof(*route->field_spell));
     if (!route->field_spell) return SDL_OutOfMemory();
@@ -3445,7 +3499,7 @@ bool fdps_session_begin_field_ai(fdps_session *session, unsigned index, bool pri
                 route->field_ai_wait_without_rest = true;
             } else if (ok && spell.score >= 6 && spell.score >= item.score &&
                        (spell.score > grade || (spell.score == grade && !field_attack_beats_spell(scene, actor, route, &spell)))) {
-                ok = prepare_field_ai_spell(scene, actor, route, &spell);
+                ok = prepare_field_ai_spell(actor, route, &spell);
             } else if (ok && item.score && (item.score > grade || (item.score == grade && !(actor->bytes_27_36[13] & 0x40u)))) {
                 ok = prepare_field_ai_item(scene, actor, route, &item);
             }
@@ -3632,6 +3686,40 @@ uint32_t fdps_session_village_funds(const fdps_active_snapshot *party) {
     uint32_t encoded;
     SDL_memcpy(&encoded, party->header.funds_le, sizeof(encoded));
     return SDL_Swap32LE(encoded);
+}
+
+/* sub_39E70 @0x39e70：胜利脚本返回后按职业表 0x39da0 和等级扣费，余额最低为零。 */
+bool fdps_session_village_revive(fdps_active_snapshot *party, uint16_t costs[FDPS_SAVE_ROSTER_CAPACITY]) {
+    if (party->header.roster_count > FDPS_SAVE_ROSTER_CAPACITY) return SDL_SetError("Invalid revival roster");
+    uint16_t prices[FDPS_SAVE_ROSTER_CAPACITY] = {0};
+    uint32_t total = 0;
+    for (unsigned i = 0; i < party->header.roster_count; ++i) {
+        const fdps_saved_unit *unit = &party->roster[i];
+        if (fdps_save_unit_hp(unit)) continue;
+        if (unit->class_id >= SDL_arraysize(k_fdps_revival_prices) || !unit->level || !fdps_save_unit_max_hp(unit))
+            return SDL_SetError("Invalid original revival record %u", i);
+        prices[i] = (uint16_t)(unit->level * k_fdps_revival_prices[unit->class_id]);
+        total += prices[i];
+    }
+    for (unsigned i = 0; i < party->header.roster_count; ++i) {
+        if (!prices[i]) continue;
+        fdps_saved_unit *unit = &party->roster[i];
+        fdps_save_set_unit_hp(unit, fdps_save_unit_max_hp(unit));
+        unit->flags = 0;
+    }
+    if (total) {
+        const int64_t remaining = (int32_t)fdps_session_village_funds(party) - (int64_t)total;
+        const uint32_t encoded = SDL_Swap32LE((uint32_t)SDL_max(0, remaining));
+        SDL_memcpy(party->header.funds_le, &encoded, sizeof(encoded));
+    }
+    SDL_memcpy(costs, prices, sizeof(prices));
+    return true;
+}
+
+/* sub_34C10 @0x34c10 从 0x3107f 的职业表选择转职 SAF。 */
+const char *fdps_session_church_glow(uint8_t class_id) {
+    if (class_id >= SDL_arraysize(k_fdps_church_glow_by_class)) return NULL;
+    return k_fdps_church_glow_by_class[class_id] ? "MAGIC0BB.SAF" : "MAGIC0GG.SAF";
 }
 
 uint32_t fdps_session_funds(const fdps_session *session) {

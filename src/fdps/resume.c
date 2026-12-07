@@ -532,13 +532,50 @@ bool fdps_resume_grow_field_level(const fdps_disc *disc, fdps_saved_unit *unit, 
     return grow_level(disc, unit, true, random);
 }
 
+/* sub_1DD30 @0x1dd30 在增加等级后提交成长，经验余额在演出结束才写回。 */
+bool fdps_resume_field_experience(const fdps_disc *disc, fdps_saved_unit *unit, unsigned amount, uint32_t *random,
+                                  uint8_t *balance) {
+    fdps_saved_unit next = *unit;
+    const unsigned limit = next.icon_id == 9 ? 99 : 40;
+    unsigned experience = next.experience;
+    if (next.level < limit) experience += amount;
+    if (experience >= 100) {
+        if (!fdps_resume_grow_field_level(disc, &next, random)) return false;
+        ++next.level;
+        experience = next.level == limit || next.level == 40 ? 0 : experience - 100;
+    }
+    *balance = (uint8_t)experience;
+    *unit = next;
+    return true;
+}
+
+/* sub_23980 @0x23980 以活动角色更新名册，再清状态和恢复上限。 */
+bool fdps_resume_sync_victory(const fdps_disc *disc, fdps_active_snapshot *snapshot) {
+    for (unsigned i = 0; i < snapshot->header.actor_count; ++i) {
+        const fdps_saved_unit *actor = &snapshot->actors[i];
+        if (!actor->character_id && (actor->flags & FDPS_SAVED_UNIT_ABSENT)) continue;
+        for (unsigned j = 0; j < snapshot->header.roster_count; ++j) {
+            fdps_saved_unit *member = &snapshot->roster[j];
+            if (actor->character_id != member->character_id) continue;
+            *member = *actor;
+            member->flags &= FDPS_SAVED_UNIT_ABSENT;
+            member->attack_boost = member->defense_boost = member->accuracy_boost = 0;
+            member->poison_turns = member->action_lock = member->bytes_27_36[0] = 0;
+            if (!(member->flags & FDPS_SAVED_UNIT_ABSENT)) fdps_save_set_unit_hp(member, fdps_save_unit_max_hp(member));
+            fdps_save_set_unit_mp(member, fdps_save_unit_max_mp(member));
+            if (member->experience > 99) member->experience = 0;
+        }
+    }
+    return fdps_resume_refresh_combat_stats_batch(disc, snapshot->roster, snapshot->header.roster_count);
+}
+
 static bool project_promotion_unit(fdps_saved_unit *unit, const uint8_t rank[3], const uint8_t growth[GROWTH_BYTES],
                                    FILE *file, const fdps_vfs_entry *items, const uint8_t categories[EQUIPMENT_CATEGORIES]) {
     const unsigned movement = unit->movement_points + rank[2];
     if (movement > UINT8_MAX || !apply_growth(unit, growth, GROWTH_UPPER))
         return SDL_SetError("Promotion stats are out of range");
 
-    for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i) {
+    for (unsigned i = 0; categories && i < FDPS_SAVED_ITEM_SLOTS; ++i) {
         fdps_saved_item *item = &unit->items[i];
         if (!(item->flags & FDPS_SAVED_ITEM_EQUIPPED)) continue;
         uint8_t row[ITEM_BYTES];
@@ -588,6 +625,47 @@ bool fdps_resume_project_promotion(const fdps_disc *disc, unsigned slot,
 done:
     fdps_vfs_close(&index);
     fclose(file);
+    return ok;
+}
+
+/* sub_345A0 @0x345a0、sub_34C10 @0x34c10：道具按顺序择职，保留装备和已获经验。 */
+bool fdps_resume_project_church_rank(const fdps_disc *disc, const fdps_saved_unit *before, fdps_saved_unit *after) {
+    enum { RANK_ROWS = 9 };
+    const unsigned character = before->character_id;
+    if (character >= RANK_ROWS || before->icon_id >= RANK_ROWS || before->level < 20)
+        return SDL_SetError("The unit cannot promote in the original church");
+    const unsigned keys[] = {0, 224, 225, 219};
+    unsigned slot = 0, item_slot = FDPS_SAVED_ITEM_SLOTS;
+    for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS && !(before->items[i].flags & FDPS_SAVED_ITEM_EMPTY); ++i) {
+        const unsigned item = before->items[i].id;
+        const unsigned rank = item == keys[3] && before->icon_id == 0 ? 3 :
+                              item == keys[1] ? 1 : item == keys[2] ? 2 : 0;
+        if (rank && (!slot || rank == 3 || (rank == 1 && slot == 2)) && rank != slot) {
+            item_slot = i;
+            slot = rank;
+        }
+    }
+    fdps_vfs index = {0};
+    FILE *file = open_misc(disc, &index);
+    if (!file) return false;
+    uint8_t ranks[FDPS_PROMOTION_SLOT_COUNT][3], growth[GROWTH_BYTES];
+    const fdps_vfs_entry *entry = fdps_vfs_find(&index, "RANKUP.DAT");
+    fdps_saved_unit next = *before;
+    bool ok = entry && entry->size == RANK_ROWS * sizeof(ranks) &&
+              read_at(file, (uint64_t)entry->offset + character * sizeof(ranks), ranks, sizeof(ranks));
+    if (!ok) SDL_SetError("Missing or invalid RANKUP.DAT in MISC.VFS");
+    if (ok) {
+        if (slot && ranks[0][0] != ranks[slot][0]) {
+            memmove(&next.items[item_slot], &next.items[item_slot + 1],
+                    (FDPS_SAVED_ITEM_SLOTS - item_slot - 1) * sizeof(next.items[0]));
+            next.items[FDPS_SAVED_ITEM_SLOTS - 1].flags = FDPS_SAVED_ITEM_EMPTY;
+        }
+        ok = read_growth_row(file, &index, ranks[slot][0], growth) &&
+             project_promotion_unit(&next, ranks[slot], growth, file, item_table(&index, false), NULL);
+    }
+    fdps_vfs_close(&index);
+    fclose(file);
+    if (ok) *after = next;
     return ok;
 }
 

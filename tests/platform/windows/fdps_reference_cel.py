@@ -38,3 +38,13 @@ def blit_frame(target, frame, left, top):
             index = frame.getpixel((x, y))
             if index >= 0:
                 target.putpixel((left + x, top + y), index)
+
+
+def icon_panel_frames(background, icons, icon, *, number=None, hp=None, color=0):
+    for phase in range(3):
+        panel = background.copy()
+        blit_frame(panel, cel_frame(icons, 12 * icon + phase), 0, 0)
+        if hp is not None:
+            for column, digit in enumerate(f"{hp:04d}"):
+                blit_frame(panel, cel_frame(number, 13 * color + int(digit)), 6 * column, 15)
+        yield panel

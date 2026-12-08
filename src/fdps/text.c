@@ -201,6 +201,7 @@ static bool read_dialogue_run(dialogue_reader *reader, unsigned index, const fdp
 }
 
 void fdps_text_close_dialogue(fdps_text_dialogue *dialogue) {
+    if (!dialogue) return;
     for (unsigned i = 0; i < FDPS_TEXT_RUN_COUNT; ++i) SDL_free(dialogue->runs[i].words);
     *dialogue = (fdps_text_dialogue){0};
 }

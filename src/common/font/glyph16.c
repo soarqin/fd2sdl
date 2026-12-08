@@ -24,6 +24,7 @@ static int put_pixel(const fd_glyph16_target *target, int col, int row, uint8_t 
 }
 
 int fd_glyph16_clear(const fd_glyph16_target *target, uint8_t bg) {
+    if (!target || !target->pixels) return -1;
     for (int row = 0; row < 16; row++)
         for (int col = 0; col < 16; col++)
             if (put_pixel(target, col, row, bg) != 0) return -1;
@@ -32,7 +33,7 @@ int fd_glyph16_clear(const fd_glyph16_target *target, uint8_t bg) {
 
 int fd_glyph16_draw(const fd_glyph16_target *target, const uint8_t *glyph,
                     size_t glyph_size, uint8_t fg, uint8_t shadow) {
-    if (!glyph) return -1;
+    if (!target || !target->pixels || !glyph) return -1;
     for (int row = 0; row < 16; row++) {
         size_t source = 2u * (size_t)row;
         if (source + 2u > glyph_size) return -1;

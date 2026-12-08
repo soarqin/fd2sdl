@@ -70,10 +70,6 @@ bool fd2_setting_set(const fd2_setting *item, const char *value) {
     return false;
 }
 
-const char *fd2_setting_text(const fd2_setting *item, char number[32]) {
-    return fd_setting_text(item, number);
-}
-
 void fd2_settings_defaults(void) {
     fd_settings_defaults(items, SDL_arraysize(items), &fd2_bindings, default_value);
     initialized = true;
@@ -104,10 +100,6 @@ static bool set_path(char target[FD2_PATH_SIZE], const char *path) {
 
 bool fd2_set_game_directory(const char *directory) {
     return *directory && set_path(current.game_dir, directory);
-}
-
-bool fd2_set_shader_path(const char *path) {
-    return set_path(current.shader, path);
 }
 
 const char *fd2_asset_path(fd2_asset asset) {

@@ -922,8 +922,8 @@ static void enter_phase(fd2_field_game *game, uint8_t side) {
 
 /* 1a30b的有限业务adapter；分支/等待/phase与呈现顺序在runtime.turncycle。
  * 同步呈现借Play，失败保留已提交owner，不重试或复制整Game。 */
-static int turn_recovery_actor(const fd2_field_unit *unit) {
-    return unit->side == 2u && !(unit->flags & 0x81u) &&
+int fd2_field_game_turn_recovery_eligible(const fd2_field_unit *unit) {
+    return unit && unit->side == 2u && !(unit->flags & 0x81u) &&
         !unit->detail_status[0] && !unit->detail_status[1] && unit->hp != unit->hp_max;
 }
 
@@ -945,13 +945,13 @@ static int turn_apply(fd2_field_turn_step step, int value, void *userdata) {
     case FD2_FIELD_TURN_RECOVERY_HIGHLIGHT:
         return turn_present(game, FD2_FIELD_RUNTIME_RECOVERY_HIGHLIGHT, 0);
     case FD2_FIELD_TURN_RECOVERY_CUE:
-        for (size_t i=0;i<game->units.count;i++) if (turn_recovery_actor(&game->units.items[i]))
+        for (size_t i=0;i<game->units.count;i++) if (fd2_field_game_turn_recovery_eligible(&game->units.items[i]))
             return turn_present(game, FD2_FIELD_RUNTIME_RECOVERY_CUE, 0);
         return 0;
     case FD2_FIELD_TURN_RECOVERY_COMMIT:
         for (size_t i=0;i<game->units.count;i++) {
             fd2_field_unit *unit=&game->units.items[i];
-            if (!turn_recovery_actor(unit)) continue;
+            if (!fd2_field_game_turn_recovery_eligible(unit)) continue;
             uint32_t hp=(uint32_t)unit->hp+unit->hp_max/5u;
             unit->hp=(uint16_t)(hp>unit->hp_max?unit->hp_max:hp);
             int result=turn_present(game, FD2_FIELD_RUNTIME_RECOVERY_NORMAL_ACTOR, (int)i);

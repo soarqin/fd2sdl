@@ -131,14 +131,17 @@ static void visibility(setup *ui) {
     ui->top = SDL_clamp(ui->top, ui->index - VISIBLE + 1, ui->index);
     ui->top = SDL_clamp(ui->top, 0, SDL_max(0, ui->count - VISIBLE));
 }
+static void append_row(setup *ui, row r) {
+    if (ui->count < (int)SDL_arraysize(ui->rows)) ui->rows[ui->count++] = r;
+}
 static void open_page(setup *ui, enum page page) {
     ui->page = page;
     ui->index = ui->top = ui->count = 0;
     ui->status[0] = 0;
 #ifdef FD2_FOLDER_PICKER
     if (page == PATHS && ui->profile->zip) {
-        ui->rows[ui->count++] = (row){FOLDER, setting(ui, "game_dir"), NULL};
-        ui->rows[ui->count++] = (row){.kind = ZIP_FILE};
+        append_row(ui, (row){FOLDER, setting(ui, "game_dir"), NULL});
+        append_row(ui, (row){.kind = ZIP_FILE});
     }
 #endif
     static const char *const sections[] = {"paths", "video", "audio", "keyboard", "input", "pacing"};
@@ -147,15 +150,15 @@ static void open_page(setup *ui, enum page page) {
         const char *key = settings[i].key;
 #ifdef FD2_FOLDER_PICKER
         if (!strcmp(key, "game_dir") || !strcmp(key, "cd1_dir") || !strcmp(key, "cd2_dir")) {
-            if (page == PATHS && !ui->profile->zip) ui->rows[ui->count++] = (row){FOLDER, &settings[i], NULL};
+            if (page == PATHS && !ui->profile->zip) append_row(ui, (row){FOLDER, &settings[i], NULL});
             continue;
         }
 #endif
         if (!strcmp(key, "shader")) {
 #if defined(FD2_FOLDER_PICKER) && !defined(FD2_MOBILE)
             if (page == VIDEO) {
-                ui->rows[ui->count++] = (row){SHADER_FILE, &settings[i], NULL};
-                ui->rows[ui->count++] = (row){.kind = SHADER_OFF};
+                append_row(ui, (row){SHADER_FILE, &settings[i], NULL});
+                append_row(ui, (row){.kind = SHADER_OFF});
             }
 #endif
             continue;
@@ -168,20 +171,20 @@ static void open_page(setup *ui, enum page page) {
         if (!strcmp(settings[i].section, sections[page]) ||
             (page == PATHS && !strcmp(settings[i].section, "launcher")) ||
             (page == PACING && !strcmp(settings[i].section, "rules")))
-            ui->rows[ui->count++] = (row){SETTING, &settings[i], NULL};
+            append_row(ui, (row){SETTING, &settings[i], NULL});
     }
     if (page == PATHS && ui->profile->inspect) {
-        ui->rows[ui->count++] = (row){.kind = RECHECK};
-        ui->rows[ui->count++] = (row){PATH_DEFAULT, setting(ui, "cd1_dir"), NULL};
-        ui->rows[ui->count++] = (row){PATH_DEFAULT, setting(ui, "cd2_dir"), NULL};
+        append_row(ui, (row){.kind = RECHECK});
+        append_row(ui, (row){PATH_DEFAULT, setting(ui, "cd1_dir"), NULL});
+        append_row(ui, (row){PATH_DEFAULT, setting(ui, "cd2_dir"), NULL});
     }
-    if (page == SOUND) ui->rows[ui->count++] = (row){.kind = PREVIEW};
+    if (page == SOUND) append_row(ui, (row){.kind = PREVIEW});
     if (page == KEYBOARD || page == GAMEPAD) {
-        ui->rows[ui->count++] = (row){.kind = RESET_BINDINGS};
-        ui->rows[ui->count++] = (row){.kind = MODIFIERS};
+        append_row(ui, (row){.kind = RESET_BINDINGS});
+        append_row(ui, (row){.kind = MODIFIERS});
         size_t count;
         const fd_virtual_key *keys = fd_virtual_keys(ui->profile->bindings, &count);
-        for (size_t i = 0; i < count; ++i) ui->rows[ui->count++] = (row){BIND, NULL, &keys[i]};
+        for (size_t i = 0; i < count; ++i) append_row(ui, (row){BIND, NULL, &keys[i]});
     }
     if (page == PATHS) inspect_assets(ui, game_dir(ui), false);
 }
@@ -544,12 +547,12 @@ static void activate_row(setup *ui) {
         if (!ui->pending) fd_setting_assign(setting(ui, "shader"), "");
         return;
     }
+#endif
     if (r->kind == RECHECK || r->kind == PATH_DEFAULT) {
         if (r->kind == PATH_DEFAULT) fd_setting_assign(r->setting, r->setting->initial);
         inspect_assets(ui, game_dir(ui), false);
         return;
     }
-#endif
 #ifdef SDL_PLATFORM_EMSCRIPTEN
     if (r->kind == SETTING && !strcmp(r->setting->key, "game_dir")) {
         message(ui, "请在启动页选择目录或 ZIP", "請在啟動頁選擇目錄或 ZIP");

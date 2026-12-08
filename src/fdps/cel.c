@@ -1,19 +1,15 @@
 /* CEL 1.00：索引和格式 1 依据样本，格式 2 依据 FDPS.EXE 的 sub_56A0D（LE VA 0x56a0d）。
  * 范围与样本见 docs/fdps/data-formats.md。 */
 #include "cel.h"
+#include "le_io.h"
 #include "common/video/indexed_rle.h"
 
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
-static uint16_t read_le16(const uint8_t *p) {
-    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
-}
-
-static uint32_t read_le32(const uint8_t *p) {
-    return (uint32_t)read_le16(p) | ((uint32_t)read_le16(p + 2) << 16);
-}
+#define read_le16 fdps_read_le16
+#define read_le32 fdps_read_le32
 
 enum { HEADER_SIZE = 15, INDEX_STRIDE = 4 };
 

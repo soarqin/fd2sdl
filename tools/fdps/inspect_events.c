@@ -5,6 +5,7 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <limits.h>
 
 typedef struct {
     size_t scripts, transfers, unresolved, trailing_bytes;
@@ -46,7 +47,8 @@ static bool inspect_events(FILE *file, const fdps_vfs *scripts, const fdps_vfs *
         uint8_t *data = SDL_malloc(entry->size);
         if (!data) return SDL_SetError("Cannot allocate script %s", entry->name);
         bool ok;
-        if (fseek(file, (long)entry->offset, SEEK_SET) != 0 || fread(data, 1, entry->size, file) != entry->size)
+        if (entry->offset > (uint32_t)LONG_MAX || fseek(file, (long)entry->offset, SEEK_SET) != 0 ||
+            fread(data, 1, entry->size, file) != entry->size)
             ok = SDL_SetError("Cannot read script %s", entry->name);
         else ok = inspect_script(entry, data, field, &counts);
         SDL_free(data);

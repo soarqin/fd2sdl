@@ -10,7 +10,7 @@
 #include <string.h>
 
 void *fd2_read_asset_file(const char *path, size_t maximum, size_t *size) {
-    if (!path) { errno = EINVAL; return NULL; }
+    if (!path || !size) { errno = EINVAL; return NULL; }
 #ifndef SDL_PLATFORM_EMSCRIPTEN
     size_t length;
     const void *asset = fd2_zip_asset(path, &length);

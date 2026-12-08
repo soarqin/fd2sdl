@@ -277,6 +277,11 @@ class ReleasePackageTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             release._rebuild("lib/cmake/SDL3", "Visual Studio 18 2026'; unsafe", "fd2sdl")
 
+    def test_fdps_required_source_includes_all_fdps_static_tables(self):
+        for table in ("data/static/tables/attack.json", "data/static/tables/fdps_turn_events.json",
+                      "data/static/tables/fdps_village.json"):
+            self.assertIn(table, release.FDPS_REQUIRED_SOURCE)
+
 
 if __name__ == "__main__":
     unittest.main()

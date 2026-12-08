@@ -1,15 +1,11 @@
 /* RIFF WAVE 样本域依据 docs/fdps/cd-and-audio.md 的只读样本核验。 */
 #include "wav.h"
+#include "le_io.h"
 
 #include <string.h>
 
-static uint16_t read_le16(const uint8_t *p) {
-    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
-}
-
-static uint32_t read_le32(const uint8_t *p) {
-    return (uint32_t)read_le16(p) | ((uint32_t)read_le16(p + 2) << 16);
-}
+#define read_le16 fdps_read_le16
+#define read_le32 fdps_read_le32
 
 fdps_wav_result fdps_wav_open_mem(fdps_wav *wav, const uint8_t *data, size_t size) {
     if (!wav || !data || size < 12 || memcmp(data, "RIFF", 4) ||

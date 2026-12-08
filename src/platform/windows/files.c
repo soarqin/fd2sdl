@@ -85,9 +85,10 @@ bool fd2_valid_output_path(const char *path) {
 }
 
 FILE *fd2_create_exclusive(const char *path) {
-    wchar_t wide[32768];
-    if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,wide,32768))return NULL;
-    return _wfopen(wide,L"wbx");
+    wchar_t *wide = wide_path(path);
+    FILE *file = wide ? _wfopen(wide, L"wbx") : NULL;
+    free(wide);
+    return file;
 }
 int fd2_flush_close(FILE *file) {
     int ok=!ferror(file)&&fflush(file)==0;

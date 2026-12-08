@@ -46,6 +46,7 @@ struct fd2_scene_cinematic {
     uint8_t idle_ticks, idle_part, blink_countdown;
     unsigned credits_assets, actor_ready, idle_ready, blink_ready, card_skip;
     fd2_pcm_bank audio_bank;
+    fd2_field_audio *audio_owner;
     unsigned audio_ready;
     fd2_battle_montage *montage;
 };
@@ -142,7 +143,12 @@ void fd2_scene_cinematic_close(fd2_scene_cinematic **owner) {
     (void)fd2_scene_cinematic_credits_actor_close(scope);
     fd2_text_entry_close(&scope->credits_text);image_close(&scope->credits_terrain);
     fd2_archive_close(&scope->tai);
+    if (scope->audio_ready && scope->audio_owner &&
+            fd2_bios_clock_error() == 0 && fd2_vga_output_error(scope->vga) == 0)
+        (void)fd2_field_audio_play_borrowed_bank(scope->audio_owner, &scope->audio_bank, -1, 1);
     fd2_pcm_bank_close(&scope->audio_bank);
+    if (scope->palette_saved && scope->vga)
+        memcpy(scope->vga->video.palette, scope->saved_palette, 768);
     for(size_t i=0;i<FD2_CINEMATIC_SHEET_COUNT;i++)clip_close(&scope->sheets[i]);
     for(size_t i=1;i<=FD2_CINEMATIC_ROLL;i++)free(scope->pages[i].data);
     fd2_field_page_destroy(scope->circle_base);free(scope->app_transfer);
@@ -338,14 +344,16 @@ int fd2_scene_cinematic_audio_play(fd2_scene_cinematic *scope,fd2_field_audio *a
     if(!scope || !scope->audio_ready || sample!=1)return -1;
     if(fd2_bios_clock_error()<0 || fd2_vga_output_error(scope->vga)<0)return -1;
     int result=audio?fd2_field_audio_play_borrowed_bank(audio,&scope->audio_bank,sample,1):0;
-    return fd2_bios_clock_error()<0 || fd2_vga_output_error(scope->vga)<0?-1:result;
+    if(fd2_bios_clock_error()<0 || fd2_vga_output_error(scope->vga)<0)return -1;
+    if(result==0)scope->audio_owner=audio;
+    return result;
 }
 int fd2_scene_cinematic_audio_close(fd2_scene_cinematic *scope,fd2_field_audio *audio) {
     if(!scope || !scope->audio_ready)return -1;
     if(fd2_bios_clock_error()<0 || fd2_vga_output_error(scope->vga)<0)return -1;
     if(audio && fd2_field_audio_play_borrowed_bank(audio,&scope->audio_bank,-1,1)!=0)return -1;
     if(fd2_bios_clock_error()<0 || fd2_vga_output_error(scope->vga)<0)return -1;
-    fd2_pcm_bank_close(&scope->audio_bank);scope->audio_ready=0;return 0;
+    fd2_pcm_bank_close(&scope->audio_bank);scope->audio_owner=NULL;scope->audio_ready=0;return 0;
 }
 
 int fd2_scene_cinematic_circle_prepare(fd2_scene_cinematic *scope,size_t actor) {

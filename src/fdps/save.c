@@ -55,23 +55,15 @@ _Static_assert(ACTIVE_META + sizeof(fdps_saved_active_header) <= MANUAL_BASE &&
 _Static_assert(sizeof(fdps_saved_manual_header) == MANUAL_META_WRITTEN &&
                sizeof(((fdps_manual_slot *)0)->roster) == MANUAL_META, "manual save region sizes");
 
+#include "le_io.h"
+
 static size_t manual_slot_offset(unsigned slot) {
     return MANUAL_BASE + (slot - 1u) * MANUAL_STRIDE;
 }
 
-static uint16_t read_le16(const uint8_t in[2]) {
-    return (uint16_t)(in[0] | (uint16_t)in[1] << 8);
-}
-
-static int16_t read_le_i16(const uint8_t in[2]) {
-    const int32_t raw = read_le16(in);
-    return (int16_t)(raw <= INT16_MAX ? raw : raw - 0x10000);
-}
-
-static void write_le16(uint8_t out[2], uint16_t value) {
-    out[0] = (uint8_t)value;
-    out[1] = (uint8_t)(value >> 8);
-}
+#define read_le16 fdps_read_le16
+#define read_le_i16 fdps_read_le_i16
+#define write_le16 fdps_write_le16
 
 fdps_base_stats fdps_save_unit_base_stats(const fdps_saved_unit *unit) {
     return (fdps_base_stats){

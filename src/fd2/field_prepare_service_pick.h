@@ -332,6 +332,7 @@ static int prepare_service_pick(prepare_ui *ui,const fd2_static_flow_node *node,
     }
     if(!strcmp(op,"pick_equipment_slot")) {
         fd2_field_unit unit;const fd2_save_manual_state *state=&ui->context->preparation;
+        if(s->member<0 || (size_t)s->member>=state->unit_count)return -1;
         memcpy(&unit,state->unit_area+(size_t)s->member*80u,80);
         size_t count=fd2_field_unit_inventory_count(&unit);
         if(count && (s->equipment_selected<0 || (size_t)s->equipment_selected>=count))s->equipment_selected=0;

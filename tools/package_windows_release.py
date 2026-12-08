@@ -68,6 +68,7 @@ FDPS_REQUIRED_SOURCE = COMMON_SOURCE | {
     "src/third_party/LICENSE.SDL3-libm", "src/third_party/LICENSE.SDL3-Khronos",
     "src/third_party/LICENSE.SDL3-OpenVR", "src/third_party/LICENSE.Apache-2.0",
     "data/static/manifest.json", "data/static/tables/attack.json", "data/static/tables/fdps_turn_events.json",
+    "data/static/tables/fdps_village.json",
     "tools/static_data/generate.py", "tools/static_data/table_schema.py",
 }
 # 仅发布说明：main启动/音乐路径与battle_animation的BG/TAI读取，不作第二套runtime校验。

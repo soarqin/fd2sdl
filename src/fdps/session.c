@@ -1670,14 +1670,19 @@ static unsigned roll_stat_strike(fdps_session *session, uint32_t *field_random, 
     return damage;
 }
 
+static bool status_spell_immune(const fdps_saved_unit *unit) {
+    /* sub_29080 @0x29080 在命中与未受同类状态之后检查职业和图标。 */
+    const unsigned class_id = unit->class_id, icon = unit->icon_id;
+    return class_id == 25 || (class_id >= 33 && class_id <= 34) || (class_id >= 36 && class_id <= 38) ||
+           (icon >= 60 && icon <= 68);
+}
+
 /* sub_19F80 @0x19f80 在命中前投异常并查 sub_29080 @0x29080 的免疫。 */
 static void roll_weapon_status(fdps_session *session, uint32_t *field_random, fdps_weapon_range weapon,
                                fdps_saved_unit *target) {
     if (weapon.effect != FDPS_WEAPON_EFFECT_LOCK && weapon.effect != FDPS_WEAPON_EFFECT_POISON) return;
     if (roll_attack_value(session, field_random, 100) >= weapon.effect_value) return;
-    const unsigned job = target->class_id, icon = target->icon_id;
-    const bool immune = field_random ? job == 25 || (job >= 33 && job <= 34) || (job >= 36 && job <= 38) ||
-                                      (icon >= 60 && icon <= 68) : status_target_immune(&session->weapon_immunity, target);
+    const bool immune = field_random ? status_spell_immune(target) : status_target_immune(&session->weapon_immunity, target);
     if (immune) return;
     if (weapon.effect == FDPS_WEAPON_EFFECT_LOCK)
         target->action_lock = (uint8_t)(2 + roll_attack_value(session, field_random, 2));
@@ -2152,7 +2157,8 @@ fdps_field_outcome fdps_session_field_outcome(const fdps_session *session) {
     return FDPS_FIELD_WON;
 }
 
-static unsigned victory_item_slot(const fdps_saved_unit *unit, unsigned id) {
+/* sub_34520 @0x34520 在 sub_25240 返回的已用槽位中按物品编号查找。 */
+static unsigned find_item_slot(const fdps_saved_unit *unit, unsigned id) {
     const unsigned count = first_empty_item_slot(unit);
     for (unsigned i = 0; i < count; ++i)
         if (unit->items[i].id == id) return i;
@@ -2161,8 +2167,8 @@ static unsigned victory_item_slot(const fdps_saved_unit *unit, unsigned id) {
 
 /* sub_3B8F0 @0x3b8f0 查询活动槽，两个条件都满足才进入 WINGA26。 */
 bool fdps_session_stage26_bad_ending(const fdps_active_snapshot *snapshot) {
-    return victory_item_slot(&snapshot->actors[0], 179) == FDPS_SAVED_ITEM_SLOTS ||
-           victory_item_slot(&snapshot->actors[3], 220) == FDPS_SAVED_ITEM_SLOTS;
+    return find_item_slot(&snapshot->actors[0], 179) == FDPS_SAVED_ITEM_SLOTS ||
+           find_item_slot(&snapshot->actors[3], 220) == FDPS_SAVED_ITEM_SLOTS;
 }
 
 /* sub_39E10 @0x39e10 将敌人生命值清零，调用 sub_1D6C0 播放剩余敌人的倒地。 */
@@ -2179,8 +2185,8 @@ bool fdps_session_prepare_victory(const fdps_session *session, fdps_active_snaps
     fdps_active_snapshot next = session->active.snapshot;
     if (next.header.stage == 26) {
         if (!fdps_session_stage26_bad_ending(&next)) {
-            remove_item_slot(&next.actors[0], victory_item_slot(&next.actors[0], 179));
-            remove_item_slot(&next.actors[3], victory_item_slot(&next.actors[3], 220));
+            remove_item_slot(&next.actors[0], find_item_slot(&next.actors[0], 179));
+            remove_item_slot(&next.actors[3], find_item_slot(&next.actors[3], 220));
         }
         *result = next;
         return true;
@@ -2253,14 +2259,6 @@ static void set_field_strategy(fdps_active_snapshot *snapshot, unsigned first, u
     }
 }
 
-/* sub_34520 @0x34520 在 sub_25240 返回的已用槽位中按物品编号查找。 */
-static unsigned landing_item_slot(const fdps_saved_unit *actor, uint8_t item) {
-    const unsigned count = first_empty_item_slot(actor);
-    for (unsigned slot = 0; slot < count; ++slot)
-        if (actor->items[slot].id == item) return slot;
-    return FDPS_SAVED_ITEM_SLOTS;
-}
-
 static bool prepare_field_landing(const fdps_session *session, unsigned index, fdps_field_event_action *action) {
     const fdps_field_landing *landing = action->landing;
     const fdps_active_snapshot *snapshot = &session->active.snapshot;
@@ -2271,7 +2269,7 @@ static bool prepare_field_landing(const fdps_session *session, unsigned index, f
         (landing->turn_limit && snapshot->header.turn > landing->turn_limit) ||
         (landing->state_byte != UINT8_MAX && snapshot->terrain_state[landing->state_byte]) ||
         (landing->required_item != UINT8_MAX &&
-         landing_item_slot(actor, landing->required_item) == FDPS_SAVED_ITEM_SLOTS) ||
+         find_item_slot(actor, landing->required_item) == FDPS_SAVED_ITEM_SLOTS) ||
         (landing->needs_space && first_empty_item_slot(actor) == FDPS_SAVED_ITEM_SLOTS) ||
         fdps_session_funds(session) < landing->minimum_funds) {
         action->landing = NULL;
@@ -2322,7 +2320,7 @@ static bool advance_field_landing(fdps_session *session, fdps_field_event_action
             break;
         case LANDING_REMOVE:
         case LANDING_EXCHANGE: {
-            const unsigned slot = landing_item_slot(actor, (uint8_t)step->a);
+            const unsigned slot = find_item_slot(actor, (uint8_t)step->a);
             if (slot == FDPS_SAVED_ITEM_SLOTS)
                 return SDL_SetError("Landing event %d lost item %u", (int)action->code, (unsigned)step->a);
             fdps_saved_unit next = *actor;
@@ -2357,7 +2355,7 @@ static bool advance_field_landing(fdps_session *session, fdps_field_event_action
             if (!fdps_resume_refresh_combat_stats(session->disc, actor)) return false;
             break;
         case LANDING_CHECK_ITEM:
-            if (landing_item_slot(actor, (uint8_t)step->a) == FDPS_SAVED_ITEM_SLOTS)
+            if (find_item_slot(actor, (uint8_t)step->a) == FDPS_SAVED_ITEM_SLOTS)
                 action->landing_next = step->b;
             break;
         case LANDING_JUMP:
@@ -3174,7 +3172,11 @@ bool fdps_session_roll_field_spell_hit(fdps_session *session, unsigned target, u
         unsigned reward;
         if (!fdps_resume_enemy_reward(session->disc, unit->icon_id, &reward)) return false;
         reward *= unit->level;
-        if (remaining) reward = reward * damage / fdps_save_unit_max_hp(unit);
+        const uint16_t max_hp = fdps_save_unit_max_hp(unit);
+        if (remaining) {
+            if (!max_hp) return SDL_SetError("Target unit has zero maximum HP");
+            reward = reward * damage / max_hp;
+        }
         cast->experience += reward;
     }
     session->field_random_state = random_state;
@@ -3190,13 +3192,6 @@ uint8_t fdps_session_field_spell_experience(const fdps_session *session) {
     /* sub_27C20 @0x280e6 在奖励演出前按法师等级折算累计值。 */
     const unsigned divisor = caster->level + (caster->icon_id > 8 ? 30u : 0u);
     return divisor ? (uint8_t)SDL_min(99u, session->route->field_spell->experience / divisor) : 0;
-}
-
-static bool status_spell_immune(const fdps_saved_unit *unit) {
-    /* sub_29080 @0x29080 在命中与未受同类状态之后检查职业和图标。 */
-    const unsigned class_id = unit->class_id, icon = unit->icon_id;
-    return class_id == 25 || (class_id >= 33 && class_id <= 34) || (class_id >= 36 && class_id <= 38) ||
-           (icon >= 60 && icon <= 68);
 }
 
 /* sub_288F0 @0x288f0 在效果 SAF 后按目标槽位结算，再统一播放浮字。 */
@@ -3713,7 +3708,7 @@ bool fdps_session_village_revive(fdps_active_snapshot *party, uint16_t costs[FDP
         unit->flags = 0;
     }
     if (total) {
-        const int64_t remaining = (int32_t)fdps_session_village_funds(party) - (int64_t)total;
+        const int64_t remaining = (int64_t)fdps_session_village_funds(party) - (int64_t)total;
         const uint32_t encoded = SDL_Swap32LE((uint32_t)SDL_max(0, remaining));
         SDL_memcpy(party->header.funds_le, &encoded, sizeof(encoded));
     }
@@ -3825,8 +3820,13 @@ fdps_village_trade_result fdps_session_village_trade(const fdps_disc *disc, fdps
         next.items[first_empty_item_slot(&next)] =
             (fdps_saved_item){.flags = equipment.eligible ? FDPS_SAVED_ITEM_EQUIPPED : 0, .id = (uint8_t)selection};
     }
+    const int64_t updated_funds = (int64_t)funds + (sell ? (int64_t)*price : -(int64_t)*price);
+    if (updated_funds < 0 || updated_funds > UINT32_MAX) {
+        SDL_SetError("Village trade funds are out of range");
+        return FDPS_VILLAGE_TRADE_ERROR;
+    }
     if (!fdps_resume_refresh_combat_stats(disc, &next)) return FDPS_VILLAGE_TRADE_ERROR;
-    const uint32_t balance = SDL_Swap32LE(sell ? funds + (uint32_t)*price : funds - (uint32_t)*price);
+    const uint32_t balance = SDL_Swap32LE((uint32_t)updated_funds);
     SDL_memcpy(party->header.funds_le, &balance, sizeof(balance));
     *unit = next;
     return FDPS_VILLAGE_TRADE_READY;
@@ -3975,8 +3975,12 @@ bool fdps_session_replace_field_loot(fdps_session *session, unsigned actor, unsi
         first_empty_item_slot(unit) != FDPS_SAVED_ITEM_SLOTS)
         return SDL_SetError("Field loot replacement needs a present player with a full inventory");
     const unsigned last = FDPS_SAVED_ITEM_SLOTS - 1;
-    SDL_memmove(unit->items + slot, unit->items + slot + 1, (last - slot) * sizeof(*unit->items));
-    unit->items[last] = (fdps_saved_item){.id = (uint8_t)item};
+    fdps_saved_unit next = *unit;
+    const bool dropped_equipped = (next.items[slot].flags & FDPS_SAVED_ITEM_EQUIPPED) != 0;
+    SDL_memmove(next.items + slot, next.items + slot + 1, (last - slot) * sizeof(*next.items));
+    next.items[last] = (fdps_saved_item){.id = (uint8_t)item};
+    if (dropped_equipped && !fdps_resume_refresh_combat_stats(session->disc, &next)) return false;
+    *unit = next;
     return true;
 }
 

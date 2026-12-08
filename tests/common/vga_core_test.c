@@ -32,6 +32,29 @@ int main(void) {
     CHECK(fd_vga_core_palette_add(&core, 1, 2, 2) < 0);
     CHECK(core.dac[3] == 247 && core.dac[6] == 12);
 
+    /* 边界值保护与共享显示配置映射。 */
+    fd_vga_core_palette_fade_to(NULL, 0, 20, 0, 0, 0);
+    core.palette[7] = 4;
+    fd_vga_core_palette_fade_to(&core, -5, 100, 0, 0, 0);
+    CHECK(core.dac[3] == 255);
+    fd_vga_core_palette_fade_to(&core, 0, -10, 63, 0, 0);
+    CHECK(core.dac[0] == 255 && core.dac[1] == 0);
+    fd_vga_core_set_palette(&core, palette);
+    CHECK(fd_vga_core_palette_subtract(&core, 1, 1, 2) == 0);
+    CHECK(fd_vga_core_palette_add(&core, 2, 2, 1) == 0);
+    CHECK(fd_display_logical_height(0) == VGA_H && fd_display_logical_height(1) == 240);
+    CHECK(fd_display_scale_mode(0) == SDL_LOGICAL_PRESENTATION_INTEGER_SCALE &&
+          fd_display_scale_mode(1) == SDL_LOGICAL_PRESENTATION_LETTERBOX &&
+          fd_display_scale_mode(2) == SDL_LOGICAL_PRESENTATION_STRETCH &&
+          fd_display_scale_mode(99) == SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
+    CHECK(fd_display_pixel_filter(0) == SDL_SCALEMODE_NEAREST &&
+          fd_display_pixel_filter(1) == SDL_SCALEMODE_LINEAR &&
+          fd_display_pixel_filter(2) == SDL_SCALEMODE_NEAREST);
+    CHECK(!fd_display_shader_linear(0, "bilinear.glsl") &&
+          fd_display_shader_linear(1, "other.glsl") &&
+          fd_display_shader_linear(2, "shaders/bilinear.glsl") &&
+          !fd_display_shader_linear(2, "shaders/crt.glsl"));
+
     fd_vga_core_clear(&core, 1);
     core.framebuffer[VGA_W * VGA_H - 1] = 2;
     fd_vga_core_upload(&core);

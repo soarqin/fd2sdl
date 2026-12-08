@@ -31,6 +31,7 @@
 #include <SDL3/SDL.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <stdarg.h>
 #include <stdlib.h>
 
 enum { WIDTH = 840, HEIGHT = 532, FIRST_ROW = 89, ROW_STEP = 102, ROW_HEIGHT = 94,
@@ -816,18 +817,24 @@ static bool intro_available(const setup *ui) {
 }
 
 static SDL_RendererLogicalPresentation scale_mode(const fdps_settings *settings) {
-    static const SDL_RendererLogicalPresentation modes[] = {
-        SDL_LOGICAL_PRESENTATION_INTEGER_SCALE, SDL_LOGICAL_PRESENTATION_LETTERBOX, SDL_LOGICAL_PRESENTATION_STRETCH
-    };
-    return modes[settings->scale_mode];
+    return fd_display_scale_mode(settings->scale_mode);
 }
 
 static int logical_height(const fdps_settings *settings) {
-    return settings->aspect_4_3 ? 240 : VGA_H;
+    return fd_display_logical_height(settings->aspect_4_3);
 }
 
 static SDL_ScaleMode pixel_filter(const fdps_settings *settings) {
-    return settings->filter == FD_FILTER_LINEAR ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
+    return fd_display_pixel_filter(settings->filter);
+}
+
+static void append_fmt(char *buf, size_t cap, size_t *len, const char *fmt, ...) {
+    if (!buf || !cap || *len >= cap) return;
+    va_list args;
+    va_start(args, fmt);
+    int n = SDL_vsnprintf(buf + *len, cap - *len, fmt, args);
+    va_end(args);
+    if (n > 0) *len = SDL_min(cap - 1, *len + (size_t)n);
 }
 
 static bool init_game_view(setup *ui, fd_vga_core *view) {
@@ -1276,13 +1283,14 @@ static bool draw_scene_grid(setup *ui, scene_position position) {
         if (!ui->snapshot_notice && !item_kind) {
             const char *label = casting ? tr(ui, "法术目标 %u", "法術目標 %u") :
                                           tr(ui, "攻击目标 %u", "攻擊目標 %u");
-            size_t length = landing_spell ? SDL_strlcpy(line, "本格施法", sizeof(line)) :
-                                           (size_t)SDL_snprintf(line, sizeof(line), label, targets);
+            size_t length = 0;
+            line[0] = '\0';
+            if (landing_spell) length = SDL_strlcpy(line, "本格施法", sizeof(line));
+            else append_fmt(line, sizeof(line), &length, label, targets);
             if (area_spell)
-                length += (size_t)SDL_snprintf(line + length, sizeof(line) - length,
-                                              tr(ui, "   影响 %u", "   影響 %u"), affected - immune);
+                append_fmt(line, sizeof(line), &length, tr(ui, "   影响 %u", "   影響 %u"), affected - immune);
             if (affected && spell->kind == FDPS_SPELL_REVIVE)
-                length = SDL_strlcat(line, tr(ui, "   复活", "   復活"), sizeof(line));
+                length = SDL_min(sizeof(line) - 1, SDL_strlcat(line, tr(ui, "   复活", "   復活"), sizeof(line)));
             const fdps_spell_effect center = affected ? effects[0] : (fdps_spell_effect){0};
             const bool drain = spell->kind == FDPS_SPELL_DRAIN;
             const bool damage = drain || (spell->kind == FDPS_SPELL_DAMAGE && (landing_spell || spell->damage_from_table));
@@ -1298,20 +1306,19 @@ static bool draw_scene_grid(setup *ui, scene_position position) {
                     boosts |= effects[i].boosts;
                 }
                 if (hp || mp || (affected && spell->damage_from_table))
-                    length = SDL_strlcat(line, tr(ui, "   合计", "   合計"), sizeof(line));
+                    length = SDL_min(sizeof(line) - 1, SDL_strlcat(line, tr(ui, "   合计", "   合計"), sizeof(line)));
             }
             const char sign = damage ? '-' : '+';
             if ((damage || hp_min) && hp_min < hp)
-                length += (size_t)SDL_snprintf(line + length, sizeof(line) - length,
-                                              "   HP %c%u~%u", sign, hp_min, hp);
+                append_fmt(line, sizeof(line), &length, "   HP %c%u~%u", sign, hp_min, hp);
             else if (hp || (affected && spell->damage_from_table))
-                length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, "   HP %c%u", sign, hp);
-            if (mp) length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, "   MP %c%u", sign, mp);
+                append_fmt(line, sizeof(line), &length, "   HP %c%u", sign, hp);
+            if (mp) append_fmt(line, sizeof(line), &length, "   MP %c%u", sign, mp);
             if (affected > immune && spell->kind == FDPS_SPELL_HINDER)
                 SDL_strlcat(line, tr(ui, "   本回合无法行动", "   本回合無法行動"), sizeof(line));
             if (immune) {
-                const size_t used = SDL_strlen(line);
-                SDL_snprintf(line + used, sizeof(line) - used, "   免疫 %u", immune);
+                size_t used = SDL_strlen(line);
+                append_fmt(line, sizeof(line), &used, "   免疫 %u", immune);
             }
             if (boosts) {
                 const char *label = spell->kind == FDPS_SPELL_BOOST ? tr(ui, "   强化", "   強化") : "   解除";
@@ -1324,18 +1331,18 @@ static bool draw_scene_grid(setup *ui, scene_position position) {
                     SDL_strlcat(line, " 命中/回避", sizeof(line));
             }
             if (casting && affected && spell->has_hit_chance) {
-                const size_t used = SDL_strlen(line);
-                SDL_snprintf(line + used, sizeof(line) - used, "   命中 %u%%", (unsigned)spell->hit_chance);
+                size_t used = SDL_strlen(line);
+                append_fmt(line, sizeof(line), &used, "   命中 %u%%", (unsigned)spell->hit_chance);
             }
             fdps_attack_forecast attack;
             if (!casting && !(ui->rules && ui->rules->resolve_attack) && fdps_session_attack_forecast(session, &attack)) {
                 size_t used = SDL_strlen(line);
-                used += (size_t)SDL_snprintf(line + used, sizeof(line) - used,
-                                            tr(ui, "   命中 %u%%   暴击 %u%%   HP -%u", "   命中 %u%%   暴擊 %u%%   HP -%u"),
-                                            (unsigned)attack.hit_chance, (unsigned)attack.critical_chance,
-                                            (unsigned)attack.damage_min);
+                append_fmt(line, sizeof(line), &used,
+                           tr(ui, "   命中 %u%%   暴击 %u%%   HP -%u", "   命中 %u%%   暴擊 %u%%   HP -%u"),
+                           (unsigned)attack.hit_chance, (unsigned)attack.critical_chance,
+                           (unsigned)attack.damage_min);
                 if (attack.damage_min < attack.damage_max)
-                    SDL_snprintf(line + used, sizeof(line) - used, "~%u", (unsigned)attack.damage_max);
+                    append_fmt(line, sizeof(line), &used, "~%u", (unsigned)attack.damage_max);
                 if (attack.strikes > 1) SDL_strlcat(line, tr(ui, "   连击 2 次", "   連擊 2 次"), sizeof(line));
             }
             SDL_strlcat(line, "   Esc 取消", sizeof(line));
@@ -1395,7 +1402,7 @@ static bool draw_scene_grid(setup *ui, scene_position position) {
         const fdps_resume_layer *layer = &scene->layers[i];
         if (cursor.x >= layer->width || cursor.y >= layer->height) continue;
         unsigned tile = layer->tiles[(size_t)cursor.y * layer->width + cursor.x];
-        length += (size_t)SDL_snprintf(line + length, sizeof(line) - length, " %u=%u", i, tile);
+        append_fmt(line, sizeof(line), &length, " %u=%u", i, tile);
     }
     if (length > 3) text(ui, SCENE_GRID_X, 448, 470, muted, line);
     const fdps_saved_unit *actor = position.actor;
@@ -3201,6 +3208,14 @@ typedef struct {
     char *root;
 } install_archive;
 
+static bool close_install_archive(install_archive *archive) {
+    fdps_vfs_close(&archive->entries);
+    bool ok = !archive->file || fclose(archive->file) == 0;
+    SDL_free(archive->root);
+    *archive = (install_archive){0};
+    return ok;
+}
+
 static bool open_install_archive(install_archive *archive, const fdps_disc *disc, const char *name) {
     if (archive->file) return true;
     char *path = fdps_disc_hdd_path(disc, name);
@@ -3212,16 +3227,11 @@ static bool open_install_archive(install_archive *archive, const fdps_disc *disc
         archive->file = fd2_open_read(resolved);
         free(resolved);
     }
-    if (!archive->root || !archive->file || fdps_vfs_open(&archive->entries, archive->file) != 0)
+    if (!archive->root || !archive->file || fdps_vfs_open(&archive->entries, archive->file) != 0) {
+        (void)close_install_archive(archive);
         return SDL_SetError("Cannot open installation archive %s", name);
+    }
     return true;
-}
-
-static bool close_install_archive(install_archive *archive) {
-    fdps_vfs_close(&archive->entries);
-    bool ok = !archive->file || fclose(archive->file) == 0;
-    SDL_free(archive->root);
-    return ok;
 }
 
 static void close_original_title(original_title *title) {
@@ -3313,7 +3323,8 @@ static bool load_scene_safs(setup *ui, const char *bank, const char *const *name
             }
         }
     }
-    if (!close_install_archive(&archive) && ok) return SDL_SetError("Cannot close %s", bank);
+    if (!close_install_archive(&archive) && ok) ok = SDL_SetError("Cannot close %s", bank);
+    if (!ok) stop_scene_phase(ui);
     return ok;
 }
 
@@ -3428,7 +3439,10 @@ static bool prepare_original_duel(setup *ui, const fdps_saved_unit *attacker, co
     phase->kind = SCENE_PHASE_ATTACK;
     phase->clip_count = SDL_arraysize(actors);
     original_duel *duel = phase->duel = SDL_calloc(1, sizeof(*duel));
-    if (!duel) return SDL_OutOfMemory();
+    if (!duel) {
+        stop_scene_phase(ui);
+        return SDL_OutOfMemory();
+    }
     for (unsigned i = 0; i < SDL_arraysize(actors); ++i) duel->actors[i] = *actors[i];
     duel->actors[0].cell = path[0];
 
@@ -3475,7 +3489,10 @@ static bool prepare_original_duel(setup *ui, const fdps_saved_unit *attacker, co
     close_install_archive(&back);
     close_install_archive(&stand);
     close_install_archive(&action);
-    if (!ok) return false;
+    if (!ok) {
+        stop_scene_phase(ui);
+        return false;
+    }
     const Uint64 loaded = SDL_max(started + before_retrace, SDL_GetTicksNS());
     const Uint64 retrace = begin_field_retrace_at(&ui->field, loaded);
     const Uint64 ready = SDL_max(loaded, retrace - field_retrace_duration_ns) + after_retrace;
@@ -3495,7 +3512,8 @@ static bool prepare_original_duel(setup *ui, const fdps_saved_unit *attacker, co
 static bool prepare_original_spell_duel(setup *ui, const fdps_field_spell_choice *choice) {
     const fdps_saved_unit *caster = fdps_session_route_actor(&ui->session);
     const fdps_active_snapshot *snapshot = &ui->session.active.snapshot;
-    if (!caster || !ui->original_program_known || !choice->count || choice->count > snapshot->header.actor_count)
+    if (!caster || !ui->original_program_known || !choice->count || choice->count > snapshot->header.actor_count ||
+        choice->id >= FDPS_SAVE_SPELL_COUNT)
         return SDL_SetError("Invalid original spell duel");
     scene_phase *phase = SDL_calloc(1, sizeof(*phase));
     if (!phase) return SDL_OutOfMemory();
@@ -3503,9 +3521,15 @@ static bool prepare_original_spell_duel(setup *ui, const fdps_field_spell_choice
     phase->kind = SCENE_PHASE_ATTACK;
     phase->clip_count = SPELL_CLIP_COUNT;
     original_duel *duel = phase->duel = SDL_calloc(1, sizeof(*duel));
-    if (!duel) return SDL_OutOfMemory();
+    if (!duel) {
+        stop_scene_phase(ui);
+        return SDL_OutOfMemory();
+    }
     original_spell_duel *spell = duel->spell = SDL_calloc(1, sizeof(*spell) + choice->count * sizeof(*spell->targets));
-    if (!spell) return SDL_OutOfMemory();
+    if (!spell) {
+        stop_scene_phase(ui);
+        return SDL_OutOfMemory();
+    }
     duel->actors[0] = *caster;
     if (caster->side == FDPS_PLAYER_SIDE) duel->actors[0].cell = ui->field.frame.walking_cell;
     spell->id = choice->id;
@@ -3559,7 +3583,11 @@ static bool prepare_original_spell_duel(setup *ui, const fdps_field_spell_choice
     close_install_archive(&misc);
     close_install_archive(&back);
     close_install_archive(&stand);
-    return ok && show_original_duel_palette(ui);
+    if (!ok || !show_original_duel_palette(ui)) {
+        stop_scene_phase(ui);
+        return false;
+    }
+    return true;
 }
 
 static bool draw_duel_saf(scene_phase *phase, const fdps_saf *clip, unsigned index, int x, int y,
@@ -6511,7 +6539,7 @@ next_action:
             round->action = FIELD_AI_SPELL_PLAY;
         } else {
             round->action = FIELD_AI_IDLE;
-            if (!start_original_spell(ui, spell)) field_round_error(ui);
+            if (!start_original_spell(ui, spell)) phase_error(ui, SCENE_PHASE_ATTACK);
         }
         return true;
     }
@@ -8255,6 +8283,7 @@ static bool advance_opening_clip(setup *ui, bool *playing) {
 
 static void close_church_film(church_film *film) {
     if (!film) return;
+    (void)fdps_saf_audio_close(&film->audio);
     for (unsigned i = 0; i < SDL_arraysize(film->bytes); ++i) SDL_free(film->bytes[i]);
     SDL_free(film);
 }
@@ -9845,17 +9874,20 @@ static bool handle_event(setup *ui, SDL_Event *event) {
             event->type == SDL_EVENT_GAMEPAD_REMOVED) ui->done = true;
         return false;
     }
-    if (ui->ending && event->type == SDL_EVENT_RENDER_DEVICE_RESET) {
-        SDL_DestroyTexture(ui->ending->texture);
-        ui->ending->texture = NULL;
-        return true;
-    }
-    if (ui->title && event->type == SDL_EVENT_RENDER_DEVICE_RESET) {
+    if (event->type == SDL_EVENT_RENDER_DEVICE_RESET) {
         SDL_ScaleMode filter = pixel_filter(ui->settings);
-        if (!fd_vga_core_reset_texture(&ui->title->view, filter) ||
-            (ui->opening && !fd_vga_core_reset_texture(&ui->opening->view, filter)) ||
-            (ui->village && !fd_vga_core_reset_texture(&ui->village->view, filter)) ||
-            (ui->field.scene && !fd_vga_core_reset_texture(&ui->field.view, filter))) {
+        if (ui->ending) {
+            SDL_DestroyTexture(ui->ending->texture);
+            ui->ending->texture = NULL;
+            if (ui->ending->view.renderer && !fd_vga_core_reset_texture(&ui->ending->view, filter)) {
+                ui->result = DESKTOP_ERROR;
+                ui->done = true;
+            }
+        }
+        if ((ui->title && ui->title->view.renderer && !fd_vga_core_reset_texture(&ui->title->view, filter)) ||
+            (ui->opening && ui->opening->view.renderer && !fd_vga_core_reset_texture(&ui->opening->view, filter)) ||
+            (ui->village && ui->village->view.renderer && !fd_vga_core_reset_texture(&ui->village->view, filter)) ||
+            (ui->field.scene && ui->field.view.renderer && !fd_vga_core_reset_texture(&ui->field.view, filter))) {
             ui->result = DESKTOP_ERROR;
             ui->done = true;
         }
@@ -9965,15 +9997,13 @@ static bool open_display(const fdps_settings *settings, const char *title, bool 
     SDL_RendererLogicalPresentation mode = scale_mode(settings);
 #ifdef FD2_DESKTOP_GLSL
     if (*settings->shader) {
-        bool linear = settings->filter == FD_FILTER_LINEAR ||
-            (settings->filter == FD_FILTER_AUTO && SDL_strstr(settings->shader, "bilinear.glsl"));
+        bool linear = fd_display_shader_linear(settings->filter, settings->shader);
         *shader = fd2_glsl_open(window, title, settings->shader, settings->window_scale, height, linear, flags, mode);
         if (!*shader)
             SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "GLSL shader '%s': %s; using SDL renderer",
                         settings->shader, SDL_GetError());
         else if (native) return true;
         else {
-            SDL_GL_ResetAttributes();
             *renderer = SDL_CreateRenderer(*window, "opengl");
             if (!*renderer) {
                 SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Cannot open SDL menu renderer: %s; using SDL renderer",
@@ -10054,8 +10084,8 @@ static bool play_battle_saf(const fdps_saf *clips, size_t count, const uint8_t *
         SDL_Event raw;
         if (SDL_WaitEventTimeout(&raw, 8)) do {
             SDL_Event mapped[2];
-            int count = fdps_input_translate(&input, &raw, mapped);
-            for (int i = 0; i < count; ++i) {
+            int event_count = fdps_input_translate(&input, &raw, mapped);
+            for (int i = 0; i < event_count; ++i) {
                 SDL_Event event = mapped[i];
                 if (fd_input_window_close(&event)) goto closed;
                 redraw |= fd_input_window_redraw(&event);
@@ -10922,42 +10952,46 @@ static bool check_campaign_stage(campaign_check *check, const fdps_session *pare
     if (ok) ok = prepare_campaign_stage(session, parent, path, carry);
     if (ok) {
         const unsigned stage = session->active.snapshot.header.stage;
-        bool missing;
-        char *resolved = fd2_resolved_path(path, &missing);
-        const char *known = check->stage_paths[stage];
-        if (!resolved) ok = SDL_SetError("Cannot resolve campaign snapshot %s", path);
-        else if (check->visiting[stage]) ok = SDL_SetError("Campaign stage %u repeats (cycle)", stage);
-        else if (known) {
-            if (!fd2_path_within(resolved, known) || !fd2_path_within(known, resolved))
-                ok = SDL_SetError("Campaign stage %u uses different snapshot paths", stage);
+        if (stage >= FDPS_CAMPAIGN_STAGE_COUNT) {
+            ok = SDL_SetError("Campaign stage %u is out of range", stage);
         } else {
-            check->stage_paths[stage] = resolved;
-            resolved = NULL;
-            check->visiting[stage] = true;
-            ++check->stages;
-            ok = read_scene_battle(battle, check->campaign, &session->active, disc, disc->active);
-            campaign_stage_check cues = {.check = check, .session = session, .carry_party = battle->carry_party};
-            if (ok) ok = check_campaign_stage_cues(&cues, battle);
-            const fdps_stage_destination *destination = &battle->destination;
-            if (ok && (battle->victory_routes || destination->next_save[0]))
-                printf("stage=%u disc=CD%d\n", stage, disc->active);
-            fdps_event_flow victory;
-            if (ok)
-                ok = fdps_victory_flow_read(&victory, check->campaign->source, stage, battle->victory_routes) &&
-                     (!victory.configured || check_campaign_flow(&victory, NULL, &cues));
-            if (!close_install_archive(&cues.misc) && ok) ok = SDL_SetError("Cannot close MISC.VFS");
-            if (!close_install_archive(&cues.field) && ok) ok = SDL_SetError("Cannot close FIELD.VFS");
-            if (ok && !battle->victory_routes) {
-                if (destination->ending) {
-                    ok = check_campaign_ending(disc, destination->ending);
-                    if (ok) printf("stage=%u disc=CD%d ending=%s\n", stage, disc->active, destination->ending->name);
-                } else if (destination->next_save[0])
-                    ok = check_campaign_stage(check, session, destination->next_save, battle->carry_party);
-                else ok = SDL_SetError("Campaign stage %u requires next_save, ending or route = victory", stage);
+            bool missing;
+            char *resolved = fd2_resolved_path(path, &missing);
+            const char *known = check->stage_paths[stage];
+            if (!resolved) ok = SDL_SetError("Cannot resolve campaign snapshot %s", path);
+            else if (check->visiting[stage]) ok = SDL_SetError("Campaign stage %u repeats (cycle)", stage);
+            else if (known) {
+                if (!fd2_path_within(resolved, known) || !fd2_path_within(known, resolved))
+                    ok = SDL_SetError("Campaign stage %u uses different snapshot paths", stage);
+            } else {
+                check->stage_paths[stage] = resolved;
+                resolved = NULL;
+                check->visiting[stage] = true;
+                ++check->stages;
+                ok = read_scene_battle(battle, check->campaign, &session->active, disc, disc->active);
+                campaign_stage_check cues = {.check = check, .session = session, .carry_party = battle->carry_party};
+                if (ok) ok = check_campaign_stage_cues(&cues, battle);
+                const fdps_stage_destination *destination = &battle->destination;
+                if (ok && (battle->victory_routes || destination->next_save[0]))
+                    printf("stage=%u disc=CD%d\n", stage, disc->active);
+                fdps_event_flow victory;
+                if (ok)
+                    ok = fdps_victory_flow_read(&victory, check->campaign->source, stage, battle->victory_routes) &&
+                         (!victory.configured || check_campaign_flow(&victory, NULL, &cues));
+                if (!close_install_archive(&cues.misc) && ok) ok = SDL_SetError("Cannot close MISC.VFS");
+                if (!close_install_archive(&cues.field) && ok) ok = SDL_SetError("Cannot close FIELD.VFS");
+                if (ok && !battle->victory_routes) {
+                    if (destination->ending) {
+                        ok = check_campaign_ending(disc, destination->ending);
+                        if (ok) printf("stage=%u disc=CD%d ending=%s\n", stage, disc->active, destination->ending->name);
+                    } else if (destination->next_save[0])
+                        ok = check_campaign_stage(check, session, destination->next_save, battle->carry_party);
+                    else ok = SDL_SetError("Campaign stage %u requires next_save, ending or route = victory", stage);
+                }
+                check->visiting[stage] = false;
             }
-            check->visiting[stage] = false;
+            free(resolved);
         }
-        free(resolved);
     }
     if (!ok && !check->failed_path[0]) SDL_strlcpy(check->failed_path, path, sizeof(check->failed_path));
     fdps_battle_config_close(battle);
@@ -11084,7 +11118,7 @@ int fdps_run(int argc, char **argv, const fdps_battle_rules *rules) {
             if (!SDL_strcmp(argv[2], "2")) number = 2;
         }
         const fdps_cutscene *cutscene = number ? fdps_media_cutscene(argv[3]) : NULL;
-        if (argc == 4 && (!optical || (cutscene && !config.setup))) {
+        if (!config.setup && argc == 4 && (!optical || cutscene)) {
             fdps_settings settings;
             if (config.unreadable || !fdps_settings_read(&settings, config.source)) {
                 fputs("Cannot read media paths for FMV playback\n", stderr);
@@ -11096,12 +11130,16 @@ int fdps_run(int argc, char **argv, const fdps_battle_rules *rules) {
             }
         } else fprintf(stderr, "%s\n", usage);
     } else if (argc >= 3 && !SDL_strcmp(argv[1], "--battle-saf")) {
-        fdps_settings settings;
-        if (config.setup || config.unreadable || !fdps_settings_read(&settings, config.source))
-            fputs("Cannot read installation path for SAF playback\n", stderr);
+        if (config.setup) fprintf(stderr, "%s\n", usage);
         else {
-            result = !preview_battle_saf(&settings, argv + 2, (size_t)(argc - 2));
-            if (result) fprintf(stderr, "SAF: %s\n", SDL_GetError());
+            fdps_settings settings;
+            if (config.unreadable || !fdps_settings_read(&settings, config.source)) {
+                fputs("Cannot read installation path for SAF playback\n", stderr);
+                result = 1;
+            } else {
+                result = !preview_battle_saf(&settings, argv + 2, (size_t)(argc - 2));
+                if (result) fprintf(stderr, "SAF: %s\n", SDL_GetError());
+            }
         }
     } else if (argc >= 2 && !SDL_strcmp(argv[1], "--intro")) {
         if (config.setup || argc > 3 || (argc == 3 && argv[2][0] == '-')) fprintf(stderr, "%s\n", usage);
@@ -11113,7 +11151,8 @@ int fdps_run(int argc, char **argv, const fdps_battle_rules *rules) {
     } else {
         bool cd_preview = argc >= 2 && !SDL_strcmp(argv[1], "--cd-audio");
         int position = cd_preview ? 2 : 1;
-        if (argc > position + 1 || (argc > position && argv[position][0] == '-')) fprintf(stderr, "%s\n", usage);
+        if ((cd_preview && config.setup) || argc > position + 1 || (argc > position && argv[position][0] == '-'))
+            fprintf(stderr, "%s\n", usage);
         else result = run_desktop_app(&config, argc > position ? argv[position] : NULL,
                                       cd_preview ? DESKTOP_CD_PREVIEW : DESKTOP_MENU,
                                       false, 0, rules);

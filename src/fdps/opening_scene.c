@@ -165,14 +165,13 @@ fail:
 
 void fdps_opening_scene_close(fdps_opening_scene *scene) {
     if (!scene) return;
+    fdps_opening_scene_unload_village(scene);
     for (unsigned i = 0; i < IMAGE_COUNT; ++i) close_image(&scene->images[i]);
     close_archive(&scene->field);
     close_archive(&scene->terrain);
     close_archive(&scene->descriptors);
     SDL_free(scene->font);
     SDL_free(scene->dialogue.words);
-    for (unsigned i = 0; i < FDPS_SHOP_COUNT; ++i)
-        for (unsigned j = 0; j < 2; ++j) SDL_free(scene->shop_greetings[i][j].words);
     SDL_free(scene->inventory);
     SDL_free(scene->inventory_background);
     SDL_free(scene);
@@ -1106,6 +1105,7 @@ bool fdps_opening_scene_disc_notice(fdps_opening_scene *scene, int disc, bool ac
 }
 
 bool fdps_opening_scene_load_village(fdps_opening_scene *scene) {
+    fdps_opening_scene_unload_village(scene);
     scene_archive misc = {0};
     bool ok = open_archive(&misc, scene->disc, "MISC.VFS") &&
               load_image(&scene->images[VILLAGE], scene->disc, &misc, "VILLAGE.CEL") &&
@@ -1341,6 +1341,7 @@ bool fdps_opening_scene_spells(fdps_opening_scene *scene, const fdps_saved_unit 
 }
 
 void fdps_opening_scene_inventory_background(fdps_opening_scene *scene, const uint8_t *pixels) {
+    if (!scene || !pixels || !scene->inventory_background) return;
     SDL_memcpy(scene->inventory_background, pixels, VGA_W * VGA_H);
 }
 
@@ -1354,6 +1355,8 @@ static void inventory_blit(uint8_t *pixels, const uint8_t *panel, unsigned from_
 /* sub_16E80 @0x16e80 滑入四块面板，sub_170C0 @0x170c0 随战场时钟更新边缘和小像。 */
 bool fdps_opening_scene_draw_inventory(const fdps_opening_scene *scene, uint8_t icon, unsigned clock,
                                        unsigned step, bool waiting, uint8_t *pixels) {
+    if (!scene || !pixels || !scene->inventory || !scene->inventory_background)
+        return SDL_SetError("Original inventory buffers are not initialized");
     static const int left[] = {-120, -100, -70, -40, -15, 15, 14, 14, 15};
     static const unsigned bottom[] = {190, 175, 160, 140, 125, 108, 109, 109, 108};
     static const unsigned right[] = {300, 270, 240, 215, 175, 148, 149, 149, 148};
@@ -1518,9 +1521,9 @@ unsigned fdps_opening_scene_shop_commands(unsigned group) {
 
 static bool village_number(const fdps_opening_scene *scene, int value, unsigned width,
                             unsigned x, unsigned y, unsigned color, uint8_t *pixels) {
-    char digits[12];
+    char digits[16];
     SDL_snprintf(digits, sizeof(digits), "%.*d", (int)width, value);
-    if (value >= 0 && SDL_strlen(digits) > width) {
+    if (width < sizeof(digits) && (value < 0 || SDL_strlen(digits) > width)) {
         SDL_memset(digits, '?', width);
         digits[width] = '\0';
     }
@@ -1863,9 +1866,10 @@ void fdps_opening_scene_village_palette(uint8_t palette[VGA_PALETTE_SIZE], unsig
 bool fdps_opening_scene_turn_number(const fdps_opening_scene *scene, const fdps_saf *saf,
                                    unsigned turn, unsigned slide, uint8_t *pixels) {
     static const int offsets[] = {-60, -20, 10, 35, 50, 65, 75, 80, 85, 90, 92, 91, 90};
+    if (slide >= SDL_arraysize(offsets)) return SDL_SetError("Invalid turn number slide %u", slide);
     const int x = offsets[slide];
     if (!fdps_opening_scene_field_saf(scene, saf, 0, x - 4, 68, true, pixels, NULL)) return false;
-    char text[4];
+    char text[12];
     SDL_snprintf(text, sizeof(text), "%u", turn);
     for (const char *digit = text; *digit; ++digit) {
         int digit_x = 276 - x + 28 * (int)(digit - text);

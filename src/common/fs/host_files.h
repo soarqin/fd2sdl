@@ -14,8 +14,6 @@ typedef enum {
     FD2_REPLACE_FAILED = -1,   /* 目标未替换。 */
     FD2_REPLACE_OK = 0
 } fd2_replace_result;
-/* 在资源树外，通过同目录独占临时文件替换目标。 */
-fd2_replace_result fd2_replace_file(const char *path, const void *data, size_t size, const char *game_dir);
 typedef struct {
     const char *game_dir;
     const char *const *asset_names;

@@ -985,4 +985,6 @@ int fd2_field_game_play_stage_transition(
         int center_screen_x, int center_screen_y,
         int radius, int radius_step, int timed);
 
+int fd2_field_game_turn_recovery_eligible(const fd2_field_unit *unit);
+
 #endif /* FD2_FIELD_GAME_H */

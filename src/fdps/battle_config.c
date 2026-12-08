@@ -178,7 +178,7 @@ static bool config_spell(fdps_spell *spell, const char *text, fdps_battle_spell 
                          .boosts = status_spell ? (uint8_t)amount : 0,
                          .hp_min_percent = spell->hp_min_percent, .hp_max_percent = spell->hp_max_percent,
                          .has_hit_chance = spell->has_hit_chance, .hit_chance = spell->hit_chance,
-                         .radius = (uint8_t)values[required], .kind = kind, .range_from_table = values[1] < 0,
+                         .radius = (uint8_t)SDL_max(values[required], 0), .kind = kind, .range_from_table = values[1] < 0,
                          .radius_from_table = values[required] < 0, .immunity = spell->immunity};
     if (numbered) {
         numbered->mp_from_table = values[0] < 0;

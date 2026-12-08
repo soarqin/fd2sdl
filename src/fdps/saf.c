@@ -3,6 +3,7 @@
  * 混色依据调色表生成 sub_2AF60 @0x2af60、最近色查询 sub_2B1B0 @0x2b1b0
  * 与 RLE 混色绘制 sub_5761B @0x5761b。 */
 #include "saf.h"
+#include "le_io.h"
 #include "common/video/indexed_rle.h"
 #include "common/video/palette.h"
 
@@ -14,18 +15,9 @@ enum {
     FRAME_HEADER = 10, LAYER_STRIDE = 13, GRID_HEADER = 4, SAMPLE_HEADER = 8
 };
 
-static uint16_t read_le16(const uint8_t *p) {
-    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
-}
-
-static uint32_t read_le32(const uint8_t *p) {
-    return (uint32_t)read_le16(p) | ((uint32_t)read_le16(p + 2) << 16);
-}
-
-static int16_t read_signed_le16(const uint8_t *p) {
-    int32_t value = read_le16(p);
-    return (int16_t)(value <= INT16_MAX ? value : value - 0x10000);
-}
+#define read_le16 fdps_read_le16
+#define read_le32 fdps_read_le32
+#define read_signed_le16 fdps_read_le_i16
 
 static int read_index(fdps_saf_info *out, const uint8_t *data, size_t size) {
     if (!out || !data || size < HEADER_SIZE || size > UINT32_MAX ||

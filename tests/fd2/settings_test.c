@@ -251,5 +251,15 @@ int main(void) {
     SDL_free(kept);
     assert(SDL_unsetenv_unsafe("FD2SDL_SAVE_PATH") == 0);
     assert(fd2_replace_file(fd2_save_path(), "save", 4, s->game_dir) == 0);
+
+    /* 越界 choices 索引不得越界指针解引用。 */
+    int bad_choice = -1;
+    char text_buf[32];
+    const fd_setting choice_item = {"test", "mode", "mode", "mode", 'H', 0, 1, "off|on", "off", &bad_choice, 0};
+    assert(strcmp(fd_setting_text(&choice_item, text_buf), "") == 0);
+    bad_choice = 5;
+    assert(strcmp(fd_setting_text(&choice_item, text_buf), "") == 0);
+    bad_choice = 1;
+    assert(strcmp(fd_setting_text(&choice_item, text_buf), "on") == 0);
     return 0;
 }

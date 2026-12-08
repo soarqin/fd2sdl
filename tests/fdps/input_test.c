@@ -48,6 +48,10 @@ int main(void) {
     event.key.repeat = false;
     CHECK(fdps_input_translate(&input, &event, mapped) == 1 && !input.repeat_at);
 
+    /* 未知或越界物理键不得向游戏透传 scancode=0 事件。 */
+    event = (SDL_Event){.key = {.type = SDL_EVENT_KEY_DOWN, .windowID = input.window, .scancode = SDL_SCANCODE_UNKNOWN}};
+    CHECK(fdps_input_translate(&input, &event, mapped) == 0);
+
     event = (SDL_Event){.gaxis = {.type = SDL_EVENT_GAMEPAD_AXIS_MOTION, .which = pad,
                                  .axis = SDL_GAMEPAD_AXIS_LEFTX, .value = 16500}};
     CHECK(fdps_input_translate(&input, &event, mapped) == 0);

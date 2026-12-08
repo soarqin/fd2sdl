@@ -281,11 +281,6 @@ static int runtime_clear_keys(fd2_vga *vga,void *userdata) {
     return fd2_input_take_quit(&vga->input)?1:0;
 }
 
-static int runtime_recovery_eligible(const fd2_field_unit *unit) {
-    return unit->side==2u && !(unit->flags&0x81u) &&
-        !unit->detail_status[0] && !unit->detail_status[1] && unit->hp!=unit->hp_max;
-}
-
 static int runtime_recovery_actor(fd2_field_game *game,fd2_vga *vga,
         size_t raw,unsigned mode) {
     if (vga->field_visual.actor_idle_phase>3u || vga->field_visual.cursor_phase>3u) return -1;
@@ -373,12 +368,12 @@ static int play_runtime_step(fd2_field_game *game,
         result=runtime_wait(vga,0,(unsigned)value,runtime);
     } else if (step==FD2_FIELD_RUNTIME_RECOVERY_HIGHLIGHT) {
         for (size_t i=0;i<game->units.count;i++)
-            if (runtime_recovery_eligible(&game->units.items[i]) &&
+            if (fd2_field_game_turn_recovery_eligible(&game->units.items[i]) &&
                 runtime_recovery_actor(game,vga,i,2)!=0) return -1;
         result=runtime_project(vga,NULL);
     } else if (step==FD2_FIELD_RUNTIME_RECOVERY_CUE) {
         int any=0;
-        for (size_t i=0;i<game->units.count;i++) any|=runtime_recovery_eligible(&game->units.items[i]);
+        for (size_t i=0;i<game->units.count;i++) any|=fd2_field_game_turn_recovery_eligible(&game->units.items[i]);
         if (any && runtime->audio && runtime->audio->player && game->option_values[1])
             result=fd2_pcm_play_replace(runtime->audio->player,runtime->audio->ui_bank,
                 4,1,FD2_GAME_SFX_DEFAULT_GAIN);

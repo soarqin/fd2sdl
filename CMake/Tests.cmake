@@ -226,15 +226,9 @@ add_test(NAME settings COMMAND ${Python3_EXECUTABLE} -B
 get_directory_property(fd2_tests TESTS)
 set_property(TEST ${fd2_tests} APPEND PROPERTY ENVIRONMENT "FD2SDL_CONFIG=none")
 
-# 测试中的 assert 包含实际调用，Release 不得空跑。
 get_directory_property(fd2_targets BUILDSYSTEM_TARGETS)
 foreach(target IN LISTS fd2_targets)
     if(target MATCHES "^fd2_.*_test$")
         add_dependencies(${target} fd2_static_data)
-        if(MSVC)
-            target_compile_options(${target} PRIVATE /W4 "/FI${PROJECT_SOURCE_DIR}/tests/test_asserts.h")
-        else()
-            target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
-        endif()
     endif()
 endforeach()

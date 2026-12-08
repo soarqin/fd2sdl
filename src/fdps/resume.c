@@ -59,14 +59,9 @@ static const fdps_vfs_entry *require_entry(const fdps_vfs *indexes, unsigned arc
     return NULL;
 }
 
-static unsigned read_le16(const uint8_t *bytes) {
-    return (unsigned)bytes[0] | ((unsigned)bytes[1] << 8);
-}
-
-static int32_t read_le_i16(const uint8_t *bytes) {
-    const int32_t raw = (int32_t)read_le16(bytes);
-    return raw <= INT16_MAX ? raw : raw - 0x10000;
-}
+#include "le_io.h"
+#define read_le16 fdps_read_le16
+#define read_le_i16 fdps_read_le_i16
 
 static bool read_at(FILE *file, uint64_t offset, void *data, size_t bytes) {
     return offset <= LONG_MAX && fseek(file, (long)offset, SEEK_SET) == 0 && fread(data, 1, bytes, file) == bytes;
@@ -364,7 +359,7 @@ fdps_weapon_range_status fdps_resume_weapon_range(const fdps_disc *disc, const f
         const fdps_saved_item *item = &unit->items[i];
         if (!(item->flags & FDPS_SAVED_ITEM_EQUIPPED)) continue;
         uint8_t row[ITEM_BYTES];
-        if (!read_item(file, entry, item->id, row)) {
+        if ((item->flags & FDPS_SAVED_ITEM_EMPTY) || !read_item(file, entry, item->id, row)) {
             SDL_SetError("Invalid equipped item %u in slot %zu", (unsigned)item->id, i + 1);
             goto done;
         }
@@ -539,13 +534,15 @@ bool fdps_resume_field_experience(const fdps_disc *disc, fdps_saved_unit *unit, 
     fdps_saved_unit next = *unit;
     const unsigned limit = next.icon_id == 9 ? 99 : 40;
     unsigned experience = next.experience;
-    if (next.level < limit) experience += amount;
-    if (experience >= 100) {
-        if (!grow_level(disc, &next, true, random, mode)) return false;
-        ++next.level;
-        experience = next.level == limit || next.level == 40 ? 0 : experience - 100;
+    if (next.level < limit) {
+        experience += amount;
+        if (experience >= 100) {
+            if (!grow_level(disc, &next, true, random, mode)) return false;
+            ++next.level;
+            experience = next.level == limit || next.level == 40 ? 0 : experience - 100;
+        }
     }
-    *balance = (uint8_t)experience;
+    *balance = (uint8_t)SDL_min(experience, 99u);
     *unit = next;
     return true;
 }
@@ -894,6 +891,7 @@ static bool prepare_tile_previews(FILE *file, const fdps_vfs_entry *entry, const
         decoded[tile] = 1;
     }
     out->base_tiles = previews;
+    out->base_tile_count = limit;
     ok = true;
 done:
     if (!ok) SDL_free(previews);
@@ -926,6 +924,7 @@ bool fdps_resume_set_terrain_state(fdps_resume_state *scene, const fdps_disc *di
     next.layers[0].tiles = SDL_malloc(tile_bytes);
     next.detail.cells = SDL_malloc(detail_bytes);
     next.base_tiles = NULL;
+    next.base_tile_count = 0;
     bool ok = false;
     if (!next.layers[0].tiles || !next.detail.cells) {
         SDL_OutOfMemory();
@@ -1221,7 +1220,7 @@ const fdps_tile_preview *fdps_resume_tile_at(const fdps_resume_state *state, uns
     const fdps_resume_layer *base = &state->layers[0];
     if (!state->base_tiles || x >= base->width || y >= base->height) return NULL;
     unsigned tile = base->tiles[(size_t)y * base->width + x];
-    return &state->base_tiles[tile];
+    return tile < state->base_tile_count ? &state->base_tiles[tile] : NULL;
 }
 
 const fdps_tile_preview *fdps_resume_icon_at(const fdps_resume_state *state, unsigned actor) {

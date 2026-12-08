@@ -96,7 +96,7 @@ if(WIN32)
                         add_test(NAME fdps_original_${case}_window COMMAND fd2_field_play_input_driver run-job 520000
                             ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_supplemental_window.py" ${case_arg}
                             "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
-                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-original-supplemental" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-original-${case_arg}" "${FDPSSDL_ORIGINAL_INSTALL}"
                             "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${supplemental_recording}")
                         set_tests_properties(fdps_original_${case}_window PROPERTIES
                             RUN_SERIAL TRUE TIMEOUT 535 LABELS "e2e;graphics;original-resources")
@@ -133,7 +133,7 @@ if(WIN32)
                     add_test(NAME fdps_original_complete_ending_window COMMAND fd2_field_play_input_driver run-job 650000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_ending_window.py" --complete
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
-                        "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-original-ending" "${FDPSSDL_ORIGINAL_INSTALL}"
+                        "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-original-complete-ending" "${FDPSSDL_ORIGINAL_INSTALL}"
                         "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING}")
                     set_tests_properties(fdps_original_complete_ending_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 665 LABELS "e2e;graphics;original-resources")
@@ -203,10 +203,14 @@ if(WIN32)
                                 set(turn_arg "${turn}")
                             endif()
                             string(APPEND test "_window")
+                            set(event_run_dir "fdps-original-event${event}")
+                            if(NOT turn STREQUAL "all")
+                                string(APPEND event_run_dir "-turn${turn}")
+                            endif()
                             add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job ${job_timeout}
                                 ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_turn_event_window.py"
                                 "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
-                                "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-original-event${event}" "${FDPSSDL_ORIGINAL_INSTALL}"
+                                "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/${event_run_dir}" "${FDPSSDL_ORIGINAL_INSTALL}"
                                 "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_TURN_EVENT_${event}_RECORDING}" "${event}" ${turn_arg})
                             set_tests_properties(${test} PROPERTIES
                                 RUN_SERIAL TRUE TIMEOUT ${test_timeout} LABELS "e2e;graphics;original-resources")

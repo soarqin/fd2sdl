@@ -1,13 +1,12 @@
 /* VFS 1.00 未压缩目录，依据 docs/fdps/data-formats.md 的样本核验。 */
 #include "vfs.h"
+#include "le_io.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
-static uint32_t read_le32(const unsigned char *bytes) {
-    return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) |
-           ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
-}
+#define read_le32 fdps_read_le32
 
 static int upper(int c) {
     return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c;
@@ -62,6 +61,7 @@ static int open_region(fdps_vfs *index, FILE *file, const fdps_vfs_entry *contai
     uint64_t start = (uint64_t)directory + (uint64_t)count * 26u;
     if (directory < (long)sizeof(header) || start > size ||
         (uint64_t)count * sizeof(fdps_vfs_entry) > SIZE_MAX ||
+        (uint64_t)base + (uint64_t)directory > (uint64_t)LONG_MAX ||
         fseek(file, (long)base + directory, SEEK_SET) != 0) return -1;
     if (!count) return 0;
 
@@ -104,9 +104,11 @@ void fdps_vfs_close(fdps_vfs *index) {
     *index = (fdps_vfs){0};
 }
 
+static int compare_key_to_entry(const void *key, const void *entry) {
+    return compare_name((const char *)key, ((const fdps_vfs_entry *)entry)->name);
+}
+
 const fdps_vfs_entry *fdps_vfs_find(const fdps_vfs *index, const char *name) {
-    if (!index || !name) return NULL;
-    for (size_t i = 0; i < index->count; i++)
-        if (compare_name(index->entries[i].name, name) == 0) return &index->entries[i];
-    return NULL;
+    if (!index || !name || !index->count) return NULL;
+    return bsearch(name, index->entries, index->count, sizeof(*index->entries), compare_key_to_entry);
 }

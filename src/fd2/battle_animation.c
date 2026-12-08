@@ -1779,7 +1779,8 @@ static int magic_map_frames(const fd2_field_game *game,fd2_battle_animation *ctx
             for (unsigned frame=0;!result && frame<8 && !stopped(ctx);frame++) {
                 result=fd2_field_page_project(frame&1u ? alternate:ctx->vga->field_page,
                     72,72,ctx->vga->video.framebuffer,64000);
-                if (!result) {{if(present(ctx,0)<0){return -1;}}if (!stopped(ctx)) {if(fd2_animation_wait_ms(ctx->vga,90)<0){return -1;}}}
+                if (!result && present(ctx,0)<0) result=-1;
+                if (!result && !stopped(ctx) && fd2_animation_wait_ms(ctx->vga,90)<0) result=-1;
             }
             fd2_field_page_destroy(alternate);
             if (result) return -1;

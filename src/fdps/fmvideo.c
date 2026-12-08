@@ -53,9 +53,12 @@ bool fdps_fmv_start(fdps_fmv *fmv, fd2_audio *audio) {
         return SDL_SetError("invalid FMV start");
 
     fmv->soundtrack.output_rate = (uint32_t)rate;
-    if (fd2_audio_play_music_source(audio, soundtrack(fmv), 1.0f) != 0 ||
-        fd2_audio_music_status(audio) != FD2_AUDIO_MUSIC_PLAYING)
+    if (fd2_audio_play_music_source(audio, soundtrack(fmv), 1.0f) != 0)
         return SDL_SetError("cannot start the WAV soundtrack");
+    if (fd2_audio_music_status(audio) != FD2_AUDIO_MUSIC_PLAYING) {
+        (void)fd2_audio_abandon_source(audio, soundtrack(fmv));
+        return SDL_SetError("cannot start the WAV soundtrack");
+    }
 
     /* 安装前缀先提交旧声音。下一采样帧与首张画面使用同一起点。 */
     fmv->audio = audio;
@@ -83,6 +86,7 @@ fdps_fmv_result fdps_fmv_poll(fdps_fmv *fmv) {
 }
 
 void fdps_fmv_close(fdps_fmv *fmv) {
+    if (!fmv) return;
     if (fmv->audio) {
         /* 若时钟已失败，仍须先解除借用再释放 PCM 缓冲区。 */
         (void)fd2_audio_sync(fmv->audio);

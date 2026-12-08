@@ -51,13 +51,17 @@ static int node_valid(const fd2_static_flow_node *node) {
 /* 确定性无分支显示图先走完资源/有限op/边界门，损坏定义不得画半帧。 */
 static int flow_ready(const fd2_static_flow *flow) {
     if (!flow || !flow->count || flow->count > 254u) return 0;
-    int pc = flow->entry, map_ready = 0;
+    int pc = flow->entry, map_ready = 0, drop_pending = 0;
     for (unsigned budget = 0; budget < FD2_FLOW_STEP_BUDGET; budget++) {
         const fd2_static_flow_node *node = fd2_static_flow_at(flow, pc);
         if (!node_valid(node)) return 0;
         if (!strcmp(node->op, "round_map_background")) map_ready = 1;
-        if (!strcmp(node->op, "round_drop") && !map_ready) return 0;
-        if (!strcmp(node->op, "round_finish")) return 1;
+        if (!strcmp(node->op, "round_drop")) {
+            if (!map_ready || drop_pending) return 0;
+            drop_pending = 1;
+        }
+        if (!strcmp(node->op, "round_wait_ms") || !strcmp(node->op, "round_wait_ticks")) drop_pending = 0;
+        if (!strcmp(node->op, "round_finish")) return !drop_pending;
         pc = fd2_static_flow_edge(flow, node, FD2_FLOW_NEXT);
         if (pc < 0) return 0;
     }
@@ -145,7 +149,7 @@ int fd2_field_round_play(fd2_vga *vga, const fd2_field_info_assets *assets,
         } else if (!strcmp(node->op, "round_refresh")) {
             int refresh = hooks->refresh(vga, userdata);
             if (refresh != 0) { result = refresh > 0 ? 1 : -1; break; }
-        } else if (!strcmp(node->op, "round_finish")) { result = 0; break; }
+        } else if (!strcmp(node->op, "round_finish")) { result = drop_pending ? -1 : 0; break; }
         else break;
         pc = fd2_static_flow_edge(flow, node, FD2_FLOW_NEXT);
         if (pc < 0) break;

@@ -105,7 +105,7 @@ static int common_event_project_write(const fd2_field_game *game,
     } else if(!strcmp(op,"event_item_append") || !strcmp(op,"event_item_remove")) {
         size_t at=a[0]==-1?actor:(size_t)a[0];
         if(a[0]<-1 || at>=p->units.count)return -1;
-        if(a[1]<0 || !(p->known[at]&128u)){p->uncertain=1;return 0;}
+        if(a[1]<0 || !(p->known[at]&128u)){p->uncertain=1;return 1;}
         int result=!strcmp(op,"event_item_append")?fd2_field_event_item_append(&p->units,at,(uint8_t)a[1]):
             fd2_field_event_item_remove(&p->units,at,(uint8_t)a[1]);
         if(result<0)return -1;
@@ -188,9 +188,10 @@ static int common_event_preflight_identity(const fd2_field_game *game,
                 if(!strcmp(n.op,"map_replace")){p.map_entry=n.args[0];p.shape_index=n.args[1];}
                 port=!strcmp(n.op,"story") || !strcmp(n.op,"wait_key")?FD2_FLOW_ACK:FD2_FLOW_NEXT;
             } else {
-                if(common_event_project_write(game,&p,&n,&port,actor)!=0){result=-1;break;}
+                int write_status=common_event_project_write(game,&p,&n,&port,actor);
+                if(write_status<0){result=-1;break;}
                 if(!strcmp(n.op,"loot_child"))port=FD2_FLOW_ACK;
-                if((!strcmp(n.op,"event_item_append") || !strcmp(n.op,"event_item_remove")) && p.uncertain) {
+                if((!strcmp(n.op,"event_item_append") || !strcmp(n.op,"event_item_remove")) && write_status>0) {
                     if(used==MAX_PATHS){result=-1;break;}
                     pending[used]=p;pending[used++].pc=fd2_static_flow_edge(flow,source,FD2_FLOW_NO);port=FD2_FLOW_YES;
                 }

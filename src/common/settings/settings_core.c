@@ -38,8 +38,13 @@ const char *fd_setting_text(const fd_setting *item, char number[32]) {
     if (item->capacity) return item->value;
     int value = *(const int *)item->value;
     if (item->choices) {
+        if (value < 0) return "";
         const char *at = item->choices;
-        for (int i = 0; i < value; ++i) at = strchr(at, '|') + 1;
+        for (int i = 0; i < value; ++i) {
+            const char *sep = strchr(at, '|');
+            if (!sep) return "";
+            at = sep + 1;
+        }
         snprintf(number, 32, "%.*s", (int)strcspn(at, "|"), at);
     } else snprintf(number, 32, "%d", value);
     return number;

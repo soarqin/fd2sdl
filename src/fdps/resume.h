@@ -49,6 +49,7 @@ typedef struct {
     fdps_resume_detail detail;
     fdps_resume_icons icons;
     fdps_tile_preview *base_tiles;
+    unsigned base_tile_count;
     uint8_t palette[FD2_PALETTE_SIZE];
     bool has_movement_costs, has_item_table;
     uint8_t attack_costs[FDPS_MOVEMENT_TERRAIN_COUNT];

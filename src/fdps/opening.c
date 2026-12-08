@@ -45,9 +45,8 @@ struct fdps_opening {
     bool standalone, chapter, finished, failed;
 };
 
-static uint16_t word(const uint8_t *bytes) {
-    return (uint16_t)((unsigned)bytes[0] | ((unsigned)bytes[1] << 8));
-}
+#include "le_io.h"
+#define word fdps_read_le16
 
 static int16_t signed_word(int value) {
     uint16_t raw = (uint16_t)value;
@@ -762,7 +761,9 @@ static bool prepare_command(fdps_opening *opening, fdps_opening_step *step, bool
         if (opening->script_field) return SDL_SetError("%s writes a raw battlefield tile", opening->script_name);
         fdps_resume_layer *layer = &scene->layers[0];
         const unsigned x = bytes[1], y = bytes[2], tile = word(bytes + 3);
-        if (x >= layer->width || y >= layer->height || tile >= layer->attribute_count)
+        const unsigned tile_limit = scene->base_tile_count ? SDL_min(layer->attribute_count, scene->base_tile_count)
+                                                           : layer->attribute_count;
+        if (x >= layer->width || y >= layer->height || tile >= tile_limit)
             return SDL_SetError("%s offset 0x%zx has invalid tile %u at (%u,%u)",
                                 opening->script_name, opening->command_offset, tile, x, y);
         layer->tiles[(size_t)y * layer->width + x] = (uint16_t)tile;

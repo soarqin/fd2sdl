@@ -10,7 +10,7 @@ static const glyph glyphs[] = {
 bool fd_setup_prefers_simplified_chinese(void) {
     SDL_Locale **locales = SDL_GetPreferredLocales(NULL);
     bool simplified = false;
-    if (locales && locales[0]->language) {
+    if (locales && locales[0] && locales[0]->language) {
         const SDL_Locale *locale = locales[0];
         const char *variant = NULL;
         if (!SDL_strcasecmp(locale->language, "zh")) variant = locale->country;

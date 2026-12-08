@@ -1052,15 +1052,11 @@ static int run_app(int argc, char **argv) {
     }
 
     const fd2_settings *settings = fd2_get_settings();
-    int logical_height = settings->aspect_4_3 ? 240 : VGA_H;
+    int logical_height = fd_display_logical_height(settings->aspect_4_3);
     const char *title = fd2_settings_gameplay_is_default() ? "FD2-SDL " FD2_VERSION :
         "FD2-SDL " FD2_VERSION "（自定义节奏与规则）";
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | (settings->fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
-    static const SDL_RendererLogicalPresentation modes[] = {
-        SDL_LOGICAL_PRESENTATION_INTEGER_SCALE, SDL_LOGICAL_PRESENTATION_LETTERBOX,
-        SDL_LOGICAL_PRESENTATION_STRETCH
-    };
-    SDL_RendererLogicalPresentation mode = modes[settings->scale_mode];
+    SDL_RendererLogicalPresentation mode = fd_display_scale_mode(settings->scale_mode);
     if (win) {
         SDL_SetWindowTitle(win, title);
 #ifdef SDL_PLATFORM_EMSCRIPTEN
@@ -1070,9 +1066,7 @@ static int run_app(int argc, char **argv) {
     fd2_glsl *shader = NULL;
 #ifdef FD2_DESKTOP_GLSL
     if (!win && *settings->shader) {
-        /* cnc-ddraw 用着色器路径中的 bilinear.glsl 选择线性采样。 */
-        bool linear = settings->filter == FD2_FILTER_LINEAR ||
-            (settings->filter == FD2_FILTER_AUTO && SDL_strstr(settings->shader, "bilinear.glsl"));
+        bool linear = fd_display_shader_linear(settings->filter, settings->shader);
         shader = fd2_glsl_open(&win, title, settings->shader, settings->window_scale,
                                logical_height, linear, flags, mode);
         if (!shader)

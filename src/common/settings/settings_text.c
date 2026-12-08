@@ -103,8 +103,8 @@ bool fd_settings_process(const char *source, SDL_IOStream *out, const fd_setting
                          fd_bindings *bindings, const char *(*initial)(const fd_setting *)) {
     if (!source) source = "";
     char *scratch = SDL_strdup(source);
-    bool *seen = out ? SDL_calloc(count, sizeof(*seen)) : NULL;
-    if (!scratch || (out && !seen)) {
+    bool *seen = (out && count) ? SDL_calloc(count, sizeof(*seen)) : NULL;
+    if (!scratch || (out && count && !seen)) {
         SDL_free(scratch);
         SDL_free(seen);
         return false;

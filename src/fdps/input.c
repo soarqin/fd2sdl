@@ -77,6 +77,7 @@ int fdps_input_translate(fdps_input *input, const SDL_Event *event, SDL_Event ou
     case SDL_EVENT_KEY_UP: {
         if (event->key.repeat) return 0;
         const fd_binding binding = fd_keyboard_binding(&input->settings->bindings, event->key.scancode);
+        if (!binding.key) return 0;
         *output = *event;
         output->key.scancode = binding.key;
         output->key.mod |= binding.mods;

@@ -1,8 +1,31 @@
 /* VGA 索引帧与调色。等待保留 bios_tick_delay @0x17aa9（原 FUN_000151f1）的读钟顺序。 */
 #include "vga_core.h"
 #include "common/clock/bios_clock.h"
+#include "common/settings/options.h"
 #include "palette.h"
 #include <string.h>
+
+int fd_display_logical_height(int aspect_4_3) {
+    return aspect_4_3 ? 240 : VGA_H;
+}
+
+SDL_RendererLogicalPresentation fd_display_scale_mode(int scale_mode) {
+    static const SDL_RendererLogicalPresentation modes[] = {
+        SDL_LOGICAL_PRESENTATION_INTEGER_SCALE, SDL_LOGICAL_PRESENTATION_LETTERBOX,
+        SDL_LOGICAL_PRESENTATION_STRETCH
+    };
+    return (unsigned)scale_mode < SDL_arraysize(modes) ? modes[scale_mode] : modes[0];
+}
+
+SDL_ScaleMode fd_display_pixel_filter(int filter) {
+    return filter == FD_FILTER_LINEAR ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
+}
+
+bool fd_display_shader_linear(int filter, const char *shader_path) {
+    /* cnc-ddraw 用着色器路径中的 bilinear.glsl 选择线性采样。 */
+    return filter == FD_FILTER_LINEAR ||
+           (filter == FD_FILTER_AUTO && shader_path && SDL_strstr(shader_path, "bilinear.glsl") != NULL);
+}
 
 static bool create_texture(fd_vga_core *core, SDL_ScaleMode filter) {
     core->texture = SDL_CreateTexture(core->renderer, SDL_PIXELFORMAT_ARGB8888,
@@ -76,15 +99,18 @@ int fd_vga_core_palette_subtract(fd_vga_core *core, int first, int last, int32_t
 
 void fd_vga_core_palette_fade_to(fd_vga_core *core, int start, int steps, uint8_t r, uint8_t g, uint8_t b) {
     /* palette_fade_to @0x2df01（原 FUN_0002b649）：用 40 步在两个 6-bit 色值间插值。 */
+    if (!core || start >= 256) return;
+    if (start < 0) start = 0;
     const int total = 0x28;
+    steps = SDL_clamp(steps, 0, total);
     for (int i = start; i < 256; ++i) {
         int idx = i * 3;
-        uint8_t dr = (uint8_t)(((core->palette[idx]     - r) * steps) / total + r);
-        uint8_t dg = (uint8_t)(((core->palette[idx + 1] - g) * steps) / total + g);
-        uint8_t db = (uint8_t)(((core->palette[idx + 2] - b) * steps) / total + b);
-        core->dac[idx]     = fd2_pal_expand6(dr);
-        core->dac[idx + 1] = fd2_pal_expand6(dg);
-        core->dac[idx + 2] = fd2_pal_expand6(db);
+        int dr = (((int)core->palette[idx]     - r) * steps) / total + r;
+        int dg = (((int)core->palette[idx + 1] - g) * steps) / total + g;
+        int db = (((int)core->palette[idx + 2] - b) * steps) / total + b;
+        core->dac[idx]     = fd2_pal_expand6((uint8_t)SDL_clamp(dr, 0, 63));
+        core->dac[idx + 1] = fd2_pal_expand6((uint8_t)SDL_clamp(dg, 0, 63));
+        core->dac[idx + 2] = fd2_pal_expand6((uint8_t)SDL_clamp(db, 0, 63));
     }
 }
 

@@ -157,7 +157,7 @@ typedef enum { FD2_UNIT_SET, FD2_UNIT_AND, FD2_UNIT_OR } fd2_field_unit_write;
 /* 233c6的X/Y/DIRECTION纯SET可写原96槽；其余操作仍要求active，不提升count。 */
 int fd2_field_units_field_write(fd2_field_units *units, size_t first, size_t last,
     fd2_field_unit_field field, fd2_field_unit_write operation, uint16_t value);
-/* 344f2: AI34 = arg | (old & f0)，arg是原BYTE，不擅自截断到低4位。 */
+/* 344f2可写原96槽。AI34 = arg | (old & f0)，保留arg完整BYTE。 */
 int fd2_field_units_ai_behavior_write(fd2_field_units *units,
     size_t first, size_t last, uint8_t value);
 size_t fd2_field_unit_frame_index(const fd2_field_unit *unit,

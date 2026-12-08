@@ -426,6 +426,7 @@ typedef struct {
     int notown_mode, done, result, host_quit, irreversible, running;
     uint64_t input_epoch;
     uint8_t *page_background, *town_background;
+    int town_background_type;
     fd2_vga *page;
     fd2_image notice_portraits[4], selection_label, selection_cursor;
     const fd2_image *active_portraits; /* 借service assets，或本结构的notice图。 */
@@ -1111,7 +1112,6 @@ static int hotel_menu_animation(prepare_ui *ui, int opening) {
 }
 
 static int hotel_run(prepare_ui *ui) {
-    if (music(ui, 13, "hotel") != 0) return -1;
     if (fd2_field_prepare_draw_hotel(ui->vga, ui->assets, ui->fdother, -1, 0, 0, 585) != 0) return -1;
     int selected = 0, result = hotel_menu_animation(ui, 1);
     if (result != 0) return result;
@@ -1143,7 +1143,7 @@ static int hotel_run(prepare_ui *ui) {
                 {int copied=present_copy(ui);if(copied)return copied;}
                 if(fd2_animation_wait_ms(ui->vga,200)<0)return -1;
                 if(quit(ui))return 1;
-                return 3;
+                return FD2_FIELD_PREPARE_LEAVE_GAME;
             }
             if (result == 2) result = 0;
         }
@@ -1264,23 +1264,18 @@ fd2_field_prepare_result fd2_field_prepare_run(fd2_vga *vga, const fd2_archive *
             }
             if(!confirm_key(event.key) && (event.bios_code&0xffu)!=0x20u)continue;
             int subresult;
-            if (selected == 0) {
-                if(sound_loop(&ui,1,3)!=0)break;
-                if (music(&ui,-1,"town-enter")!=0)break;
-                subresult = hotel_run(&ui);
-                if (subresult == 3) { result = FD2_FIELD_PREPARE_LEAVE_GAME; break; }
-                if(subresult==1)subresult=-2;
-            } else if(selected==2) {
+            if(selected==2) {
                 if (music(&ui,-1,"town-enter")!=0)break;
                 subresult=prepare_service_execute(&ui,"deployment",NULL,2);
                 if(subresult==1){result=FD2_FIELD_PREPARE_DEPART;break;}
             } else {
                 subresult=prepare_service_execute(&ui,"services",NULL,selected);
+                if(selected==0 && subresult==1){result=FD2_FIELD_PREPARE_LEAVE_GAME;break;}
             }
             if (subresult == -2) { result = FD2_FIELD_PREPARE_HOST_QUIT; break; }
             if (subresult < 0) break;
             /* services的退出冷图已请求10/0，不能在这里重启同一曲。 */
-            if ((selected==0 || selected==2) && music(&ui, 10, "town-return") != 0) break;
+            if (selected==2 && music(&ui, 10, "town-return") != 0) break;
             if(prepare_clock_tick(vga,&last)<0)goto done;
         }
     }

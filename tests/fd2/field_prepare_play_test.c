@@ -703,11 +703,13 @@ static int town_roundtrip(fd2_archive *fdother, const fd2_field_prepare_assets *
     fd2_field_play_context context = {0}; context.initialized = context.has_preparation = 1;
     context.preparation = *state; context.music_enabled=state->options[2];context.sfx_enabled=state->options[3]; context.experience_value = 42; context.message_number = 7;
     context.camera_option=state->options[0];context.effect_option=state->options[1];
-    controls(vga);
+    context.bgm=(fd2_bgm_player *)&context;
+    controls(vga);service_exact_time=1;
     pulse(1, SDL_SCANCODE_RETURN); /* town0 ->hotel */
-    pulse(6, SDL_SCANCODE_ESCAPE); /* hotel ->town */
-    pulse(12, SDL_SCANCODE_LEFT); pulse(14, SDL_SCANCODE_LEFT);
-    pulse(15, SDL_SCANCODE_RETURN);confirm_probe_assets=a;
+    /* 2670e十步缩放，29300渐亮65步并停留，菜单就绪后再取消。 */
+    pulse(82, SDL_SCANCODE_ESCAPE);
+    pulse(164, SDL_SCANCODE_LEFT); pulse(166, SDL_SCANCODE_LEFT);
+    pulse(167, SDL_SCANCODE_RETURN);confirm_probe_assets=a;
     CHECK(fd2_field_prepare_run(vga, fdother, &context, "unused.SAV", NULL) == FD2_FIELD_PREPARE_DEPART);
     CHECK(confirm_probe_hits==1u);
     CHECK(music_count == 5 && music_tracks[0] == 10 && music_tracks[1] == -1 &&
@@ -717,6 +719,27 @@ static int town_roundtrip(fd2_archive *fdother, const fd2_field_prepare_assets *
     controls(vga); quit_frame = 1;
     CHECK(fd2_field_prepare_run(vga, fdother, &context, "unused.SAV", NULL) == FD2_FIELD_PREPARE_HOST_QUIT);
     CHECK(memcmp(&context.preparation, state, sizeof(*state)) == 0);
+    return 0;
+}
+
+static int hotel_transition_returns_full_town(fd2_archive *fdother, fd2_field_prepare_assets *assets,
+        const fd2_save_manual_state *state, fd2_vga *vga) {
+    fd2_field_play_context context={0};context.initialized=context.has_preparation=1;
+    context.preparation=*state;context.bgm=(fd2_bgm_player *)&context;
+    prepare_ui ui={vga,fdother,assets,&context,NULL,"unused.SAV",-1,0,-1, .service = {0}};
+    uint8_t town[VGA_W*VGA_H];
+    for(size_t i=0;i<sizeof(town);i++)town[i]=(uint8_t)(i*13u+i/VGA_W);
+    controls(vga);service_exact_time=1;
+    memcpy(vga->video.framebuffer,town,sizeof(town));
+    pulse(81,SDL_SCANCODE_ESCAPE);
+    CHECK(prepare_service_execute(&ui,"services",NULL,0)==0);
+    CHECK(!memcmp(vga->video.framebuffer,town,sizeof(town)) && !ui.service.town_background);
+    CHECK(brightness_count==22u && brightness_values[0]==4 && brightness_values[9]==40 &&
+        brightness_values[10]==64 && brightness_values[11]==40 && brightness_values[21]==0);
+    CHECK(title_fade_calls==2u && !title_fade_in && service_delay_count==131u &&
+        service_delays[65]==200u && service_delays[66]==200u);
+    CHECK(music_count==3u && music_tracks[0]==-1 && music_tracks[1]==13 && music_tracks[2]==10);
+    CHECK(!state_save_calls && !memcmp(&context.preparation,state,sizeof(*state)));
     return 0;
 }
 
@@ -871,11 +894,14 @@ static int depart_capacity_and_leave(fd2_archive *fdother, fd2_field_prepare_ass
     prepare_service_cleanup(&selection_ui,1);
     context.preparation = *state; context.music_enabled=state->options[2];context.sfx_enabled=state->options[3];
     context.camera_option=state->options[0];context.effect_option=state->options[1];
+    context.bgm=(fd2_bgm_player *)&context;
     CHECK(fd2_field_prepare_assets_bind_roster(a,&context.preparation)==0);
-    prepare_ui ui = {vga, fdother, a, &context, NULL, "unused.SAV", -1, 0, -1, .service = {0}};
-    controls(vga); pulse(5, SDL_SCANCODE_RIGHT); pulse(7, SDL_SCANCODE_RIGHT); pulse(9, SDL_SCANCODE_RIGHT);
-    pulse(11, SDL_SCANCODE_RETURN); pulse(22, SDL_SCANCODE_RETURN);
-    CHECK(hotel_run(&ui) == 3); /* yes=真实离开，不是回标题或回城镇。 */
+    controls(vga);service_exact_time=1;pulse(1,SDL_SCANCODE_RETURN);
+    pulse(82,SDL_SCANCODE_RIGHT);pulse(84,SDL_SCANCODE_RIGHT);pulse(86,SDL_SCANCODE_RIGHT);
+    pulse(88,SDL_SCANCODE_RETURN);pulse(99,SDL_SCANCODE_RETURN);
+    CHECK(fd2_field_prepare_run(vga,fdother,&context,"unused.SAV",NULL)==FD2_FIELD_PREPARE_LEAVE_GAME);
+    CHECK(title_fade_calls==2u && title_fade_in==1); /* 确认离开走29300早返回。 */
+    CHECK(music_count==4u && music_tracks[0]==10 && music_tracks[1]==-1 && music_tracks[2]==13 && music_tracks[3]==10);
     CHECK(memcmp(&context.preparation, state, sizeof(*state)) == 0);
     return 0;
 }
@@ -2490,7 +2516,8 @@ static int raw_bios_consumer_boundaries(fd2_archive *fdother,fd2_field_prepare_a
         CHECK(!fd2_input_has_any_key(&vga->input) && !memcmp(&context.preparation,state,sizeof(*state)));
     }
     for(unsigned i=0;i<2u;i++) {
-        controls(vga);quit_frame=2;context.preparation=*state;
+        controls(vga);context.preparation=*state;context.bgm=(fd2_bgm_player *)&context;
+        if(i)quit_frame=2;else quit_on_music_track=13;
         raw_pulse_count=1;raw_pulses[0].frame=1;raw_pulses[0].code=(uint16_t)(0x0020u+i);
         CHECK(fd2_field_prepare_run(vga,fdother,&context,"unused.SAV",NULL)==FD2_FIELD_PREPARE_HOST_QUIT);
         CHECK(music_count==(!i?3u:1u) && music_tracks[0]==10);
@@ -2715,6 +2742,8 @@ static int prepare_app_town_and_zoom_source(fd2_archive *other,
         prepare_ui ui={vga,other,real_assets,ctx,NULL,"unused.SAV",-1,0,-1, .service = {0}};
         ui.service.selector=selected;ui.service.town_background=source;
         int type=town_type(ctx->preparation.stage_id),step=128-9*phase;
+        ui.service.town_background_type=type;
+        if(selected==0)ctx->preparation.stage_id=(uint8_t)stages[(stage+1u)%3u];
         int cx=20480+128*(phase*((int)k_prepare_town_x[type][selected]-150)/10);
         int cy=12800+128*(phase*((int)k_prepare_town_y[type][selected]-100)/10);
         CHECK(fd2_field_page_write(vga->field_page,0,0,456,336,before,P,456)==0);memcpy(want,before,P);
@@ -2765,6 +2794,7 @@ static int prepare_app_town_and_zoom_source(fd2_archive *other,
     CHECK(fd2_field_page_read(vga->field_page,178,154,1,1,actual,1,1)==0 && actual[0]==114u);
     memcpy(source,vga->video.framebuffer,64000);ctx->preparation=state;
     prepare_ui real={vga,other,real_assets,ctx,NULL,"unused.SAV",-1,0,-1, .service = {0}};real.service.selector=2;real.service.town_background=source;
+    real.service.town_background_type=town_type(state.stage_id);
     CHECK(prepare_service_zoom(&real,10)==0);
     CHECK(fd2_field_page_read(vga->field_page,110,86,1,1,actual,1,1)==0 && actual[0]==70u);
     CHECK(fd2_field_page_read(vga->field_page,178,154,1,1,actual,1,1)==0 && actual[0]==114u);
@@ -2830,6 +2860,7 @@ int main(void) {
     CHECK(hotel_load_keeps_sequence(&fdother, assets, &state, vga) == 0);
     CHECK(hotel_notown_and_cache_boundary(&fdother,assets,&state,vga)==0);
     CHECK(town_roundtrip(&fdother, assets, &state, vga) == 0);
+    CHECK(hotel_transition_returns_full_town(&fdother, assets, &state, vga) == 0);
     CHECK(failure_and_cancel(&fdother, assets, &state, vga) == 0);
     CHECK(depart_capacity_and_leave(&fdother, assets, &state, vga) == 0);
     CHECK(member_pages(&fdother, assets, &state, vga) == 0);

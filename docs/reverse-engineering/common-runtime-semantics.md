@@ -359,7 +359,7 @@ side1 及 side0 两个 pass 中，阵营不符、hidden、acted、状态阻断�
 |---|---|---|---|
 | `0x20765`／stage12 | raw0..26，即 27 条 | 仅 signed turn `>5` 才在读取 raw59 前要求 60 条；缺失走错误边 | 初始 59 条；turn4／phase1 的 callback5 追加 group1 后可达 60 条 |
 | `0x20872`／stage16 | raw0，即 1 条 | 先查 roster text18；存在时不读 raw52，不存在才在该读点要求 53 条 | entry 的 roster18 分支为 52 条，另一分支追加 group1 后为 53 条 |
-| `0x20926`／stage18 | raw0，即 1 条 | 仅 signed turn `>6` 才在读取 raw64 前要求 65 条；缺失进入 `result_invalid` | 初始 64 条；turn4／phase2 的 callback44 追加 group1 后可达 65 条 |
+| `0x20926`／stage18 | raw0，即 1 条 | 仅 signed turn `>6` 才在读取 raw64 前要求 65 条；缺失进入 `result_invalid` | 初始 64 条；turn6／phase1 的 callback46（`0x35422`）追加 group1 后达到 65 条 |
 
 这些条件门补充 S2 来源图的入口有效域，不改原 HP／hidden、覆盖优先级或保锁存分支，也不改 S0 已单列的 count0／缺 raw 安全防御域。既有原资源字段只引用，不补虚构单位。能恢复的快照仍可能在未来分支缺少所需 raw；正式 checked 查询明确失败并冻结当前 session，不调用会终止进程的兼容枚举 getter，不将错误伪造为胜败，也不提高固定 Load 下界来挡住合法早期状态。
 

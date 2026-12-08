@@ -5150,8 +5150,9 @@ int fd2_field_game_resolve_player_item(fd2_field_game *game) {
             if (actor->text_id != 24 || actor->mp_max < 20 || !count)
                 return fd2_field_game_cancel_item_targeting(game);
             if(fd2_field_event_map_reset_cells(&game->map)!=0)return -1;
-            /* 1bbdc清旧cast LUT，115b6(mode6)保留首target焦点和普通frame0。
-             * 保留同一个候选owner的首raw目标，不新增slot/ID真值缓存。 */
+            /* field_player_item_command_execute @0x1bbdc（原 sub_1BBDC）在进入
+             * mode6 前恢复普通显示 1，保留首个目标焦点并绘制光标帧 0。 */
+            game->ordinary_display_mode = 1;
             fd2_field_path_close(&game->move_range);
             memset(game->magic_target_candidates, 0, sizeof(game->magic_target_candidates));
             memcpy(game->magic_target_candidates, targets, count);
@@ -6065,11 +6066,17 @@ typedef enum {
     FIELD_PATH_MARCH_BROWSE
 } field_path_playback_mode;
 
+/* field_actor_path_play @0x13488 与 field_ai_move_toward_cell @0x14b78
+ * （原登记均同名）：0、1、2 分别为下、左、上，其余路径字节均向右。 */
+static uint8_t path_byte_direction(uint8_t value) {
+    return value < 3u ? value : 3u;
+}
+
 static int execute_path_playback(fd2_field_game *game,
                                  fd2_vga *vga,
                                  uint32_t frame_delay_ms,
                                  field_path_playback_mode mode) {
-    /* field_actor_path_play @0x13488 按 0下/1左/2上/3右分派四个
+    /* field_actor_path_play @0x13488 分派四个
      * 单格 helper；每格 helper 写 direction，并用 1..6 相位各走 4 px。
      * 每相位VGA copy后按13460共享旧锚等tick变化；非0诊断参数启用原等待，
      * 不是从当前时刻新等固定毫秒或新鲜1tick。 */
@@ -6086,8 +6093,7 @@ static int execute_path_playback(fd2_field_game *game,
 
     fd2_field_unit *unit = &game->units.items[game->selected_unit];
     for (size_t step = 0; step < game->move_path_length; step++) {
-        uint8_t direction = game->move_path[step];
-        if (direction > 3) return -1;
+        uint8_t direction = path_byte_direction(game->move_path[step]);
         int camera_dx = 0;
         int camera_dy = 0;
         int rel_x = (int)unit->x - game->camera_cell_x;
@@ -6976,6 +6982,12 @@ static int commit_ai_path(fd2_field_game *game,
     return 1;
 }
 
+/* field_ai_move_toward_cell @0x14b78（原登记同名）与 sub_14121 @0x14121
+ * 共用地形免疫与 text_id 28 的移动表选择。 */
+static const uint8_t *ai_path_profile(const fd2_field_unit *actor) {
+    return actor->text_id == 28u ? fd2_field_movement_profile_get(1) : move_profile(actor, 0);
+}
+
 /* field_ai_move_toward_cell @0x14b78（原登记同名）：先probe请求anchor，
  * 必要时沿完整long route更新本回合anchor，最后才排友方占格/选终点。 */
 static int ai_path_toward_anchor(const fd2_field_game *game,
@@ -6992,12 +7004,7 @@ static int ai_path_toward_anchor(const fd2_field_game *game,
     /* 145cd/146d1：selector0按side0分组，selector1按side!=0分组。
      * AI outer只调side0/1，March只side2；现query的actor.side分组等价，
      * 不能把此caller边界推广为任意actor/selector组合。 */
-    /* @14b9f取raw3b预算（允许0，无HP门）；@14bc7 immune→19，
-     * @14bcc..14bd5按text_id==28覆盖为1，区别于18890的unit_id28→16。 */
-    uint8_t profile_id = actor->movement_profile;
-    if (fd2_field_attack_unit_ignores_terrain_modifier(actor)) profile_id = 19;
-    if (actor->text_id == 28u) profile_id = 1;
-    const uint8_t *profile = fd2_field_movement_profile_get(profile_id);
+    const uint8_t *profile = ai_path_profile(actor);
     if (!profile || (size_t)game->map.width > SIZE_MAX / (size_t)game->map.height)
         return -1;
     if (!path || !path_length || count <
@@ -7036,8 +7043,7 @@ static int ai_path_toward_anchor(const fd2_field_game *game,
             static const int dx[] = {0, -1, 0, 1};
             static const int dy[] = {1, 0, -1, 0};
             for (size_t i = 0; i < long_length; i++) {
-                uint8_t direction = path[i];
-                if (direction > 3u) goto done;
+                uint8_t direction = path_byte_direction(path[i]);
                 x += dx[direction]; y += dy[direction];
                 /* @14d17未命中只继续，不能break；此时原版尚未block友方
                  * destination，检查reachable distance而不是can_stop。 */
@@ -7189,8 +7195,7 @@ static int commit_ai_hostile_witness(fd2_field_game *game,
         game->map.width <= 0 || game->map.height <= 0)
         return -1;
     const fd2_field_unit *actor = &game->units.items[actor_index];
-    const uint8_t *profile =
-        fd2_field_movement_profile_get(actor->movement_profile);
+    const uint8_t *profile = ai_path_profile(actor);
     if (!profile) return -1;
     size_t count = (size_t)game->map.width * (size_t)game->map.height;
     size_t ignored_length = 0;
@@ -7361,7 +7366,7 @@ static int ai_followup_physical_preflight(fd2_field_game *game, size_t actor_ind
     const fd2_field_unit *actor=&game->units.items[actor_index];
     uint8_t min_range,max_range;
     if (fd2_field_attack_weapon_range(actor,&min_range,&max_range)!=0) return 0;
-    const uint8_t *profile=fd2_field_movement_profile_get(actor->movement_profile);
+    const uint8_t *profile=ai_path_profile(actor);
     if (!profile || !game->map.cells || !game->terrain.attrs ||
         game->map.width<=0 || game->map.height<=0 || game->units.count>FD2_FIELD_MAX_UNITS) return -1;
     typedef struct {
@@ -7417,16 +7422,16 @@ done:
     free(groups);return result;
 }
 
-static int run_mode0_action(fd2_field_game *game, size_t actor_index,
-                            fd2_vga *vga, uint32_t frame_delay_ms, field_path_playback_mode mode) {
-    int attack = run_ai_try_attack(
-        game, actor_index, vga, frame_delay_ms, mode);
-    if (attack != 0) return attack;
+/* field_ai_unit_execute @0x13a9f（原登记同名）：13b05 路径先找可达敌军，
+ * 零步时尝试最近敌军。13b3f 和 13e45 路径零步后直接进入单人恢复。 */
+static int run_ai_move_or_recover(fd2_field_game *game, size_t actor_index,
+                                 fd2_vga *vga, uint32_t frame_delay_ms,
+                                 field_path_playback_mode mode, int try_nearest) {
     int moved = commit_ai_hostile_witness(
         game, actor_index, vga, frame_delay_ms, mode);
-    if (moved != 0) return moved;
+    if (moved != 0 || game->runtime_host_quit) return moved;
     fd2_field_ai_target target;
-    if (fd2_field_ai_nearest_opponent(&game->units, actor_index,
+    if (try_nearest && fd2_field_ai_nearest_opponent(&game->units, actor_index,
                                       game->active_side, &target) == 0 &&
         (target.x != game->units.items[actor_index].x ||
          target.y != game->units.items[actor_index].y)) {
@@ -7434,14 +7439,14 @@ static int run_mode0_action(fd2_field_game *game, size_t actor_index,
         game->ordinary_display_mode = 0; /* field_ai_move_toward_nearest @0x13e9c。 */
         if (focus_to(game, actor->x, actor->y) != 0) return -1;
         if(game->runtime_host_quit)return 1;
-        int result = commit_ai_move_toward_anchor(
+        moved = commit_ai_move_toward_anchor(
             game, actor_index, target.x, target.y,
             vga, frame_delay_ms, mode);
-        if(game->runtime_host_quit)return result;
-        if (result >= 0) game->ordinary_display_mode = 1;
-        return result;
+        if (game->runtime_host_quit || moved < 0) return moved;
+        game->ordinary_display_mode = 1;
+        if (moved != 0) return moved;
     }
-    return 0;
+    return recover_stationary_unit(game, actor_index) < 0 ? -1 : 0;
 }
 
 static int move_then_recover(fd2_field_game *game, size_t actor_index,
@@ -7478,10 +7483,7 @@ static int run_ai_after_magic(fd2_field_game *game, size_t actor_index,
         if (cast) fail_action(game, actor_index);
         return -1;
     }
-    int moved = commit_ai_hostile_witness(
-        game, actor_index, vga, frame_delay_ms, mode);
-    if (moved != 0) return moved;
-    return recover_stationary_unit(game, actor_index) < 0 ? -1 : 0;
+    return run_ai_move_or_recover(game, actor_index, vga, frame_delay_ms, mode, 0);
 }
 
 static int run_ai_behavior(fd2_field_game *game, size_t actor_index,
@@ -7492,21 +7494,30 @@ static int run_ai_behavior(fd2_field_game *game, size_t actor_index,
     fd2_field_unit *actor = &game->units.items[actor_index];
     uint8_t behavior = fd2_field_ai_behavior(actor);
     *run_common_tail = 1;
-    /* 纯查询确定可能13fd4的行为域；11的future清毒分支在首magic RNG前校验。
-     * 1/8无恢复分支，不将无关恢复资源变为其执行支持门。 */
-    if ((behavior==0u || (behavior>=2u && behavior<=5u) || behavior==7u ||
+    /* 纯查询确定可能调用 13fd4 的行为域，含行为 11 施法清毒后的恢复。 */
+    if ((behavior<=5u || behavior==7u ||
          (behavior>=9u && behavior<=11u)) && recovery_resources_preflight(game,actor_index)!=0)
         return -1;
     switch (behavior) {
+        case 9: {
+            int target_index = fd2_field_units_find_visible_text_id(
+                &game->units, actor->ai_param_35);
+            if (target_index >= 0) {
+                const fd2_field_unit *target = &game->units.items[target_index];
+                return move_then_recover(
+                    game, actor_index, target->x, target->y,
+                    vga, frame_delay_ms, mode);
+            }
+            /* 13db4 跳到 13af3，从行为 0 的攻击查询开始。 */
+        }
+        /* fall through */
         case 0:
-            return run_mode0_action(
-                game, actor_index, vga, frame_delay_ms, mode);
         case 1: {
             int attack = run_ai_try_attack(
                 game, actor_index, vga, frame_delay_ms, mode);
             if (attack != 0) return attack;
-            return commit_ai_hostile_witness(
-                game, actor_index, vga, frame_delay_ms, mode);
+            return run_ai_move_or_recover(
+                game, actor_index, vga, frame_delay_ms, mode, behavior != 1u);
         }
         case 2: {
             int attack = run_ai_try_attack(
@@ -7533,8 +7544,8 @@ static int run_ai_behavior(fd2_field_game *game, size_t actor_index,
             int target_index = fd2_field_units_find_visible_text_id(
                 &game->units, actor->ai_param_35);
             if (target_index < 0)
-                return commit_ai_hostile_witness(
-                    game, actor_index, vga, frame_delay_ms, mode);
+                return run_ai_move_or_recover(
+                    game, actor_index, vga, frame_delay_ms, mode, 1);
             const fd2_field_unit *target = &game->units.items[target_index];
             int result = move_then_recover(
                 game, actor_index, target->x, target->y,
@@ -7561,12 +7572,11 @@ static int run_ai_behavior(fd2_field_game *game, size_t actor_index,
             int target_y = -1;
             int found = ai_behavior5_target_find(
                 game, actor_index, &target_x, &target_y);
-            /* 0x13c4d/0x13c61 均跳回 0x13b05：完成位已置或
-             * 0x15df3 未命中时执行完整 behavior 0 fallback。 */
+            /* 0x13c4d 和 0x13c63 都跳到 0x13b05，从移动查询继续。 */
             if (found == -2) return -1;
             if (found <= 0)
-                return run_mode0_action(
-                    game, actor_index, vga, frame_delay_ms, mode);
+                return run_ai_move_or_recover(
+                    game, actor_index, vga, frame_delay_ms, mode, 1);
             uint8_t completed[sizeof(game->cell_action_completed)];
             memcpy(completed, game->cell_action_completed, sizeof(completed));
             completed[actor->data_3d] = 1u;
@@ -7613,17 +7623,6 @@ static int run_ai_behavior(fd2_field_game *game, size_t actor_index,
              * 不能因其保持 unacted 而在同一 phase 重复调度。 */
             *run_common_tail = 0;
             return 0;
-        case 9: {
-            int target_index = fd2_field_units_find_visible_text_id(
-                &game->units, actor->ai_param_35);
-            if (target_index < 0)
-                return run_mode0_action(
-                    game, actor_index, vga, frame_delay_ms, mode);
-            const fd2_field_unit *target = &game->units.items[target_index];
-            return move_then_recover(
-                game, actor_index, target->x, target->y,
-                vga, frame_delay_ms, mode);
-        }
         case 10: {
             int attack = run_ai_try_attack(
                 game, actor_index, vga, frame_delay_ms, mode);

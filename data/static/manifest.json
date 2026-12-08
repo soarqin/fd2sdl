@@ -3021,7 +3021,7 @@
       ]
     },
     "preparation.json": {
-      "operation_abi_sha256": "9f5ee1a677a9e489eb155223b55b9c18d27ced28220ab086b1d6d15dd774b7c9",
+      "operation_abi_sha256": "704df4e8606b13a2630a563c69ac82ba7ce0630be9c8f614af87c3be12748d9a",
       "ports": {
         "inventory_empty": [
           [
@@ -3497,6 +3497,13 @@
             "next"
           ]
         ],
+        "hotel_menu": [
+          [
+            "cancel",
+            "error",
+            "yes"
+          ]
+        ],
         "service_transition": [
           [
             "error",
@@ -3525,6 +3532,7 @@
       "required_ids": [
         "services",
         "deployment",
+        "selector.000",
         "selector.001",
         "selector.003",
         "selector.004",
@@ -3535,6 +3543,8 @@
       ],
       "required_labels": {
         "services": [
+          "hotel.menu",
+          "hotel.leave_game",
           "buy.pick",
           "sell.member",
           "equip.member",
@@ -4008,7 +4018,7 @@
       }
     },
     "common_event.json": {
-      "operation_abi_sha256": "8adc5e9dcb7b105716a0c62c193573e7fe86133358f43822a8bb8d393dd1f82c",
+      "operation_abi_sha256": "7216455ee35effe47b06dda7ac42dda29942567428565fcba7f78bf4189b5a03",
       "ports": {
         "end": [
           []
@@ -4123,6 +4133,12 @@
           ]
         ],
         "unit_ai_write": [
+          [
+            "error",
+            "next"
+          ]
+        ],
+        "unit_ai_write_tail": [
           [
             "error",
             "next"

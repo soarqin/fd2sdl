@@ -421,10 +421,12 @@ int fd2_field_units_field_write(fd2_field_units *units, size_t first, size_t las
     return 0;
 }
 
+/* field_actor_range_status_set @0x344f2（原登记同名）写入1088d分配的96槽。
+ * 第14章的35191固定写16..71，初始只有67个活动槽。 */
 int fd2_field_units_ai_behavior_write(fd2_field_units *units,
         size_t first, size_t last, uint8_t value) {
     if (!units || units->count > FD2_FIELD_MAX_UNITS || first > last ||
-        last >= units->count) return -1;
+        last >= FD2_FIELD_MAX_UNITS) return -1;
     for (size_t i=first;i<=last;i++)
         units->items[i].ai_behavior_raw=(uint8_t)((units->items[i].ai_behavior_raw&0xf0u)|value);
     return 0;

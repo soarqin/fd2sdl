@@ -505,9 +505,9 @@ SDL活动快照写入session已拥有的metadata来源及当前已知字段、�
 不得要求 `meta[9] == meta[1]` 或 roster 不超过当前活动数量。原版 `START.SAV` 的两数为 `12/4`，本地 `FD2.SAV` 为 `27/31`；后者本关 side 2 仅 20 人，也不能按当前玩家数重算 roster。`sub_112A5 @0x112a5` 在 `dword_53BF7 + 80*dword_53BFB` 追加持久角色并递增其 count；`sub_11506 @0x11506` 按 text ID 将已确认持续状态回写该独立表。活动恢复 `sub_10010 @0x10010` 分别恢复两个表及其数量。此前将 `meta[9]` 认作冗余副本的结论已被这些原版数据与调用链反证。
 原版 loader 读回
 活动快照后直接进入玩家控制器，因此 SDL 成功导入后固定回到 side 2 的
-browse 边界；`phase_unit_cursor/phase_ai_pass` 是 SDL 分步 scheduler 的旁路
-状态，不是原版存档字段。活动快照也不保存战斗 RNG；原版在进入战场
-控制器前按计时器低 8 位扰动 RNG，详见下文战斗公式。正式 SDL 战场循环
+browse 边界。`phase_unit_cursor/phase_ai_pass` 是 SDL 分步调度的旁路状态。
+活动快照不保存战斗 RNG。原版读档沿用当前进程的共享随机状态，详见下文
+战斗公式。正式 SDL 战场循环
 默认从工作目录下的 `FD2.SAV` 读写活动快照，可用 `FD2SDL_SAVE_PATH`
 覆盖路径；`original_game/FD2.SAV` 只作为本地只读格式证据。
 
@@ -647,7 +647,7 @@ if hit:
 
 每一击在命中判定前先处理地形。`map_cell_info_at @0x3804c` 返回结构的 `+0x05` 是 FDSHAP terrain attr byte 1，即 `movement_cost_class`；攻击者以该值索引 `DS:0x1a12`，防御者索引 `DS:0x1a2a`，均为 32 位百分比，计算 `stat += stat*percent/100` 后才进入暴击／伤害。`field_unit_ignores_terrain_combat_modifier @0x1f183`（旧 dual 登记 `0x44397`）对 unit ID 28 强制返回 0；其他单位 movement profile 19 或 race 4/5 时返回 1 并跳过地形修正。战场信息面板在 `0x3ffe5/0x40005` 读取相同两张表；DOSBox debugger 在 battlefield overlay 已加载、`CS=0x0170`／flat `DS=0x0178` 时捕获到重定位后的访问地址 `0x1ada12/0x1ada2a`，完整六项分别为攻击 `{+5,0,-5,-5,-5,0}`、防御 `{0,0,+10,+10,-5,0}`。FDSHAP 全部奇数属性条目实际使用 class 0..5；stage 0 的 shape 0 只使用 0..2。SDL 已接入完整表，class >5 在消费 RNG 前拒绝。
 
-`field_rng_next @0x4ebe3` 是战斗路径使用的 16 位伪随机步进：`state = rol16(state + 0x9014, 3)`，返回新状态的低 16 位。DOSBox debugger 在 `field_rng_next` 第一次执行前于 `CS:0x0170:0x1aabe3` 中断，并从 flat `DS:0x0178:0x1ae7b8` 捕获 loader 初值 `0x7a18`。当前权威 code0 `0x15d90..0x15daf` 还确认：每次进入战场控制器前，原版先读取计时器，以其低 8 位为次数调用 `field_rng_next`。活动快照 writer `0x9f7a..0xa136` 和 loader `0x10..0x44b` 均不读写 `DS:0x27b8`；因此原版读档不是精确 RNG checkpoint，不存在可恢复的快照字段。SDL 的调用方持有状态与提交边界见[session 设计](../systems/battle-session.md)；捕获初值不等于各次实际进入战场时的随机状态。
+`field_rng_next @0x4ebe3` 使用 16 位状态，按 `state = rol16(state + 0x9014, 3)` 步进并返回新状态。原版 CRT 启动后，共享状态为 `0`，Watcom `rand` 的状态为 `1`。`main @0x25bf4` 在 `0x25d90..0x25db1` 取首次 `rand` 返回值 `16838`，以 `16838 % 256` 为次数推进共享状态 198 次，得到 `0x5885`。`0x25d83` 读取的 BIOS 计时器低字用于初始化画面时钟。活动快照写入 `0x19f7a..0x1a136` 和读取 `0x10010..0x1044b` 均不读写共享状态 `DS:0x27b8`。逐击对照需要确认当前进程已经消费的随机数。SDL 的状态归属与提交边界见[战场会话](../systems/battle-session.md)。
 
 暴击阈值来源分两层：基础值读取 `DS:0x24a8[attacker.record[0x20]-1]`；首件已装备武器 item record `+0x09 == 4` 时，再累加 `+0x0a`。同一次 DOSBox debugger capture 从重定位地址 `0x1ae4a8` 取得完整 30 字节基础表：`{5,3,3,5,3,3,0,18,5,3,3,12,3,3,12,10,6,3,3,7,3,3,30,18,0,0,0,0,0,0}`，索引对应 movement profile `1..30`。SDL 正式 session 已直接使用该表；测试仍可通过按攻击者 callback 覆盖。反击交换双方后会重新查询，`src/field_attack.[ch]` 再自动复现 type 4 武器加值。item `+0x09 == 2` 的路径会在命中判定前至少消耗一次 RNG，并可能再消耗一次后写防御者 `+0x25` 为 `2..5`。SDL 已在 `field_attack` 复现状态写入和 RNG 顺序；对应音效与闪烁演出仍省略。
 

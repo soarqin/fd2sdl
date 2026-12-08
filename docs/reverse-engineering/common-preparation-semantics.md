@@ -40,7 +40,11 @@ Linux Bash 使用 `python3 -B` 和本平台独立数据库／证据目录，参�
 
 `sub_26A0D @0x26a0d` 从当前准备记录 `0x4e809` 返回的 31-byte 行取商品：武器店从偏移3取至多12项，道具店从偏移15取至多8项，隐藏店selector5从偏移23取至多8项，遇 `0xff` 停。商品 ID／可售阶段是关卡绑定，读取、购买、价格和库存规则是通用能力。
 
-隐藏店的真实 caller 已确认：`field_town_prepare_execute @0x26152` 的普通键默认分支比较当前selector与准备行byte1、BIOS scan与byte2，同时匹配便把selector设5，随后Enter／Space按通常确认进入 `0x2670e→0x279bc`。隐藏店图像为FDOTHER63，头像由 `byte_52387[5]=132` 给出；原入口先请求非3店曲14。stage1行头为 `[0,0,84]`，即酒店焦点遇scan `0x54` 的分支；具体宿主组合键映射仍须原版输入证据，不仅凭名称猜测。其31-byte行及引用已通过本轮Domain／严格镜像对照（806B SHA256 `e6332bf1c878f962553757101e3b45422a51ac1eead96ddbb80381a44af3c094`）。通用热键条件／隐藏店服务需G3与输入合同覆盖，具体按键、焦点和货单参数归S，不能把整个能力当关卡剧情。
+`field_town_prepare_execute @0x26152` 在普通键的默认分支比较当前选项与准备记录第 1 字节，以及 BIOS 扫描码与第 2 字节。两项都匹配时将选项设为 5，随后由 `Enter` 或 `Space` 通过 `0x2670e→0x279bc` 进入隐藏商店。隐藏商店用 FDOTHER 第 63 项背景、`byte_52387[5]=132` 对应的头像和曲目 14。第 1 关的记录头为 `[0,0,84]`，要求酒店焦点和扫描码 `0x54`。26 条 31 字节的记录与引用经 IDA Domain 和严格 LE 镜像交叉核验，806 字节的 SHA-256 为 `e6332bf1c878f962553757101e3b45422a51ac1eead96ddbb80381a44af3c094`。
+
+2026-12-08 用首章酒店焦点实测 `Shift+F1`。DOSBox-X 显示隐藏商店标记，确认后打开 FDOTHER 第 63 项的商店背景。商品页显示准备记录偏移 23 起的六项商品，退出后仍可确认进入。原版 WGC、输入记录和酒店存档留存在本地 `build/test-artifacts/dosbox-reference/fd2/shops/item-and-hidden-cancellation/`。
+
+`field_town_selection_execute @0x2670e` 在进入酒店前保存 64,000 字节城镇画面并执行十步缩放。`field_hotel_menu_execute @0x29300` 记录进入时的城镇坐标类型，显示酒店背景并淡入，等待 200 毫秒后打开菜单。取消菜单后重绘酒店背景，等待 200 毫秒并淡出，再按 `10..0` 调用 `sub_2921A @0x2921a`。第 0 步完整恢复进入前画面，随后城镇循环继续重绘中央 312×192 区域。确认离开游戏跳过回程缩放，两条返回路径均由 `0x26974` 请求城镇曲目 10。静态读集保存在本地 `build/test-artifacts/ida-reference/fd2/shops/readset.json`，九个函数和四组数据与严格 LE 原字节及重定位一致。
 
 另有NoTown准备流程：`0x26152` 读 `byte_523E7[stage]`，非零时先提示410并可调用四槽Save，再反复运行 `0x2af28` 直到返回非零；不经town／商店。30B来源的非零stage为22、23、24、27、28、29，SHA256 `d26cecc9a5e738c9286bcbcaa4d44060a016d144090ddb7262dac3c065650c17`。因此后期20人部署并不要求凭不存在的stage27准备行取值；普通town与NoTown是两条通用准备合同，其具体启用stage属绑定。这里的静态调用证明不等于这些后期stage已运行。
 

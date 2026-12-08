@@ -19,6 +19,16 @@ static int common_event_actor(const fd2_field_game *game, size_t caller,
     return 0;
 }
 
+/* sub_36416 @0x36416 取活动人数减一，经 0x3528d 调用
+ * field_actor_range_status_set @0x344f2。首槽超过末槽时原循环不写入。 */
+static int common_event_ai_write_tail(fd2_field_units *units, const int32_t *args, int validate_only) {
+    if (args[0] < 0 || args[0] >= FD2_FIELD_MAX_UNITS ||
+        args[1] < 0 || args[1] > UINT8_MAX) return -1;
+    size_t first = (size_t)args[0];
+    if (validate_only || first >= units->count) return 0;
+    return fd2_field_units_ai_behavior_write(units, first, units->count - 1, (uint8_t)args[1]);
+}
+
 /* 362e8→33f78的三种固定actor来源；负码仅为冷ABI，不能当caller/raw。 */
 static int common_event_teleport_actor(int32_t requested,
         const uint8_t state[FD2_FIELD_EVENT_STATE_SIZE], uint32_t *actor) {
@@ -186,6 +196,8 @@ static int common_event_domain(fd2_field_game *game, size_t caller,
         if (a[0] < 0 || game->units.count > FD2_FIELD_MAX_UNITS) return -1;
         if (!validate_only && fd2_field_event_hp_zero_tail(&game->units, (size_t)a[0]) != 0) return -1;
         return 1;
+    } else if (!strcmp(op, "unit_ai_write_tail")) {
+        return common_event_ai_write_tail(&game->units, a, validate_only) == 0 ? 1 : -1;
     } else if (!strcmp(op, "event_item_consume")) {
         if (a[0] < 0 || a[1] < a[0] || a[2] < 0 || a[3] < a[2] || a[3] > UINT8_MAX ||
             game->units.count > FD2_FIELD_MAX_UNITS || (size_t)a[1] >= game->units.count) return -1;
@@ -210,7 +222,7 @@ static int common_event_domain(fd2_field_game *game, size_t caller,
         fd2_field_units *units = &game->units;
         if (validate_only) { validation = game->units; units = &validation; }
         if (!strcmp(op, "unit_ai_write")) {
-            if ((size_t)a[1]>=game->units.count || a[2] < 0 || a[2] > UINT8_MAX) return -1;
+            if (a[2] < 0 || a[2] > UINT8_MAX) return -1;
             result = fd2_field_units_ai_behavior_write(units, (size_t)a[0], (size_t)a[1], (uint8_t)a[2]);
         } else {
             if (a[4] < 0 || a[4] > UINT16_MAX) return -1;

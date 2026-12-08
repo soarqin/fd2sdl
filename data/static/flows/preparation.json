@@ -5,6 +5,9 @@
     "service_resources": {
       "args": []
     },
+    "hotel_menu": {
+      "args": []
+    },
     "service_is_church": {
       "args": []
     },
@@ -3656,7 +3659,37 @@
             0
           ],
           "on": {
-            "next": "entry.church",
+            "next": "entry.hotel",
+            "error": "failure"
+          },
+          "views": [
+            "logic"
+          ]
+        },
+        {
+          "id": "entry.hotel",
+          "op": "selector_is",
+          "args": [
+            0
+          ],
+          "on": {
+            "yes": "entry.music.hotel",
+            "no": "entry.church",
+            "error": "failure"
+          },
+          "views": [
+            "logic"
+          ]
+        },
+        {
+          "id": "entry.music.hotel",
+          "op": "music",
+          "args": [
+            13,
+            0
+          ],
+          "on": {
+            "next": "entry.present",
             "error": "failure"
           },
           "views": [
@@ -3741,9 +3774,63 @@
           "op": "service_enter",
           "args": [],
           "on": {
-            "next": "kind",
+            "next": "present.hotel",
             "error": "failure"
           },
+          "views": [
+            "logic"
+          ]
+        },
+        {
+          "id": "present.hotel",
+          "op": "selector_is",
+          "args": [
+            0
+          ],
+          "on": {
+            "yes": "hotel.menu",
+            "no": "kind",
+            "error": "failure"
+          },
+          "views": [
+            "logic"
+          ]
+        },
+        {
+          "id": "hotel.menu",
+          "op": "hotel_menu",
+          "args": [],
+          "on": {
+            "yes": "hotel.leave_music",
+            "cancel": "leave",
+            "error": "failure"
+          },
+          "views": [
+            "logic"
+          ]
+        },
+        {
+          "id": "hotel.leave_music",
+          "op": "music",
+          "args": [
+            10,
+            0
+          ],
+          "on": {
+            "next": "hotel.leave_game",
+            "error": "failure"
+          },
+          "views": [
+            "logic"
+          ]
+        },
+        {
+          "id": "hotel.leave_game",
+          "op": "finish",
+          "args": [
+            1
+          ],
+          "on": {},
           "views": [
             "logic"
           ]
@@ -5134,6 +5221,7 @@
     }
   ],
   "bindings": {
+    "selector.000": "services",
     "selector.001": "services",
     "selector.003": "services",
     "selector.004": "services",

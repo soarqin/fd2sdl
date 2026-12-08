@@ -586,15 +586,18 @@ static int test_use_area_empty_center_and_teleport_cancel(void) {
         if (gate == 0) g->units.items[0].text_id = 23;
         if (gate == 1) g->units.items[0].mp_max = 19;
         CHECK(start_item(&f, 101) == 0);
+        CHECK(g->ordinary_display_mode == 2);
         fd2_field_units before = g->units;
         CHECK(fd2_field_game_resolve_player_item(g) == 0);
         if (gate == 2) {
             CHECK(g->interaction == FD2_FIELD_INTERACTION_ITEM_TELEPORTING);
+            CHECK(g->ordinary_display_mode == 1);
             g->cursor_cell_x = g->units.items[2].x; g->cursor_cell_y = g->units.items[2].y;
             CHECK(fd2_field_game_item_target_is_legal(g) == 0);
             CHECK(fd2_field_game_cancel_item_targeting(g) == 0);
         }
         CHECK(g->interaction == FD2_FIELD_INTERACTION_ITEM_LIST && !g->item_list_selected && !f.calls);
+        CHECK(g->ordinary_display_mode == 1);
         CHECK(!memcmp(&before, &g->units, sizeof(before)) && g->cursor_cell_x == 6 && g->cursor_cell_y == 6);
         close_fixture(&f);
     }

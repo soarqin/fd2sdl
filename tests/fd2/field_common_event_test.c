@@ -91,6 +91,100 @@ static int test_scheduling_and_rng(void) {
     free(game); return 0;
 }
 
+static int test_chapter_27_ai_range(void) {
+    fd2_field_game *game = calloc(1, sizeof(*game));
+    CHECK(game);
+    game->ready = 1;
+    game->stage = 26;
+    const size_t counts[] = {16, 17, 63, FD2_FIELD_MAX_UNITS};
+    fd2_field_units expected;
+    for (size_t sample = 0; sample < sizeof(counts) / sizeof(counts[0]); sample++) {
+        game->units.count = counts[sample];
+        for (size_t i = 0; i < FD2_FIELD_MAX_UNITS; i++) {
+            game->units.items[i].ai_behavior_raw = (uint8_t)(0x03u | ((i & 15u) << 4));
+            game->units.items[i].ai_param_35 = (uint8_t)i;
+        }
+        expected = game->units;
+        for (size_t i = 16; i < expected.count; i++)
+            expected.items[i].ai_behavior_raw &= 0xf0u;
+
+        CHECK(fd2_field_game_common_event_begin(game, "stage.026.action.084", 0) == 0);
+        CHECK(!game->event_resume.active && !memcmp(&game->units, &expected, sizeof(expected)));
+    }
+
+    fd2_static_flow_node invalid = {.op = "unit_ai_write_tail", .args = {FD2_FIELD_MAX_UNITS, 7}};
+    unsigned port = FD2_FLOW_NEXT;
+    CHECK(common_event_domain(game, 0, &invalid, &port, 0) == -1);
+    CHECK(!memcmp(&game->units, &expected, sizeof(expected)));
+    free(game);
+    return 0;
+}
+
+/* sub_34A6C @0x34a6c 的 34acd 在任一守军未隐藏时置位，控制第二段对白。 */
+static int test_chapter_5_commander_drop(void) {
+    fd2_field_game *game = calloc(1, sizeof(*game));
+    CHECK(game);
+    game->ready = 1;
+    game->stage = 4;
+    game->units.count = 42;
+    for (int survivor = 0; survivor <= 1; survivor++) {
+        for (size_t i = 0; i < game->units.count; i++) {
+            game->units.items[i].flags = i >= 7 && i <= 36 ? FD2_FIELD_UNIT_FLAG_HIDDEN : 0;
+            game->units.items[i].ai_behavior_raw = 0xa2;
+        }
+        if (survivor) game->units.items[36].flags = 0;
+        CHECK(fd2_field_game_common_event_begin(game, "stage.004.action.019", 0) == 0);
+        fd2_static_flow_node node;
+        size_t actor;
+        CHECK(fd2_field_game_common_event_peek(game, &node, &actor) == 1);
+        CHECK(!strcmp(node.op, "story") && node.args[0] == 8 && actor == 0);
+        for (size_t i = 0; i < game->units.count; i++)
+            CHECK(game->units.items[i].ai_behavior_raw == (i >= 7 && i <= 36 ? 0xa7 : 0xa2));
+        CHECK(fd2_field_game_common_event_reply(game, FD2_FLOW_ACK) == 0);
+        CHECK(fd2_field_game_common_event_peek(game, &node, &actor) == survivor);
+        if (survivor) {
+            CHECK(!strcmp(node.op, "story") && node.args[0] == 11);
+            CHECK(fd2_field_game_common_event_reply(game, FD2_FLOW_ACK) == 0);
+        }
+        CHECK(!game->event_resume.active);
+    }
+    free(game);
+    return 0;
+}
+
+static int test_chapter_14_ai_capacity_range(void) {
+    fd2_field_game *game = calloc(1, sizeof(*game));
+    CHECK(game);
+    game->ready = 1;
+    game->stage = 13;
+    game->units.count = 67;
+    for (size_t i = 0; i < FD2_FIELD_MAX_UNITS; i++) {
+        game->units.items[i].ai_behavior_raw = (uint8_t)(0x03u | ((i & 15u) << 4));
+        game->units.items[i].ai_param_35 = (uint8_t)i;
+    }
+    fd2_field_units expected = game->units;
+    for (size_t i = 16; i <= 71; i++) expected.items[i].ai_behavior_raw &= 0xf0u;
+
+    CHECK(fd2_field_game_common_event_begin(game, "stage.013.action.010", 0) == 0);
+    CHECK(!memcmp(&game->units, &expected, sizeof(expected)));
+    fd2_static_flow_node node;
+    size_t actor;
+    CHECK(fd2_field_game_common_event_peek(game, &node, &actor) == 1);
+    CHECK(!strcmp(node.op, "story") && node.args[0] == 1 && actor == 0);
+    CHECK(game->cell_action_completed[16] == 0);
+    CHECK(fd2_field_game_common_event_reply(game, FD2_FLOW_ACK) == 0);
+    CHECK(game->cell_action_completed[16] == 1);
+    CHECK(fd2_field_game_common_event_begin(game, "stage.013.action.010", 0) == 0);
+    CHECK(!game->event_resume.active && !memcmp(&game->units, &expected, sizeof(expected)));
+
+    fd2_static_flow_node invalid = {.op = "unit_ai_write", .args = {16, FD2_FIELD_MAX_UNITS, 7}};
+    unsigned port = FD2_FLOW_NEXT;
+    CHECK(common_event_domain(game, 0, &invalid, &port, 0) == -1);
+    CHECK(!memcmp(&game->units, &expected, sizeof(expected)));
+    free(game);
+    return 0;
+}
+
 static int test_validation_and_dynamic_item(void) {
     fd2_field_game *game=calloc(1,sizeof(*game)), *before=malloc(sizeof(*before)); CHECK(game && before);
     game->units.count=2; game->event_resume.active=1;
@@ -332,6 +426,9 @@ int main(void) {
     CHECK(test_chapter_23_rodman_recruitment()==0);
     CHECK(test_once_and_late_failure()==0);
     CHECK(test_scheduling_and_rng()==0);
+    CHECK(test_chapter_5_commander_drop()==0);
+    CHECK(test_chapter_14_ai_capacity_range()==0);
+    CHECK(test_chapter_27_ai_range()==0);
     CHECK(test_validation_and_dynamic_item()==0);
     CHECK(test_runtime_wait_and_committed_error()==0);
     CHECK(test_runtime_child_parent_queue_and_cancel()==0);

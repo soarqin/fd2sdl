@@ -72,7 +72,6 @@ static int common_event_project_write(const fd2_field_game *game,
     } else if(!strcmp(op,"unit_field_write") || !strcmp(op,"unit_ai_write")) {
         if(a[0]<0 || a[1]<a[0] || (size_t)a[1]>=FD2_FIELD_MAX_UNITS)return -1;
         if((!strcmp(op,"unit_ai_write") && (a[2]<0 || a[2]>255)) ||
-           (!strcmp(op,"unit_ai_write") && (size_t)a[1]>=p->units.count) ||
            (!strcmp(op,"unit_field_write") && (a[4]<0 || a[4]>UINT16_MAX)))return -1;
         int result=!strcmp(op,"unit_ai_write")?
             fd2_field_units_ai_behavior_write(&p->units,(size_t)a[0],(size_t)a[1],(uint8_t)a[2]):
@@ -99,6 +98,8 @@ static int common_event_project_write(const fd2_field_game *game,
     } else if(!strcmp(op,"unit_hp_zero_tail")) {
         if(a[0]<0 || fd2_field_event_hp_zero_tail(&p->units,(size_t)a[0])!=0)return -1;
         for(size_t i=(size_t)a[0];i<p->units.count;i++)p->known[i]|=16u;
+    } else if(!strcmp(op,"unit_ai_write_tail")) {
+        if(common_event_ai_write_tail(&p->units,a,0)!=0)return -1;
     } else if(!strcmp(op,"directions_reset")) {
         for(size_t i=0;i<p->units.count;i++)p->units.items[i].direction=0;
     } else if(!strcmp(op,"event_item_append") || !strcmp(op,"event_item_remove")) {

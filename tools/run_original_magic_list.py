@@ -30,6 +30,7 @@ from fd2_magic_list_oracle import prepare as list_templates,caster_values as det
 from fd2_item_list_oracle import item_table
 from audit_fdicon_opaque_zero import audit_fdicon
 from fd2_save_checks import decode_save
+from original_reference import stage0_executable_sha256
 from run_original_comparison import Capture,archive_entry,hashes,running,title_templates
 from run_original_battle_menu import match_indexed,wait_state,wait_title
 from run_original_end_turn import META,UNITS,STRIDE,RoundOracle,round_assets,validate_initial
@@ -43,7 +44,6 @@ from run_original_result import selection_probe,selection_state
 
 START_SHA256 = "2c89019b2a83f5460354597e15e860c075951241beb5c9a3dcb6551bb7ca5310"
 START_PLAIN_SHA256 = "b50fd076d397ea5afbb31630ebe1dd6aa40b335a776a0f8323730cde0365f975"
-EXE_SHA256 = "bb35004c06fc483e68f869bb7eb14dde9f9b7e585af29501af5ad1004c8861cd"
 
 
 def derive_controls(source,encrypted):
@@ -285,8 +285,7 @@ def caster_resources(original,source,assets,*,mp,experience):
 
 def prepare_damage_resources(original,source,assets,fields,geometry,target_world):
     """只服务受控unit9→raw11击杀；不推导其它魔法、成长或整屏演出。"""
-    if hashlib.sha256((original/"FD2.EXE").read_bytes()).hexdigest()!=EXE_SHA256:
-        raise ValueError("damage数值依据只支持已确认原版EXE")
+    stage0_executable_sha256((original/"FD2.EXE").read_bytes())
     victim = source[UNITS+11*STRIDE:UNITS+12*STRIDE]
     if victim[7]!=96 or victim[0x21]!=2 or victim[0x31:0x34]!=b"\xff\0\0":
         raise ValueError("damage目标的等级/无掉落前置不符")
@@ -350,8 +349,7 @@ def prepare_damage_resources(original,source,assets,fields,geometry,target_world
 
 def prepare_heal_resources(original,source,assets,fields,target_cursor):
     """1c916恢复cap42，EX=(42-20)*40*LV1/42=20；不模拟界面RNG。"""
-    if hashlib.sha256((original/"FD2.EXE").read_bytes()).hexdigest()!=EXE_SHA256:
-        raise ValueError("heal数值依据只支持已确认原版EXE")
+    stage0_executable_sha256((original/"FD2.EXE").read_bytes())
     acted,composites,values = caster_resources(original,source,assets,mp=5,experience=20)
     assets["heal_caster_detail"] = values
     assets["heal_recipient_detail"] = healed_recipient_values(original,source)

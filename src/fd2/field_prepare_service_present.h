@@ -484,10 +484,10 @@ static int prepare_service_animate(prepare_ui *ui) {
 /* sub_2921A @0x2921a：128固定点正域采样；范围外清0，无双线性插值。 */
 static int prepare_service_zoom(prepare_ui *ui,int phase) {
     prepare_service *s=&ui->service;
-    const uint8_t *record=fd2_field_stage_prepare_record_get(ui->context->preparation.stage_id);
-    if (!s->town_background || !record || record[0]>=3u || s->selector<0 || s->selector>=6 || phase<0 || phase>10) return -1;
+    int type=s->town_background_type;
+    if (!s->town_background || type<0 || type>=3 || s->selector<0 || s->selector>=6 || phase<0 || phase>10) return -1;
     if(prepare_service_host_quit(ui))return 1;
-    int type=record[0],step=128-9*phase;
+    int step=128-9*phase;
     int cx=20480+128*(phase*((int)k_prepare_town_x[type][s->selector]-150)/10);
     int cy=12800+128*(phase*((int)k_prepare_town_y[type][s->selector]-100)/10);
     uint8_t frame[VGA_W*VGA_H]={0};
@@ -504,6 +504,10 @@ static int prepare_service_zoom(prepare_ui *ui,int phase) {
             frame,sizeof(frame))!=0)return -1;
     memcpy(ui->vga->video.framebuffer,frame,sizeof(frame));
     fd2_vga_set_brightness(ui->vga,4*phase);return prepare_service_present(ui,0);
+}
+
+static const fd2_image *prepare_service_background(const prepare_ui *ui) {
+    return ui->service.selector==0 ? &ui->assets->hotel:&ui->assets->service.background;
 }
 
 /* 19953/197e5与field/NoTown共用同一runtime.choice。服务只借现有
@@ -556,28 +560,38 @@ static int prepare_service_ui(prepare_ui *ui,const fd2_static_flow_node *node,un
         result=prepare_service_text(ui,fragment,x,y);
         if(!result && layout!=3 && layout!=5)result=prepare_service_portrait(ui,ui->vga,0,0);
     } else if (!strcmp(node->op,"service_resources")) {
-        if(!s->town_background){s->town_background=malloc(VGA_W*VGA_H);if(!s->town_background)goto fatal;
-            memcpy(s->town_background,ui->vga->video.framebuffer,VGA_W*VGA_H);}
-        result=fd2_field_prepare_assets_open_service(ui->assets,ui->fdother,s->selector);
+        if(s->selector==0) {
+            if(!image_size(prepare_service_background(ui),320,200))goto fatal;
+        } else result=fd2_field_prepare_assets_open_service(ui->assets,ui->fdother,s->selector);
     } else if (!strcmp(node->op,"service_transition")) {
         if(node->args[0]!=0)goto fatal;
         if(prepare_service_host_quit(ui)){result=1;goto complete;}
         /* 2670e的town出阵YES同样走此尾；不加载不使用的service资源。
          * 快照只属本次service调用，统一cleanup在成功/HOST/错误时释放。 */
         if(!s->town_background) {
+            /* field_hotel_menu_execute @0x29300（原field_manual_slot_dispatch）在读档前取回程坐标类型。 */
+            s->town_background_type=town_type(ui->context->preparation.stage_id);
+            if(s->town_background_type<0)goto fatal;
             s->town_background=malloc(VGA_W*VGA_H);if(!s->town_background)goto fatal;
             memcpy(s->town_background,ui->vga->video.framebuffer,VGA_W*VGA_H);
         }
         for(int phase=1;phase<=10 && !result;phase++)result=prepare_service_zoom(ui,phase);
         if(!result){fd2_vga_set_brightness(ui->vga,64);memset(ui->vga->video.framebuffer,0,VGA_W*VGA_H);}
     } else if (!strcmp(node->op,"service_enter")) {
-        if(!image_size(&ui->assets->service.background,320,200))goto fatal;
-        fd2_map_sprite_blit(ui->vga,&ui->assets->service.background,0,0,0);
+        const fd2_image *background=prepare_service_background(ui);
+        if(!image_size(background,320,200))goto fatal;
+        fd2_map_sprite_blit(ui->vga,background,0,0,0);
         result=prepare_service_fade(ui,1);if(!result)result=prepare_service_present(ui,200);
+    } else if (!strcmp(node->op,"hotel_menu")) {
+        if(s->selector!=0)goto fatal;
+        result=hotel_run(ui);
+        if(result==FD2_FIELD_PREPARE_LEAVE_GAME){*port=FD2_FLOW_YES;result=0;}
+        else if(!result)*port=FD2_FLOW_CANCEL;
     } else if (!strcmp(node->op,"service_page")) result=prepare_service_menu_page(ui,node->args[0]);
     else if (!strcmp(node->op,"service_exit")) {
-        if(!image_size(&ui->assets->service.background,320,200))goto fatal;
-        fd2_map_sprite_blit(ui->vga,&ui->assets->service.background,0,0,0);
+        const fd2_image *background=prepare_service_background(ui);
+        if(!s->town_background || !image_size(background,320,200))goto fatal;
+        fd2_map_sprite_blit(ui->vga,background,0,0,0);
         result=prepare_service_present(ui,200);if(!result)result=prepare_service_fade(ui,0);
         for(int phase=10;phase>=0 && !result;phase--)result=prepare_service_zoom(ui,phase);
     } else if (!strcmp(node->op,"service_animate")) result=prepare_service_animate(ui);

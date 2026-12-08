@@ -33,6 +33,12 @@ TABLES = {
     ),
 }
 
+# 共用地形定义另有 FDPS 专用列，FD2.EXE 没有对应字节。
+FDPS_ATTACK_TABLES = {
+    "k_fdps_extra_terrain_attack_percent",
+    "k_fdps_extra_terrain_defense_percent",
+}
+
 # field_audio既有映射；依据为当前IDA伪C的对应sfx_play调用。
 # 顺序固定为公开fd2_field_sfx的0..10，不从待验values反向推导。
 CUES = (
@@ -83,19 +89,26 @@ def check(documents, executable):
     for stem, specs in TABLES.items():
         document = documents[stem]
         tables = document.get("tables")
-        count = len(specs) + (stem == "field_audio")
         if (type(document.get("schema_version")) is not int
                 or document["schema_version"] != TABLE_SCHEMA_VERSION
-                or not isinstance(tables, list) or len(tables) != count):
+                or not isinstance(tables, list)):
             raise ValueError(f"{stem}：格式版本或表集合不符")
-        for table, spec in zip(tables, specs):
+        by_name = {table["name"]: table for table in tables}
+        expected_names = {spec[0] for spec in specs}
+        if stem == "attack":
+            expected_names.update(FDPS_ATTACK_TABLES)
+        if stem == "field_audio":
+            expected_names.add("k_sfx_cues")
+        if len(tables) != len(expected_names) or by_name.keys() != expected_names:
+            raise ValueError(f"{stem}：表集合不符")
+        for spec in specs:
             name, _, _, va, size = spec
             expected = source_range(executable, va, size)
-            if table_bytes(table, spec) != expected:
+            if table_bytes(by_name[name], spec) != expected:
                 raise ValueError(f"{name}：原始字段／未知字节与原版不符")
             checked += 1
             source_bytes += size
-    cue = documents["field_audio"]["tables"][-1]
+    cue = next(table for table in documents["field_audio"]["tables"] if table["name"] == "k_sfx_cues")
     spec = ("k_sfx_cues", "uint8_t", (11, 2), 0, 22)
     expected = bytes(number for _, bank, sample in CUES for number in (bank, sample))
     if table_bytes(cue, spec) != expected:
@@ -107,9 +120,10 @@ def check(documents, executable):
 def negative_checks(documents, executable):
     bad_cases = []
     for stem, specs in TABLES.items():
-        for index, _ in enumerate(specs):
+        for name, *_ in specs:
             bad = copy.deepcopy(documents)
-            values = bad[stem]["tables"][index]["values"]
+            table = next(table for table in bad[stem]["tables"] if table["name"] == name)
+            values = table["values"]
             while isinstance(values[0], list):
                 values = values[0]
             values[0] += 1
@@ -119,6 +133,9 @@ def negative_checks(documents, executable):
     bad_cases.append((bad, executable))
     bad = copy.deepcopy(documents)
     bad["field_audio"]["tables"][-1]["values"] = [[31, 5]] * 11
+    bad_cases.append((bad, executable))
+    bad = copy.deepcopy(documents)
+    bad["attack"]["tables"][2]["name"] = bad["attack"]["tables"][3]["name"]
     bad_cases.append((bad, executable))
     bad_cases.append((documents, bytes((executable[0] ^ 1,)) + executable[1:]))
     for bad, data in bad_cases:
@@ -136,6 +153,10 @@ def verify(executable: Path, tables_dir: Path, self_test=False):
     result = check(documents, data)
     if self_test:
         result["negative_cases_rejected"] = negative_checks(documents, data)
+        for table in documents["attack"]["tables"]:
+            if table["name"] in FDPS_ATTACK_TABLES:
+                table["values"][0] += 1
+        check(documents, data)
     return result
 
 

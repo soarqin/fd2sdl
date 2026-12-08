@@ -315,6 +315,20 @@
         }
       ]
     },
+    "unit_ai_write_tail": {
+      "args": [
+        {
+          "name": "first",
+          "min": 0,
+          "max": 95
+        },
+        {
+          "name": "value",
+          "min": 0,
+          "max": 255
+        }
+      ]
+    },
     "mark_random_pair": {
       "args": [
         {
@@ -27817,7 +27831,6 @@
         {
           "args": [
             16,
-            79,
             0
           ],
           "id": "n0002",
@@ -27825,7 +27838,7 @@
             "error": "failed",
             "next": "done"
           },
-          "op": "unit_ai_write"
+          "op": "unit_ai_write_tail"
         },
         {
           "args": [],

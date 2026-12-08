@@ -476,6 +476,25 @@ static int test_source_player_path_failure_keeps_reset_prefix(void) {
     close_fixture(&f);return 0;
 }
 
+static int test_source_player_path_other_byte_moves_right(void) {
+    fixture f; init(&f);
+    fd2_field_game *g = &f.game;
+    f.cells[1 * 8 + 2] = UINT32_C(0xff010000);
+    g->metadata.cell_lookup[0] = (fd2_field_cell_lookup){26, 0};
+    CHECK(fd2_field_game_confirm_cursor(g) == 0);
+    CHECK(fd2_field_game_move_cursor(g, 1, 0) == 1);
+    CHECK(fd2_field_game_confirm_cursor(g) == 0 && g->move_path_length == 1);
+    /* 第 7 章回归给播放器传入查询缓冲区中观察到的原始字节。 */
+    g->move_path[0] = 0x10u;
+    CHECK(fd2_field_game_execute_move(g, NULL, 0) == 0);
+    CHECK(g->interaction == FD2_FIELD_INTERACTION_COMMAND && g->move_path[0] == 0x10u);
+    CHECK(g->units.items[0].x == 2 && g->units.items[0].y == 1);
+    CHECK(g->pending_cell_event.valid && g->pending_cell_event.action == 26);
+    CHECK(g->event_log_count == 0 && !fd2_field_unit_has_acted(&g->units.items[0]) && f.rng_calls == 0);
+    close_fixture(&f);
+    return 0;
+}
+
 static uint32_t growth_rng(void *data) {
     size_t *calls = data;
     /* 首次取余得 2，第二项差值为 1，第三次取余得 1。 */
@@ -489,6 +508,60 @@ static const fd2_setting *find_rule(const char *key) {
     for (size_t i = 0; i < count; ++i)
         if (!strcmp(settings[i].key, key)) return &settings[i];
     return NULL;
+}
+
+/* 13b05/13b3f → 13c06 → 13fd4。用正式 AI 调度验证共同尾部。 */
+static int test_ai_stationary_recovery(void) {
+    static const uint8_t behaviors[] = {0, 1, 3, 5, 9};
+    const fd2_setting *rule = find_rule("disable_rest_healing");
+    CHECK(rule && !fd2_get_settings()->disable_rest_healing);
+    for (int disabled = 0; disabled <= 1; disabled++) {
+        CHECK(fd2_setting_set(rule, disabled ? "on" : "off"));
+        for (size_t i = 0; i < sizeof(behaviors); i++) {
+            fixture f;
+            init(&f);
+            fd2_field_game *g = &f.game;
+            fd2_field_unit *actor = &g->units.items[1];
+            g->active_side = 0;
+            g->phase_ai_pass = 1;
+            actor->ai_behavior_raw = behaviors[i];
+            actor->ai_param_35 = UINT8_MAX;
+            actor->movement_points = 0;
+            actor->hp = 25;
+            g->cell_action_completed[0] = 1;
+            CHECK(fd2_field_game_process_automatic_action(g) == 1);
+            CHECK(actor->x == 6 && actor->y == 6 && actor->hp == (disabled ? 25 : 35));
+            CHECK(fd2_field_unit_has_acted(actor) && f.rng_calls == 0);
+            close_fixture(&f);
+        }
+    }
+    CHECK(fd2_setting_set(rule, "off"));
+    return 0;
+}
+
+/* 14153..1417b 与 14bb6..14bdb 使用同一地形表。 */
+static int test_ai_witness_movement_profile(void) {
+    for (int override = 0; override <= 1; override++) {
+        fixture f;
+        init(&f);
+        fd2_field_game *g = &f.game;
+        fd2_field_unit *actor = &g->units.items[1];
+        g->active_side = 0;
+        g->phase_ai_pass = 1;
+        f.attr.movement_cost_class = 1; /* profile 19 成本 1，profile 1 成本 20。 */
+        actor->race = 4;
+        actor->text_id = override ? 28 : 1;
+        actor->ai_behavior_raw = 1;
+        actor->movement_points = 1;
+        actor->hp = 25;
+        ((uint8_t *)actor)[0x0a] = 0x80; /* 隐藏唯一装备的武器，让 AI 使用移动分支。 */
+        CHECK(fd2_field_game_process_automatic_action(g) == 1);
+        CHECK(abs(actor->x - 6) + abs(actor->y - 6) == (override ? 0 : 1));
+        CHECK(actor->hp == (override ? 35 : 25));
+        CHECK(fd2_field_unit_has_acted(actor) && f.rng_calls == 0);
+        close_fixture(&f);
+    }
+    return 0;
 }
 
 static int test_level_30_experience_rule(void) {
@@ -582,10 +655,13 @@ int main(void) {
         test_level_up_growth_rules() ||
         test_source_profile28_and_map_mark_lifecycle() ||
         test_source_player_path_failure_keeps_reset_prefix() ||
+        test_source_player_path_other_byte_moves_right() ||
         test_zero_movement_command_and_cancel() ||
         test_full_path_last_match_and_cancel() ||
         test_final_lookup_after_acted_and_no_retry() ||
         test_wait_recovery_and_special_cell_gate() ||
+        test_ai_stationary_recovery() ||
+        test_ai_witness_movement_profile() ||
         test_13565_gate_and_selection_cancel() ||
         test_phase_uses_shared_slot_and_clears_continuation() ||
         test_phase_overwrites_player_slot_before_unknown_handler() ||

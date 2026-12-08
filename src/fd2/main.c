@@ -1070,8 +1070,11 @@ static int run_app(int argc, char **argv) {
     fd2_glsl *shader = NULL;
 #ifdef FD2_DESKTOP_GLSL
     if (!win && *settings->shader) {
+        /* cnc-ddraw 用着色器路径中的 bilinear.glsl 选择线性采样。 */
+        bool linear = settings->filter == FD2_FILTER_LINEAR ||
+            (settings->filter == FD2_FILTER_AUTO && SDL_strstr(settings->shader, "bilinear.glsl"));
         shader = fd2_glsl_open(&win, title, settings->shader, settings->window_scale,
-                               logical_height, settings->filter, flags, mode);
+                               logical_height, linear, flags, mode);
         if (!shader)
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "GLSL shader '%s': %s; using SDL renderer",
                         settings->shader, SDL_GetError());

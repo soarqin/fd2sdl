@@ -6,6 +6,7 @@
 
 enum { FD2_GROWTH_RANDOM, FD2_GROWTH_MAX, FD2_GROWTH_MAX_MINUS_ONE, FD2_GROWTH_MIN };
 enum { FD2_RODMAN_WITHOUT_MITTY, FD2_RODMAN_ALWAYS };
+enum { FD2_FILTER_NEAREST, FD2_FILTER_LINEAR, FD2_FILTER_AUTO };
 
 typedef struct {
     int window_scale, fullscreen, scale_mode, filter, aspect_4_3;

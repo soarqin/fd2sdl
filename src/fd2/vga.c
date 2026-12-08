@@ -18,7 +18,7 @@ static const fd_vga_events input_events = {
 };
 
 static SDL_ScaleMode display_filter(void) {
-    return fd2_get_settings()->filter ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
+    return fd2_get_settings()->filter == FD2_FILTER_LINEAR ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
 }
 
 #if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)

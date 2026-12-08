@@ -111,7 +111,7 @@ static void check_directory_sync(void) {
 int main(void) {
     const fd2_settings *s = fd2_get_settings();
     assert(!strcmp(s->game_dir, ".") && !strcmp(fd2_asset_path(FD2_FDOTHER), "./FDOTHER.DAT"));
-    assert(!*s->shader);
+    assert(!*s->shader && s->filter == FD2_FILTER_AUTO);
     assert(fd2_settings_gameplay_is_default() && s->level_up_growth == FD2_GROWTH_RANDOM);
     assert(s->rodman_recruitment == FD2_RODMAN_WITHOUT_MITTY && s->fix_level_30_experience &&
            !s->ai_attack_high_defense && !s->disable_rest_healing && s->fix_kaylas_promotion);
@@ -124,7 +124,7 @@ int main(void) {
     assert(SDL_SaveFile("chosen.cfg", config, sizeof(config)-1));
     fd2_config_file file = load(5, explicit_args);
     assert(file.found && !strcmp(file.path, "chosen.cfg") && explicit_args[3] == NULL);
-    assert(s->window_scale == 8 && s->filter == 0 && s->text_speed == 1);
+    assert(s->window_scale == 8 && s->filter == FD2_FILTER_AUTO && s->text_speed == 1);
     assert(!strcmp(s->shader, "滤镜/Sharp Bilinear.glsl"));
     assert(s->level_up_growth == FD2_GROWTH_RANDOM);
     assert(!strcmp(fd2_asset_path(FD2_SAMPLE), "resources/SAMPLE.AD"));
@@ -146,6 +146,7 @@ int main(void) {
     char *written = SDL_LoadFile("chosen.cfg", NULL);
     assert(written && !strncmp(written, "\xef\xbb\xbf# header\n", sizeof("\xef\xbb\xbf# header\n") - 1) &&
            strstr(written, "Other = Keep\r\n") &&
+           strstr(written, "filter = auto\n") &&
            strstr(written, "[broken\r\nWindow_Scale=1\r\n") &&
            strstr(written, "[extra]\nUntouched= value \n") &&
            strstr(written, "[rules]\nlevel_up_growth = random\n") &&

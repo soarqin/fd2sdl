@@ -328,7 +328,7 @@ void main() {
         report["shader_sha256"] = hashlib.sha256(shader.read_bytes()).hexdigest()
 
         companion = shader.with_name(shader.name + ".pass1")
-        companion.write_text("""#ifdef VERTEX
+        companion_source = """#ifdef VERTEX
 in vec4 VertexCoord;
 in vec2 TexCoord, Prev6TexCoord;
 out vec2 uv, previous_uv;
@@ -342,16 +342,59 @@ void main() {
     vec3 first = texture(Texture, uv).bgr;
     vec3 original = texture(PassPrev2Texture, uv).rgb;
     vec3 old = texture(Prev6Texture, previous_uv).rgb;
-    if (InputSize != vec2(640, 400) || TextureSize != InputSize || OutputSize != InputSize ||
+    if (InputSize != vec2(%d, %d) || TextureSize != InputSize || OutputSize != vec2(640, 400) ||
         FinalViewportSize != OutputSize || PassPrev2TextureSize != vec2(320, 200) ||
         first != original || old != original) pixel = vec4(1, 0, 1, 1);
     else pixel = vec4(first, 1);
 }
 #endif
-""", encoding="utf-8")
+"""
+        companion.write_text(companion_source % (640, 400), encoding="utf-8")
         with launch("shader-pass1", ["--map-preview", "0"], shader_config) as p:
             assert ImageChops.difference(baseline, frame(p, "shader-pass1", baseline.size)).getbbox() is None
         assert "(+ .pass1)" in (work / "shader-pass1.log").read_text(encoding="utf-8")
+
+        staging_shader = work / "staging-pass1scale-bilinear.glsl"
+        staging_shader.write_text("""#version 120
+varying vec2 uv;
+uniform vec2 rubyInputSize, rubyTextureSize;
+#ifdef VERTEX
+attribute vec4 a_position;
+attribute vec2 TexCoord;
+void main() { gl_Position = a_position; uv = TexCoord * rubyInputSize / rubyTextureSize; }
+#else
+uniform sampler2D rubyTexture;
+uniform vec2 rubyOutputSize;
+uniform int rubyFrameCount;
+void main() {
+    if (__VERSION__ != 120 || rubyInputSize != vec2(320, 200) || rubyTextureSize != rubyInputSize ||
+        rubyOutputSize != vec2(640, 400) || rubyFrameCount < 1) gl_FragColor = vec4(1, 0, 1, 1);
+    else gl_FragColor = vec4(texture2D(rubyTexture, uv).bgr, 1);
+}
+#endif
+""", encoding="utf-8")
+        staging_config = work / "staging.cfg"
+        staging_video = f"[video]\nwindow_scale = 2\nshader = {staging_shader}\n"
+        for filter_name in ("nearest", "auto", "linear"):
+            staging_config.write_text(staging_video + f"filter = {filter_name}\n", encoding="utf-8")
+            name = f"shader-staging-{filter_name}"
+            with launch(name, ["--map-preview", "0"], staging_config) as p:
+                image = frame(p, name, baseline.size)
+            assert "GLSL shader loaded:" in (work / f"{name}.log").read_text(encoding="utf-8")
+            if filter_name == "nearest":
+                assert ImageChops.difference(swapped, image).getbbox() is None
+            elif filter_name == "auto":
+                assert ImageChops.difference(swapped, image).getbbox() is not None
+                auto_filtered = image
+            else:
+                assert ImageChops.difference(auto_filtered, image).getbbox() is None
+
+        staging_shader.with_name(staging_shader.name + ".pass1").write_text(
+            companion_source % (320, 200), encoding="utf-8")
+        staging_config.write_text(staging_video + "filter = nearest\n", encoding="utf-8")
+        with launch("shader-pass1scale", ["--map-preview", "0"], staging_config) as p:
+            assert ImageChops.difference(baseline, frame(p, "shader-pass1scale", baseline.size)).getbbox() is None
+        assert "(+ .pass1)" in (work / "shader-pass1scale.log").read_text(encoding="utf-8")
 
         companion.write_text("invalid companion", encoding="utf-8")
         with launch("shader-pass1-fallback", ["--map-preview", "0"], shader_config) as p:

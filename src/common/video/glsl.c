@@ -19,6 +19,7 @@
     X(GLuint, CreateProgram, (void)) \
     X(void, AttachShader, (GLuint, GLuint)) \
     X(void, LinkProgram, (GLuint)) \
+    X(void, DeleteProgram, (GLuint)) \
     X(void, GetProgramiv, (GLuint, GLenum, GLint *)) \
     X(void, GetProgramInfoLog, (GLuint, GLsizei, GLsizei *, GLchar *)) \
     X(void, UseProgram, (GLuint)) \
@@ -222,7 +223,8 @@ static const char *first_token(const char *source) {
     }
 }
 
-static GLuint compile_stage(const gl_functions *gl, GLenum type, const char *source) {
+static GLuint compile_stage(const gl_functions *gl, GLenum type, const char *source,
+                            bool force_core, bool *retry_core) {
     if (!strncmp(source, "\xef\xbb\xbf", 3)) source += 3;
     const char *body = source;
     const char *version = "#version 150";
@@ -235,11 +237,12 @@ static GLuint compile_stage(const gl_functions *gl, GLenum type, const char *sou
             char *suffix;
             long number = strtol(digits, &suffix, 10);
             suffix += strspn(suffix, " \t\r");
-            /* 旧 libretro 源文件可用 __VERSION__ 切到 core 语法。 */
-            bool legacy = (number == 110 || number == 120 || number == 130 || number == 140) &&
-                          *digits >= '1' && *digits <= '9' && suffix <= end &&
-                          (suffix == end || !strncmp(suffix, "//", 2));
-            if (!legacy) version = token;
+            bool valid = *digits >= '1' && *digits <= '9' && suffix <= end &&
+                         (suffix == end || !strncmp(suffix, "//", 2));
+            bool legacy = valid && (number == 110 || number == 120);
+            bool promote = valid && (number == 130 || number == 140 || (legacy && force_core));
+            if (retry_core) *retry_core = legacy;
+            if (!promote) version = token;
             body = end + (*end == '\n');
         }
     }
@@ -265,6 +268,7 @@ static GLuint compile_stage(const gl_functions *gl, GLenum type, const char *sou
     if (!ok) {
         char log[768] = "";
         gl->GetShaderInfoLog(stage, sizeof(log), NULL, log);
+        gl->DeleteShader(stage);
         SDL_SetError("%s shader: %s", vertex ? "vertex" : "fragment", log);
         return 0;
     }
@@ -276,22 +280,28 @@ static bool check_gl(const gl_functions *gl, const char *action) {
     return error == GL_NO_ERROR || SDL_SetError("%s: OpenGL error 0x%x", action, (unsigned)error);
 }
 
-static void bind_attribute(const gl_functions *gl, GLuint program, const char *name, size_t offset) {
-    GLint loc = gl->GetAttribLocation(program, name);
+static void bind_attribute(const gl_functions *gl, GLint loc, size_t offset) {
     if (loc < 0) return;
     gl->EnableVertexAttribArray((GLuint)loc);
     gl->VertexAttribPointer((GLuint)loc, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat),
                             (const void *)offset);
 }
 
-static bool prepare_pass(fd2_glsl *shader, gl_pass *pass, const char *source, bool second) {
-    const gl_functions *gl = &shader->gl;
-    GLuint vertex = compile_stage(gl, GL_VERTEX_SHADER, source);
-    if (!vertex) return false;
-    GLuint fragment = compile_stage(gl, GL_FRAGMENT_SHADER, source);
-    if (!fragment) return false;
+static GLuint link_program(const gl_functions *gl, const char *source, bool force_core, bool *retry_core) {
+    GLuint vertex = compile_stage(gl, GL_VERTEX_SHADER, source, force_core, retry_core);
+    if (!vertex) return 0;
+    GLuint fragment = compile_stage(gl, GL_FRAGMENT_SHADER, source, force_core, NULL);
+    if (!fragment) {
+        gl->DeleteShader(vertex);
+        return 0;
+    }
     GLuint program = gl->CreateProgram();
-    if (!program) return SDL_SetError("Cannot create GLSL program");
+    if (!program) {
+        gl->DeleteShader(vertex);
+        gl->DeleteShader(fragment);
+        SDL_SetError("Cannot create GLSL program");
+        return 0;
+    }
     gl->AttachShader(program, vertex);
     gl->AttachShader(program, fragment);
     gl->LinkProgram(program);
@@ -302,15 +312,34 @@ static bool prepare_pass(fd2_glsl *shader, gl_pass *pass, const char *source, bo
     if (!linked) {
         char log[768] = "";
         gl->GetProgramInfoLog(program, sizeof(log), NULL, log);
-        return SDL_SetError("GLSL link: %s", log);
+        gl->DeleteProgram(program);
+        SDL_SetError("GLSL link: %s", log);
+        return 0;
     }
+    return program;
+}
 
+static GLint uniform_alias(const gl_functions *gl, GLuint program, const char *name, const char *alias) {
+    GLint loc = gl->GetUniformLocation(program, name);
+    return loc >= 0 ? loc : gl->GetUniformLocation(program, alias);
+}
+
+static bool prepare_pass(fd2_glsl *shader, gl_pass *pass, const char *source, bool second) {
+    const gl_functions *gl = &shader->gl;
+    bool retry_core = false;
+    GLuint program = link_program(gl, source, false, &retry_core);
+    /* 保留 Staging 的 1.10/1.20 语法。编译失败时仍可让 libretro 用 __VERSION__ 切换。 */
+    if (!program && retry_core) program = link_program(gl, source, true, NULL);
+    if (!program) return false;
     static const GLfloat identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     pass->program = program;
     gl->GenVertexArrays(1, &pass->vao);
     gl->BindVertexArray(pass->vao);
-    bind_attribute(gl, program, "VertexCoord", 0);
-    bind_attribute(gl, program, "TexCoord", 2 * sizeof(GLfloat));
+    /* cnc-ddraw v7.1.0.0 render_ogl.c 的 DOSBox Staging 属性和 uniform 后备名。 */
+    GLint position = gl->GetAttribLocation(program, "VertexCoord");
+    if (position < 0) position = gl->GetAttribLocation(program, "a_position");
+    bind_attribute(gl, position, 0);
+    bind_attribute(gl, gl->GetAttribLocation(program, "TexCoord"), 2 * sizeof(GLfloat));
     const char *const colors[] = {"Color", "COLOR"};
     for (size_t i = 0; i < SDL_arraysize(colors); ++i) {
         GLint loc = gl->GetAttribLocation(program, colors[i]);
@@ -319,13 +348,13 @@ static bool prepare_pass(fd2_glsl *shader, gl_pass *pass, const char *source, bo
 
     gl->UseProgram(program);
     gl->UniformMatrix4fv(gl->GetUniformLocation(program, "MVPMatrix"), 1, GL_FALSE, identity);
-    gl->Uniform1i(gl->GetUniformLocation(program, "Texture"), 0);
+    gl->Uniform1i(uniform_alias(gl, program, "Texture", "rubyTexture"), 0);
     gl->Uniform1i(gl->GetUniformLocation(program, "FrameDirection"), 1);
-    pass->input_size = gl->GetUniformLocation(program, "InputSize");
-    pass->texture_size = gl->GetUniformLocation(program, "TextureSize");
-    pass->output_size = gl->GetUniformLocation(program, "OutputSize");
+    pass->input_size = uniform_alias(gl, program, "InputSize", "rubyInputSize");
+    pass->texture_size = uniform_alias(gl, program, "TextureSize", "rubyTextureSize");
+    pass->output_size = uniform_alias(gl, program, "OutputSize", "rubyOutputSize");
     pass->final_viewport_size = gl->GetUniformLocation(program, "FinalViewportSize");
-    pass->frame_count = gl->GetUniformLocation(program, "FrameCount");
+    pass->frame_count = uniform_alias(gl, program, "FrameCount", "rubyFrameCount");
     gl->Uniform2f(pass->input_size, VGA_W, VGA_H);
     gl->Uniform2f(pass->texture_size, VGA_W, VGA_H);
     gl->Uniform2f(pass->output_size, 1, 1);
@@ -339,7 +368,7 @@ static bool prepare_pass(fd2_glsl *shader, gl_pass *pass, const char *source, bo
         if (sampler < 0) continue;
         gl->Uniform1i(sampler, HISTORY_UNIT + i);
         SDL_snprintf(name, sizeof(name), "Prev%dTexCoord", i);
-        bind_attribute(gl, program, i ? name : "PrevTexCoord", 2 * sizeof(GLfloat));
+        bind_attribute(gl, gl->GetAttribLocation(program, i ? name : "PrevTexCoord"), 2 * sizeof(GLfloat));
         shader->history_depth = SDL_max(shader->history_depth, i + 1);
     }
     if (second) {
@@ -479,7 +508,8 @@ static void draw_pass(const gl_functions *gl, const gl_pass *pass, int src_w, in
     gl->Viewport(x, y, w, h);
     gl->Uniform2f(pass->input_size, (GLfloat)src_w, (GLfloat)src_h);
     gl->Uniform2f(pass->texture_size, (GLfloat)src_w, (GLfloat)src_h);
-    gl->Uniform2f(pass->output_size, (GLfloat)w, (GLfloat)h);
+    /* -pass1scale 的首遍也读取最终视口尺寸。 */
+    gl->Uniform2f(pass->output_size, (GLfloat)final_w, (GLfloat)final_h);
     gl->Uniform2f(pass->final_viewport_size, (GLfloat)final_w, (GLfloat)final_h);
     gl->Uniform1i(pass->frame_count, frame);
     gl->DrawArrays(GL_TRIANGLE_STRIP, offscreen ? 4 : 0, 4);
@@ -524,7 +554,7 @@ bool fd2_glsl_present(fd2_glsl *shader) {
     gl->ActiveTexture(GL_TEXTURE0);
     const gl_pass *final = &shader->first;
     int src_w = VGA_W, src_h = VGA_H;
-    GLint frame = (GLint)(shader->frames & SDL_MAX_SINT32);
+    GLint frame = (GLint)((shader->frames + 1u) & SDL_MAX_SINT32);
     if (two_passes) {
         gl->BindFramebuffer(GL_FRAMEBUFFER, shader->framebuffer);
         gl->Clear(GL_COLOR_BUFFER_BIT);

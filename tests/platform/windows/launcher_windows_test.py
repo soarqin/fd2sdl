@@ -327,15 +327,52 @@ void main() {
         assert "GLSL shader loaded:" in (work / "shader.log").read_text(encoding="utf-8")
         report["shader_sha256"] = hashlib.sha256(shader.read_bytes()).hexdigest()
 
-        broken_shader = work / "broken.glsl"
-        broken_shader.write_text(shader.read_text(encoding="utf-8-sig").replace(
-            "#version 130", "#version 130invalid", 1), encoding="utf-8")
+        companion = shader.with_name(shader.name + ".pass1")
+        companion.write_text("""#ifdef VERTEX
+in vec4 VertexCoord;
+in vec2 TexCoord, Prev6TexCoord;
+out vec2 uv, previous_uv;
+void main() { gl_Position = VertexCoord; uv = TexCoord; previous_uv = Prev6TexCoord; }
+#else
+in vec2 uv, previous_uv;
+uniform sampler2D Texture, Prev6Texture, PassPrev2Texture;
+uniform vec2 InputSize, TextureSize, OutputSize, FinalViewportSize, PassPrev2TextureSize;
+out vec4 pixel;
+void main() {
+    vec3 first = texture(Texture, uv).bgr;
+    vec3 original = texture(PassPrev2Texture, uv).rgb;
+    vec3 old = texture(Prev6Texture, previous_uv).rgb;
+    if (InputSize != vec2(640, 400) || TextureSize != InputSize || OutputSize != InputSize ||
+        FinalViewportSize != OutputSize || PassPrev2TextureSize != vec2(320, 200) ||
+        first != original || old != original) pixel = vec4(1, 0, 1, 1);
+    else pixel = vec4(first, 1);
+}
+#endif
+""", encoding="utf-8")
+        with launch("shader-pass1", ["--map-preview", "0"], shader_config) as p:
+            assert ImageChops.difference(baseline, frame(p, "shader-pass1", baseline.size)).getbbox() is None
+        assert "(+ .pass1)" in (work / "shader-pass1.log").read_text(encoding="utf-8")
+
+        companion.write_text("invalid companion", encoding="utf-8")
+        with launch("shader-pass1-fallback", ["--map-preview", "0"], shader_config) as p:
+            image = frame(p, "shader-pass1-fallback", baseline.size)
+            assert ImageChops.difference(baseline, image).getbbox() is None
+        fallback_log = (work / "shader-pass1-fallback.log").read_text(encoding="utf-8")
+        assert ".pass1:" in fallback_log and "using SDL renderer" in fallback_log
+
+        broken_shader = work / "smuberstep-glow-bilinear.glsl"
+        broken_source = shader.read_text(encoding="utf-8-sig").replace(
+            "#version 130", "#version 130invalid", 1).encode("utf-8")
+        # Match the release file name and size while retaining different contents.
+        broken_shader.write_bytes(broken_source.ljust(7998, b" "))
         broken_config = work / "broken-shader.cfg"
         broken_config.write_text(f"[video]\nwindow_scale = 2\nshader = {broken_shader}\n", encoding="utf-8")
         with launch("shader-fallback", ["--map-preview", "0"], broken_config) as p:
             image = frame(p, "shader-fallback", baseline.size)
             assert ImageChops.difference(baseline, image).getbbox() is None
-        assert "using SDL renderer" in (work / "shader-fallback.log").read_text(encoding="utf-8")
+        fallback_log = (work / "shader-fallback.log").read_text(encoding="utf-8")
+        assert "using SDL renderer" in fallback_log
+        assert "compatibility edits applied" not in fallback_log
 
         always = work / "always.cfg"
         always.write_text("[launcher]\nshow_on_start=on\n", encoding="utf-8")

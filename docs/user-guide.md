@@ -45,10 +45,13 @@
 
 ### GLSL 缩放滤镜
 
-滤镜读取 320×200 的游戏画面，在缩放到窗口时执行一次。支持可在 OpenGL 3.2 核心上下文编译、以 `VERTEX` 和 `FRAGMENT` 区分阶段的自包含 libretro `.glsl`。选用能直接绘制到最终尺寸的单遍文件。像素滤镜设置决定 GLSL 读取游戏纹理时使用最近邻或线性采样。
+滤镜读取 320×200 的游戏画面。支持可在 OpenGL 核心上下文编译、以 `VERTEX` 和 `FRAGMENT` 区分阶段的 libretro `.glsl`。程序请求 OpenGL 3.2，着色器可用的 GLSL 版本由驱动决定。像素滤镜设置决定 GLSL 读取纹理时使用最近邻或线性采样。
 
 - 平滑放大可用 `sharp-bilinear.glsl`。将「像素滤镜」设为「线性」，用「等比留边」将画面放大到非整数倍即可看到效果。[libretro 文件](https://github.com/libretro/glsl-shaders/blob/master/interpolation/shaders/sharp-bilinear.glsl)
 - 锐化可用 `adaptive-sharpen.glsl`，将「像素滤镜」设为「最近邻」。[libretro 文件](https://github.com/libretro/glsl-shaders/blob/master/sharpen/shaders/adaptive-sharpen.glsl)
+- 使用 cnc-ddraw 的双遍滤镜时，将对应的 `.glsl.pass1` 与主 `.glsl` 文件放在同一目录，选择主文件。以 `bilinear.glsl` 结尾的文件在 cnc-ddraw 中采用线性采样，对应本游戏的「线性」像素滤镜设置。[cnc-ddraw Release](https://github.com/FunkyFr3sh/cnc-ddraw/releases/tag/v7.1.0.0)
+
+解压 cnc-ddraw v7.1.0.0 的 `shader-package.zip` 后可直接选用其中的着色器。程序识别该版本已验证的文件内容，在内存中修正语法及 GLSL 1.50 兼容问题。
 
 GLSL 启用时使用 OpenGL。文件无法读取、编译失败或 OpenGL 不可用时，程序在启动日志中记录原因并使用普通 SDL 渲染。Android、iOS 和 Web 版沿用各自的像素滤镜。
 
@@ -72,7 +75,7 @@ GLSL 启用时使用 OpenGL。文件无法读取、编译失败或 OpenGL 不可
 | `video` | `window_scale`、`aspect_4_3` | `3`（1–8）、`off`／`on`。默认窗口 960×600，开启校正后每倍为 320×240 |
 | `video` | `fullscreen`、`scale_mode` | `off`／`desktop`。缩放默认 `integer`，另可选 `letterbox`（等比留边）或 `stretch`（拉伸） |
 | `video` | `filter`、`renderer` | `nearest`／`linear`。渲染驱动留空时由 SDL 选择 |
-| `video` | `shader` | 空（关闭）。桌面版可填单遍 `.glsl` 文件路径 |
+| `video` | `shader` | 空（关闭）。桌面版可填主 `.glsl` 文件路径 |
 | `audio` | `volume`、`mute`、`device` | `100`（0–100）、`off`／`on`、空。设备名不可用时回退系统默认设备。音量和静音作用于最终播放输出 |
 | `input` | `gamepad_deadzone` | `50`（0–99，百分比） |
 | `rules` | `level_up_growth` | 默认 `random`（原版随机）。`max`、`max_minus_one`、`min` 分别对应「最大成长+1」「最大成长」「最小成长」。设置作用于新游戏和读档后的后续升级 |

@@ -1,4 +1,4 @@
-/* 宿主缩放滤镜。取 VGA 经 DAC 展开的原始帧，按 libretro 的单遍 GLSL 接口绘制。 */
+/* 宿主缩放滤镜。向 GLSL 提供 VGA 帧、历史帧和可选的 cnc-ddraw .pass1。 */
 #include "glsl.h"
 
 #ifdef FD2_DESKTOP_GLSL
@@ -35,11 +35,16 @@
     X(void, EnableVertexAttribArray, (GLuint)) \
     X(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) \
     X(void, VertexAttrib4f, (GLuint, GLfloat, GLfloat, GLfloat, GLfloat)) \
+    X(void, ActiveTexture, (GLenum)) \
     X(void, GenTextures, (GLsizei, GLuint *)) \
     X(void, BindTexture, (GLenum, GLuint)) \
     X(void, TexParameteri, (GLenum, GLenum, GLint)) \
     X(void, TexImage2D, (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *)) \
     X(void, TexSubImage2D, (GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *)) \
+    X(void, GenFramebuffers, (GLsizei, GLuint *)) \
+    X(void, BindFramebuffer, (GLenum, GLuint)) \
+    X(void, FramebufferTexture2D, (GLenum, GLenum, GLenum, GLuint, GLint)) \
+    X(GLenum, CheckFramebufferStatus, (GLenum)) \
     X(void, Viewport, (GLint, GLint, GLsizei, GLsizei)) \
     X(void, ClearColor, (GLfloat, GLfloat, GLfloat, GLfloat)) \
     X(void, Clear, (GLbitfield)) \
@@ -51,13 +56,25 @@ typedef struct {
 #undef DECLARE_GL
 } gl_functions;
 
+enum { HISTORY_FRAMES = 7, HISTORY_UNIT = 2 };
+
+typedef struct {
+    GLuint program, vao;
+    GLint input_size, texture_size, output_size, final_viewport_size, frame_count;
+} gl_pass;
+
 struct fd2_glsl {
     SDL_Window *window;
     SDL_GLContext context;
     gl_functions gl;
     int logical_height;
     SDL_RendererLogicalPresentation mode;
-    GLint output_size, final_viewport_size, frame_count;
+    gl_pass first, second;
+    GLuint frame_textures[1 + HISTORY_FRAMES];
+    int history_depth, history_available, frame_slot;
+    GLuint framebuffer, intermediate;
+    int intermediate_w, intermediate_h;
+    bool second_upscales;
     Uint32 frames;
     Uint32 pixels[VGA_W * VGA_H];
 };
@@ -71,6 +88,96 @@ static bool load_gl(gl_functions *gl) {
     return true;
 }
 #undef FD2_GL_FUNCTIONS
+
+typedef struct {
+    size_t offset, length;
+    const char *text;
+} glsl_edit;
+
+/* cnc-ddraw v7.1.0.0 shader-package.zip 原始字节。只改编译副本，保留磁盘文件。 */
+static const glsl_edit caligari_edits[] = {
+    {4084, 5, " "}, {4106, 2, " "}, {4125, 2, " "},
+};
+static const glsl_edit glow_edits[] = {
+    {818, 5, "PHASE"}, {3579, 34, ""},
+};
+static const glsl_edit sedi_edits[] = {
+    {2899, 144, "#define Size SourceSize"}, {3241, 22, "-= c2;\n\tc1 *= c1"}, {3991, 47, ""},
+};
+static const glsl_edit powervr_edits[] = {
+    {2038, 25, "const float dithertable[16] = float[16]("}, {2128, 4, "\n)"},
+    {3397, 25, "float ohyes = (dithertable[ditdex] - 1.0) * 0.1"}, {3435, 93, ""},
+    {3691, 150, "vec4(floor(color.rgb * reduct.rgb) / reduct.rgb, color.a"},
+};
+static const glsl_edit pal_edits[] = {
+    {4782, 30, " "}, {4842, 30, " "}, {4955, 30, " "}, {5013, 30, " "},
+    {5126, 30, " "}, {5186, 30, " "}, {5298, 30, " "}, {5357, 30, " "},
+    {5558, 1, ""}, {8445, 10, " "},
+};
+static const glsl_edit anaglyph_edits[] = {
+    {4032, 35, "vec3((v_mode != 4.0) ? frame2.b : frame2.g)"},
+};
+/* GLSL 1.50 用一维数组保存 Bayer 阈值，数值和排列顺序不变。 */
+static const glsl_edit bayer_edits[] = {
+    {9, 2, "15"}, {2478, 20, "const int dither[64] = int[64]("},
+    {2499, 1, ""}, {2528, 1, ""}, {2565, 1, ""}, {2596, 1, ""},
+    {2631, 1, ""}, {2660, 1, ""}, {2698, 1, ""}, {2729, 1, ""},
+    {2767, 1, ""}, {2796, 1, ""}, {2830, 1, ""}, {2861, 1, ""},
+    {2864, 1, ""}, {2893, 1, ""}, {2896, 1, ""}, {2927, 3, ")"},
+    {2982, 2, " * 8 + "},
+};
+
+static char *apply_cnc_ddraw_fixes(char *source, size_t size, const char *path) {
+    static const struct {
+        size_t size;
+        Uint32 crc;
+        const glsl_edit *edits;
+        size_t count;
+    } known[] = {
+        {5880, 0xb618862d, caligari_edits, SDL_arraysize(caligari_edits)},
+        {7998, 0xc9e3cb4a, glow_edits, SDL_arraysize(glow_edits)},
+        {5440, 0x88edb8ca, sedi_edits, SDL_arraysize(sedi_edits)},
+        {4972, 0xdd5d38d0, powervr_edits, SDL_arraysize(powervr_edits)},
+        {9345, 0xf6bd385d, pal_edits, SDL_arraysize(pal_edits)},
+        {4240, 0x5d965362, anaglyph_edits, SDL_arraysize(anaglyph_edits)},
+        {3610, 0xbf94b798, bayer_edits, SDL_arraysize(bayer_edits)},
+    };
+    for (size_t i = 0; i < SDL_arraysize(known); ++i) {
+        if (size != known[i].size || SDL_crc32(0, source, size) != known[i].crc) continue;
+        const glsl_edit *edits = known[i].edits;
+        size_t count = known[i].count;
+        size_t end = 0, bytes = size;
+        for (size_t j = 0; j < count; ++j) {
+            if (edits[j].offset < end || edits[j].offset > size ||
+                edits[j].length > size - edits[j].offset) {
+                SDL_free(source);
+                SDL_SetError("Invalid cnc-ddraw compatibility edit");
+                return NULL;
+            }
+            end = edits[j].offset + edits[j].length;
+            bytes = bytes - edits[j].length + strlen(edits[j].text);
+        }
+        char *fixed = SDL_malloc(bytes + 1);
+        if (fixed) {
+            char *out = fixed;
+            size_t start = 0;
+            for (size_t j = 0; j < count; ++j) {
+                size_t unchanged = edits[j].offset - start;
+                memcpy(out, source + start, unchanged);
+                out += unchanged;
+                size_t added = strlen(edits[j].text);
+                memcpy(out, edits[j].text, added);
+                out += added;
+                start = edits[j].offset + edits[j].length;
+            }
+            memcpy(out, source + start, size - start + 1);
+            SDL_Log("GLSL cnc-ddraw 7.1 compatibility edits applied: %s", path);
+        }
+        SDL_free(source);
+        return fixed;
+    }
+    return source;
+}
 
 static char *load_source(const char *path) {
     enum { MAX_SHADER_BYTES = 1024 * 1024 };
@@ -94,7 +201,10 @@ static char *load_source(const char *path) {
             source = NULL;
             SDL_SetError("Cannot read GLSL source text");
         }
-        if (source) source[size] = 0;
+        if (source) {
+            source[size] = 0;
+            source = apply_cnc_ddraw_fixes(source, size, path);
+        }
     } else SDL_SetError("Expected a non-empty GLSL file of at most 1 MiB");
     SDL_CloseIO(file);
     return source;
@@ -166,7 +276,15 @@ static bool check_gl(const gl_functions *gl, const char *action) {
     return error == GL_NO_ERROR || SDL_SetError("%s: OpenGL error 0x%x", action, (unsigned)error);
 }
 
-static bool prepare_gl(fd2_glsl *shader, const char *source, bool linear) {
+static void bind_attribute(const gl_functions *gl, GLuint program, const char *name, size_t offset) {
+    GLint loc = gl->GetAttribLocation(program, name);
+    if (loc < 0) return;
+    gl->EnableVertexAttribArray((GLuint)loc);
+    gl->VertexAttribPointer((GLuint)loc, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat),
+                            (const void *)offset);
+}
+
+static bool prepare_pass(fd2_glsl *shader, gl_pass *pass, const char *source, bool second) {
     const gl_functions *gl = &shader->gl;
     GLuint vertex = compile_stage(gl, GL_VERTEX_SHADER, source);
     if (!vertex) return false;
@@ -187,25 +305,12 @@ static bool prepare_gl(fd2_glsl *shader, const char *source, bool linear) {
         return SDL_SetError("GLSL link: %s", log);
     }
 
-    /* 上传从画面顶边开始，顶边纹理坐标为 0。 */
-    static const GLfloat quad[][4] = {
-        {-1, -1, 0, 1}, {1, -1, 1, 1}, {-1, 1, 0, 0}, {1, 1, 1, 0}
-    };
     static const GLfloat identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-    GLuint vao = 0, buffer = 0, texture = 0;
-    gl->GenVertexArrays(1, &vao);
-    gl->BindVertexArray(vao);
-    gl->GenBuffers(1, &buffer);
-    gl->BindBuffer(GL_ARRAY_BUFFER, buffer);
-    gl->BufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
-    const char *const attrs[] = {"VertexCoord", "TexCoord"};
-    for (size_t i = 0; i < SDL_arraysize(attrs); ++i) {
-        GLint loc = gl->GetAttribLocation(program, attrs[i]);
-        if (loc < 0) continue;
-        gl->EnableVertexAttribArray((GLuint)loc);
-        gl->VertexAttribPointer((GLuint)loc, 2, GL_FLOAT, GL_FALSE, sizeof(quad[0]),
-                                (const void *)(i * 2 * sizeof(GLfloat)));
-    }
+    pass->program = program;
+    gl->GenVertexArrays(1, &pass->vao);
+    gl->BindVertexArray(pass->vao);
+    bind_attribute(gl, program, "VertexCoord", 0);
+    bind_attribute(gl, program, "TexCoord", 2 * sizeof(GLfloat));
     const char *const colors[] = {"Color", "COLOR"};
     for (size_t i = 0; i < SDL_arraysize(colors); ++i) {
         GLint loc = gl->GetAttribLocation(program, colors[i]);
@@ -214,26 +319,74 @@ static bool prepare_gl(fd2_glsl *shader, const char *source, bool linear) {
 
     gl->UseProgram(program);
     gl->UniformMatrix4fv(gl->GetUniformLocation(program, "MVPMatrix"), 1, GL_FALSE, identity);
-    gl->Uniform2f(gl->GetUniformLocation(program, "InputSize"), VGA_W, VGA_H);
-    gl->Uniform2f(gl->GetUniformLocation(program, "TextureSize"), VGA_W, VGA_H);
     gl->Uniform1i(gl->GetUniformLocation(program, "Texture"), 0);
     gl->Uniform1i(gl->GetUniformLocation(program, "FrameDirection"), 1);
-    shader->output_size = gl->GetUniformLocation(program, "OutputSize");
-    shader->final_viewport_size = gl->GetUniformLocation(program, "FinalViewportSize");
-    shader->frame_count = gl->GetUniformLocation(program, "FrameCount");
-    gl->Uniform2f(shader->output_size, 1, 1);
-    gl->Uniform2f(shader->final_viewport_size, 1, 1);
-    gl->Uniform1i(shader->frame_count, 0);
+    pass->input_size = gl->GetUniformLocation(program, "InputSize");
+    pass->texture_size = gl->GetUniformLocation(program, "TextureSize");
+    pass->output_size = gl->GetUniformLocation(program, "OutputSize");
+    pass->final_viewport_size = gl->GetUniformLocation(program, "FinalViewportSize");
+    pass->frame_count = gl->GetUniformLocation(program, "FrameCount");
+    gl->Uniform2f(pass->input_size, VGA_W, VGA_H);
+    gl->Uniform2f(pass->texture_size, VGA_W, VGA_H);
+    gl->Uniform2f(pass->output_size, 1, 1);
+    gl->Uniform2f(pass->final_viewport_size, 1, 1);
+    gl->Uniform1i(pass->frame_count, 0);
 
-    GLint filter = linear ? GL_LINEAR : GL_NEAREST;
-    gl->GenTextures(1, &texture);
+    for (int i = 0; i < HISTORY_FRAMES; ++i) {
+        char name[24];
+        SDL_snprintf(name, sizeof(name), "Prev%dTexture", i);
+        GLint sampler = gl->GetUniformLocation(program, i ? name : "PrevTexture");
+        if (sampler < 0) continue;
+        gl->Uniform1i(sampler, HISTORY_UNIT + i);
+        SDL_snprintf(name, sizeof(name), "Prev%dTexCoord", i);
+        bind_attribute(gl, program, i ? name : "PrevTexCoord", 2 * sizeof(GLfloat));
+        shader->history_depth = SDL_max(shader->history_depth, i + 1);
+    }
+    if (second) {
+        /* cnc-ddraw v7.1.0.0 的 .pass1 可同时读取未经滤镜的原始帧。 */
+        gl->Uniform1i(gl->GetUniformLocation(program, "PassPrev2Texture"), 1);
+        gl->Uniform2f(gl->GetUniformLocation(program, "PassPrev2TextureSize"), VGA_W, VGA_H);
+    }
+    return check_gl(gl, "GLSL program setup");
+}
+
+static void bind_filtered_texture(const gl_functions *gl, GLuint texture, GLint filter) {
     gl->BindTexture(GL_TEXTURE_2D, texture);
     gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
     gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    gl->TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, VGA_W, VGA_H, 0, GL_BGRA,
-                   GL_UNSIGNED_INT_8_8_8_8_REV, NULL);
+}
+
+static bool prepare_gl(fd2_glsl *shader, const char *source, const char *companion, bool linear) {
+    const gl_functions *gl = &shader->gl;
+    /* 屏幕和中间纹理都按从顶边开始采样。离屏时把顶行画到纹理第 0 行。 */
+    static const GLfloat quads[][4] = {
+        {-1, -1, 0, 1}, {1, -1, 1, 1}, {-1, 1, 0, 0}, {1, 1, 1, 0},
+        {-1, -1, 0, 0}, {1, -1, 1, 0}, {-1, 1, 0, 1}, {1, 1, 1, 1}
+    };
+    GLuint buffer = 0;
+    gl->GenBuffers(1, &buffer);
+    gl->BindBuffer(GL_ARRAY_BUFFER, buffer);
+    gl->BufferData(GL_ARRAY_BUFFER, sizeof(quads), quads, GL_STATIC_DRAW);
+    if (!prepare_pass(shader, &shader->first, source, false)) return false;
+    if (companion && !prepare_pass(shader, &shader->second, companion, true)) {
+        char error[1024];
+        SDL_strlcpy(error, SDL_GetError(), sizeof(error));
+        return SDL_SetError(".pass1: %s", error);
+    }
+    GLint filter = linear ? GL_LINEAR : GL_NEAREST;
+    gl->GenTextures(shader->history_depth + 1, shader->frame_textures);
+    for (int i = 0; i <= shader->history_depth; ++i) {
+        bind_filtered_texture(gl, shader->frame_textures[i], filter);
+        gl->TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, VGA_W, VGA_H, 0, GL_BGRA,
+                       GL_UNSIGNED_INT_8_8_8_8_REV, NULL);
+    }
+    if (companion) {
+        gl->GenFramebuffers(1, &shader->framebuffer);
+        gl->GenTextures(1, &shader->intermediate);
+        bind_filtered_texture(gl, shader->intermediate, filter);
+    }
     gl->ClearColor(0, 0, 0, 1);
     return check_gl(gl, "GLSL setup");
 }
@@ -243,13 +396,33 @@ fd2_glsl *fd2_glsl_open(SDL_Window **window, const char *title, const char *path
                        SDL_WindowFlags flags, SDL_RendererLogicalPresentation mode) {
     char *source = load_source(path);
     if (!source) return NULL;
+    char *pass_path = NULL, *companion = NULL;
+    if (SDL_asprintf(&pass_path, "%s.pass1", path) < 0) {
+        SDL_free(source);
+        return NULL;
+    }
+    if (SDL_GetPathInfo(pass_path, NULL)) {
+        companion = load_source(pass_path);
+        if (!companion) {
+            SDL_free(pass_path);
+            SDL_free(source);
+            return NULL;
+        }
+    } else SDL_ClearError();
+    SDL_free(pass_path);
     fd2_glsl *shader = SDL_calloc(1, sizeof(*shader));
     if (!shader) {
+        SDL_free(companion);
         SDL_free(source);
         return NULL;
     }
     shader->logical_height = logical_height;
     shader->mode = mode;
+    /* 与 cnc-ddraw v7.1.0.0 一致，xBRZ 双遍及 -pass1scale 由末遍放大。 */
+    const char *name = path + SDL_strlen(path);
+    while (name > path && name[-1] != '/' && name[-1] != '\\') --name;
+    shader->second_upscales = companion &&
+        (SDL_strcmp(name, "xbrz-freescale-multipass.glsl") == 0 || SDL_strstr(name, "-pass1scale"));
 
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
@@ -257,13 +430,14 @@ fd2_glsl *fd2_glsl_open(SDL_Window **window, const char *title, const char *path
     shader->window = SDL_CreateWindow(title, VGA_W * scale, logical_height * scale,
                                       flags | SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
     if (shader->window) shader->context = SDL_GL_CreateContext(shader->window);
-    bool ready = shader->context && load_gl(&shader->gl) && prepare_gl(shader, source, linear);
+    bool ready = shader->context && load_gl(&shader->gl) && prepare_gl(shader, source, companion, linear);
+    SDL_free(companion);
     SDL_free(source);
     if (ready) {
         SDL_GL_SetSwapInterval(0);
         if (SDL_ShowWindow(shader->window)) {
             *window = shader->window;
-            SDL_Log("GLSL shader loaded: %s", path);
+            SDL_Log("GLSL shader loaded: %s%s", path, shader->second.program ? " (+ .pass1)" : "");
             return shader;
         }
     }
@@ -279,6 +453,36 @@ fd2_glsl *fd2_glsl_open(SDL_Window **window, const char *title, const char *path
 
 Uint32 *fd2_glsl_pixels(fd2_glsl *shader) {
     return shader->pixels;
+}
+
+static bool size_intermediate(fd2_glsl *shader, int w, int h) {
+    if (shader->intermediate_w == w && shader->intermediate_h == h) return true;
+    const gl_functions *gl = &shader->gl;
+    gl->BindTexture(GL_TEXTURE_2D, shader->intermediate);
+    gl->TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    if (!check_gl(gl, "GLSL intermediate texture")) return false;
+    gl->BindFramebuffer(GL_FRAMEBUFFER, shader->framebuffer);
+    gl->FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, shader->intermediate, 0);
+    GLenum status = gl->CheckFramebufferStatus(GL_FRAMEBUFFER);
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+        return SDL_SetError("GLSL framebuffer incomplete: 0x%x", (unsigned)status);
+    shader->intermediate_w = w;
+    shader->intermediate_h = h;
+    return true;
+}
+
+static void draw_pass(const gl_functions *gl, const gl_pass *pass, int src_w, int src_h,
+                      int x, int y, int w, int h, int final_w, int final_h,
+                      GLint frame, bool offscreen) {
+    gl->UseProgram(pass->program);
+    gl->BindVertexArray(pass->vao);
+    gl->Viewport(x, y, w, h);
+    gl->Uniform2f(pass->input_size, (GLfloat)src_w, (GLfloat)src_h);
+    gl->Uniform2f(pass->texture_size, (GLfloat)src_w, (GLfloat)src_h);
+    gl->Uniform2f(pass->output_size, (GLfloat)w, (GLfloat)h);
+    gl->Uniform2f(pass->final_viewport_size, (GLfloat)final_w, (GLfloat)final_h);
+    gl->Uniform1i(pass->frame_count, frame);
+    gl->DrawArrays(GL_TRIANGLE_STRIP, offscreen ? 4 : 0, 4);
 }
 
 bool fd2_glsl_present(fd2_glsl *shader) {
@@ -300,16 +504,50 @@ bool fd2_glsl_present(fd2_glsl *shader) {
     if (SDL_GL_GetCurrentContext() != shader->context &&
         !SDL_GL_MakeCurrent(shader->window, shader->context)) return false;
     const gl_functions *gl = &shader->gl;
-    int top = (height - dst_h) / 2;
-    gl->Clear(GL_COLOR_BUFFER_BIT);
-    gl->Viewport((width - dst_w) / 2, height - top - dst_h, dst_w, dst_h);
-    gl->Uniform2f(shader->output_size, (GLfloat)dst_w, (GLfloat)dst_h);
-    gl->Uniform2f(shader->final_viewport_size, (GLfloat)dst_w, (GLfloat)dst_h);
-    gl->Uniform1i(shader->frame_count, (GLint)(shader->frames++ & SDL_MAX_SINT32));
+    bool two_passes = shader->second.program != 0;
+    int intermediate_w = shader->second_upscales ? VGA_W : dst_w;
+    int intermediate_h = shader->second_upscales ? VGA_H : dst_h;
+    if (two_passes && !size_intermediate(shader, intermediate_w, intermediate_h)) return false;
+
+    GLuint input = shader->frame_textures[shader->frame_slot];
+    int slots = shader->history_depth + 1;
+    gl->BindTexture(GL_TEXTURE_2D, input);
     gl->TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, VGA_W, VGA_H, GL_BGRA,
                       GL_UNSIGNED_INT_8_8_8_8_REV, shader->pixels);
-    gl->DrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    return check_gl(gl, "GLSL draw") && SDL_GL_SwapWindow(shader->window);
+    /* 历史尚未填满时，用最早一帧填补缺少的采样。 */
+    for (int i = 0; i < shader->history_depth; ++i) {
+        int age = SDL_min(i + 1, shader->history_available);
+        int slot = (shader->frame_slot + slots - age) % slots;
+        gl->ActiveTexture(GL_TEXTURE0 + HISTORY_UNIT + (GLenum)i);
+        gl->BindTexture(GL_TEXTURE_2D, shader->frame_textures[slot]);
+    }
+    gl->ActiveTexture(GL_TEXTURE0);
+    const gl_pass *final = &shader->first;
+    int src_w = VGA_W, src_h = VGA_H;
+    GLint frame = (GLint)(shader->frames & SDL_MAX_SINT32);
+    if (two_passes) {
+        gl->BindFramebuffer(GL_FRAMEBUFFER, shader->framebuffer);
+        gl->Clear(GL_COLOR_BUFFER_BIT);
+        draw_pass(gl, &shader->first, VGA_W, VGA_H, 0, 0, intermediate_w, intermediate_h,
+                  dst_w, dst_h, frame, true);
+        gl->BindFramebuffer(GL_FRAMEBUFFER, 0);
+        gl->ActiveTexture(GL_TEXTURE1);
+        gl->BindTexture(GL_TEXTURE_2D, input);
+        gl->ActiveTexture(GL_TEXTURE0);
+        gl->BindTexture(GL_TEXTURE_2D, shader->intermediate);
+        final = &shader->second;
+        src_w = intermediate_w;
+        src_h = intermediate_h;
+    }
+    int top = (height - dst_h) / 2;
+    gl->Clear(GL_COLOR_BUFFER_BIT);
+    draw_pass(gl, final, src_w, src_h, (width - dst_w) / 2, height - top - dst_h,
+              dst_w, dst_h, dst_w, dst_h, frame, false);
+    if (!check_gl(gl, "GLSL draw") || !SDL_GL_SwapWindow(shader->window)) return false;
+    ++shader->frames;
+    shader->frame_slot = (shader->frame_slot + 1) % slots;
+    shader->history_available = SDL_min(shader->history_available + 1, shader->history_depth);
+    return true;
 }
 
 void fd2_glsl_close(fd2_glsl *shader) {

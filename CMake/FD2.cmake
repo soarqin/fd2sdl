@@ -43,8 +43,8 @@ add_dependencies(fd2_static_definitions fd2_static_data)
 target_include_directories(fd2_static_definitions PRIVATE ${FD2_SRC})
 link_libraries(fd2_static_definitions)
 
-add_library(fd2_launcher STATIC src/fd2/launcher.c)
-fd_setup_font(fd2_launcher src/fd2/launcher.c src/fd2/settings.c src/fd2/profile.c
+add_library(fd2_launcher STATIC src/fd2/launcher.c src/launcher/setup.c)
+fd_setup_font(fd2_launcher src/launcher/setup.c src/common/settings/options.h src/fd2/settings.c src/fd2/profile.c
     src/common/settings/settings_core.c)
 if(ANDROID OR fd2_platform STREQUAL "ios")
     target_compile_definitions(fd2_launcher PUBLIC FD2_MOBILE FD2_FOLDER_PICKER)

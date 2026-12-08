@@ -1,0 +1,168 @@
+"""Exercise FDPS setup, config round trip, and the original title over owned WGC."""
+import configparser
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+from PIL import Image, ImageChops
+
+from launcher_windows_test import ROOT, check_glyphs, select_path, setup_glyphs
+from fd2_app_mix_capture import fact
+from fd2_windows_job import owned_job_required
+from fdps_window_support import background_click, check_fmv_audio_source, skip_opening
+from original_resources import ASSET_SUFFIXES, verify
+from run_original_comparison import Capture, driver_call, running
+
+
+def run(app, driver, artifacts, install, cd1, cd2):
+    if any(artifacts.is_relative_to(root) for root in (install, cd1, cd2, (ROOT / "original_game").resolve())):
+        raise ValueError("Artifact directory overlaps the source media")
+    identity = json.loads((ROOT / "docs/fdps/reference-identity.json").read_bytes())
+    sources = [(install / name, entry) for name, entry in identity["installation"].items()
+               if name == "FDPS.EXE" or Path(name).suffix in ASSET_SUFFIXES]
+    sources += [(cd / "PACK.VFS", identity["disc"][str(i)]["pack"]) for i, cd in enumerate((cd1, cd2), 1)]
+    sources += [(path, fact(path)) for path in (cd1 / "FD1.VID", cd1 / "FD1.AUD", cd1 / "audio/track02.ogg")]
+    verify(sources)
+    artifacts.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="setup-", dir=artifacts))
+    config = work / "fdpssdl.cfg"
+    save = work / "FDE.SAV"
+    font = setup_glyphs()
+    report = {"candidate": fact(app), "checkpoints": [], "keys": [], "clicks": [], "picker": [],
+              "processes": [], "passed": False}
+    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("FDPSSDL_")}
+    env.update(FDPSSDL_SAVE_PATH=str(save), FDPSSDL_TEST_AUDIO_QUIET="1", SDL_AUDIO_DRIVER="dummy",
+               SDL_LOGGING="audio=debug,app=trace", SDL_PREFERRED_LOCALES="zh_CN")
+    shader = work / "red-channel.glsl"
+    shader.write_text("""#version 130
+#ifdef VERTEX
+in vec4 VertexCoord;
+in vec2 TexCoord;
+uniform mat4 MVPMatrix;
+out vec2 uv;
+void main() { gl_Position = MVPMatrix * VertexCoord; uv = TexCoord; }
+#else
+in vec2 uv;
+uniform sampler2D Texture;
+out vec4 pixel;
+void main() { pixel = vec4(1, texture(Texture, uv).gb, 1); }
+#endif
+""", encoding="ascii")
+
+    def frame(process, name, *labels, size=(800, 540)):
+        target = work / (name + ".bmp")
+        deadline = time.monotonic() + 12
+        while True:
+            try:
+                driver_call(driver, "capture", process, (target, *size))
+                with Image.open(target) as source:
+                    image = source.convert("RGB")
+                assert image.size == size and len(image.getcolors(image.width * image.height)) > 5
+                for x, y, label in labels:
+                    check_glyphs(font, image, x, y, label)
+                report["checkpoints"].append({"file": target.name, "size": size, "labels": labels})
+                return image
+            except (AssertionError, RuntimeError):
+                if time.monotonic() >= deadline or process.poll() is not None:
+                    raise
+                time.sleep(.10)
+
+    def launch(log, *args):
+        return running([str(app), *args], work, env, work / log, driver, report["processes"], settings=config)
+
+    def controls_for(process):
+        return Capture(driver, process, work, report["keys"], startup_skip=False)
+
+    def keys(controls, *names):
+        for name in names:
+            controls.key(name, fast=True)
+
+    try:
+        with launch("first.log", str(install)) as process:
+            controls = controls_for(process)
+            frame(process, "paths", (206, 93, "路径"), (214, 135, "选择安装目录"))
+            keys(controls, "ENTER", "DOWN", "ENTER")
+            select_path(process, report["picker"], cd1)
+            frame(process, "cd1", (206, 380, "CD1 PACK.VFS 已验证"))
+            keys(controls, "DOWN", "ENTER")
+            select_path(process, report["picker"], cd2)
+            frame(process, "cd2", (206, 380, "CD2 PACK.VFS 已验证"))
+            keys(controls, "ENTER")
+            select_path(process, report["picker"])
+            frame(process, "cd2-cancel", (206, 380, "CD2 PACK.VFS 已验证"))
+            keys(controls, "PAGEDOWN", "RIGHT", *("DOWN",) * 4, "RIGHT", "DOWN", "ENTER")
+            select_path(process, report["picker"], shader)
+            frame(process, "video", (206, 93, "画面"), (464, 335, shader.name))
+            keys(controls, "PAGEDOWN", "LEFT", "DOWN", "RIGHT", "DOWN", "DOWN", "ENTER")
+            frame(process, "sound", (206, 93, "声音"), (206, 415, "当前输出已静音"))
+            keys(controls, "PAGEDOWN", *("DOWN",) * 3, "ENTER", "A")
+            frame(process, "keyboard", (206, 93, "键盘"), (214, 255, "Down"))
+            keys(controls, "PAGEDOWN", "LEFT")
+            frame(process, "gamepad", (206, 93, "手柄"), (464, 135, "49"))
+            keys(controls, "PAGEDOWN", "RIGHT", "RIGHT", "DOWN", "RIGHT", "DOWN", "RIGHT")
+            frame(process, "rules", (206, 93, "节奏与规则"), (465, 27, "自定义节奏与规则"),
+                  (464, 135, "最大成长"), (214, 175, "AI 攻击高防御目标"), (214, 215, "休息不回血"),
+                  (464, 215, "开启"))
+            keys(controls, *("DOWN",) * 6, "LEFT", "UP", "RIGHT", "UP", "RIGHT", "UP", "RIGHT",
+                 "TAB", "RIGHT", "ENTER")
+            assert process.wait(timeout=6) == 0
+
+        values = configparser.ConfigParser()
+        values.read(config, encoding="utf-8")
+        assert Path(values["paths"]["game_dir"]) == install
+        assert Path(values["paths"]["cd1_dir"]) == cd1 and Path(values["paths"]["cd2_dir"]) == cd2
+        assert values["video"]["window_scale"] == "3" and values["video"]["aspect_4_3"] == "on"
+        assert Path(values["video"]["shader"]) == shader
+        assert values["audio"]["volume"] == "99" and values["audio"]["mute"] == "on"
+        assert "A" in values["keyboard"]["down"].split(", ") and values["input"]["gamepad_deadzone"] == "49"
+        assert dict(values["rules"]) == {"level_up_growth": "max_minus_one",
+                                         "ai_attack_high_defense": "on", "disable_rest_healing": "on"}
+        assert values["pacing"]["animation_speed"] == "101" and values["pacing"]["text_speed"] == "fast"
+        assert values["pacing"]["new_game_battle_effect"] == "short" and values["pacing"]["new_game_info_board"] == "off"
+        saved = config.read_bytes()
+
+        with launch("cancel.log", "--setup") as process:
+            controls = controls_for(process)
+            frame(process, "reopen", (465, 27, "自定义节奏与规则"))
+            keys(controls, "TAB", "TAB", "RIGHT", "RIGHT", "ENTER")
+            frame(process, "reset", (465, 27, "默认节奏与规则"))
+            keys(controls, "ESC")
+            assert process.wait(timeout=6) == 0
+        assert config.read_bytes() == saved
+
+        with launch("game.log", "--setup") as process:
+            controls = controls_for(process)
+            frame(process, "before-start", (206, 93, "路径"))
+            keys(controls, "TAB", "TAB", "ENTER")
+            log = work / "game.log"
+            skip_opening(controls, log)
+            # 标题淡入后才接收选项键。采集一张已显示的标题帧再发送改绑键。
+            time.sleep(.7)
+            title = frame(process, "title", size=(960, 720))
+            assert title.getextrema()[0] == (255, 255), "GLSL did not reach the title"
+            keys(controls, "A")
+            selected = frame(process, "mapped-down", size=(960, 720))
+            assert ImageChops.difference(title, selected).getbbox()
+            keys(controls, "F5")
+            frame(process, "f5", (206, 93, "路径"), (465, 27, "自定义节奏与规则"))
+            background_click(driver, process, report, 688, 506)
+            reopened = frame(process, "title-after-f5", size=(960, 720))
+            assert reopened.getextrema()[0] == (255, 255)
+            report["intro_audio"] = check_fmv_audio_source(log, cd1 / "FD1.AUD")
+            assert f"CD1/02 " in log.read_text(encoding="utf-8", errors="replace")
+        assert not save.exists() and config.read_bytes() == saved
+        report["passed"] = True
+    finally:
+        try:
+            verify(sources)
+        finally:
+            (work / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+            print(work)
+
+
+if __name__ == "__main__":
+    owned_job_required()
+    run(*(Path(arg).resolve() for arg in sys.argv[1:]))

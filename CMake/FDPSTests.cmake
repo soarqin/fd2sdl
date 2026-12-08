@@ -1,5 +1,10 @@
 option(FDPSSDL_TEST_ORIGINAL "Register FDPS tests using original resources and recordings" OFF)
 
+add_executable(fdps_input_test tests/fdps/input_test.c src/fdps/input.c)
+target_link_libraries(fdps_input_test PRIVATE fdps_media)
+add_test(NAME fdps_input COMMAND fdps_input_test)
+set_tests_properties(fdps_input PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy" TIMEOUT 15)
+
 target_link_libraries(fdps_disc_test PRIVATE fdps_wav)
 add_test(NAME fdps_disc COMMAND ${Python3_EXECUTABLE} -B
     "${PROJECT_SOURCE_DIR}/tests/fdps/disc_fixture.py"

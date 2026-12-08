@@ -27,8 +27,12 @@ add_library(fdps_save STATIC src/fdps/save.c src/fdps/resume.c src/fdps/session.
 target_include_directories(fdps_save PRIVATE "${fdps_data_dir}")
 target_link_libraries(fdps_save PUBLIC fdps_media PRIVATE fdps_map fdps_text fdps_icon_script fd_vga_core)
 
-add_library(fdps_app STATIC src/fdps/launcher.c src/fdps/battle_config.c src/fdps/opening_scene.c src/common/font/glyph16.c)
+add_library(fdps_app STATIC src/fdps/launcher.c src/fdps/input.c src/fdps/setup.c src/launcher/setup.c
+    src/fdps/battle_config.c src/fdps/opening_scene.c src/common/font/glyph16.c)
 target_link_libraries(fdps_app PUBLIC fdps_save PRIVATE fdps_cd_audio fdps_fmv fdps_text fd_desktop_picker fd_host_input)
-fd_setup_font(fdps_app src/fdps/launcher.c src/fdps/profile.c src/common/settings/settings_core.c)
+target_compile_definitions(fdps_app PRIVATE FD2_FOLDER_PICKER)
+target_include_directories(fdps_app PRIVATE "${PROJECT_BINARY_DIR}/generated")
+fd_setup_font(fdps_app src/launcher/setup.c src/common/settings/options.h src/fdps/setup.c
+    src/fdps/launcher.c src/fdps/profile.c src/common/settings/settings_core.c)
 add_executable(fdpssdl src/fdps/main.c)
 target_link_libraries(fdpssdl PRIVATE fdps_app)

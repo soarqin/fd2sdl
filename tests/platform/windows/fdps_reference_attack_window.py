@@ -12,6 +12,7 @@ from PIL import Image
 from fdps_window_support import capture_series, expect_desktop, skip_opening
 from launcher_windows_test import ROOT, setup_glyphs
 from fd2_app_mix_capture import fact
+from fd2_g2_battle_oracle import crypt
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
 from original_resources import ASSET_SUFFIXES, verify
@@ -27,7 +28,7 @@ def pixels(path):
         return image.convert("RGB").tobytes()
 
 
-def run(app, driver, artifacts, install, cd1, recording):
+def run(app, driver, artifacts, install, cd1, recording, *, short=False):
     if any(artifacts.is_relative_to(path) for path in (install, cd1, recording, (ROOT / "original_game").resolve())):
         raise ValueError("Choose an output directory outside the reference resources and recording")
     identity = json.loads((ROOT / "docs/fdps/reference-identity.json").read_text(encoding="utf-8"))
@@ -50,6 +51,13 @@ def run(app, driver, artifacts, install, cd1, recording):
                 cd1 / "audio/track02.ogg", cd1 / "audio/track14.ogg")]
     verify(sources)
     initial = source.read_bytes()
+    if short:
+        # 仅将测试副本的战斗演出关闭，原版夹具及其他字段保持不变。
+        shortened = bytearray(plain)
+        assert shortened[0x30d1] == 1
+        shortened[0x30d1] = 0
+        shortened[-4:] = sum(shortened[:-4]).to_bytes(4, "little")
+        initial = crypt(shortened)
     artifacts.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="reference-attack-", dir=artifacts))
     save = work / "FDE.SAV"
@@ -61,7 +69,7 @@ def run(app, driver, artifacts, install, cd1, recording):
                SDL_LOGGING="audio=trace,app=trace", SDL_PREFERRED_LOCALES="zh_CN")
     report = {"reference": str(recording), "sources": [{"path": str(path), "sha256": entry["sha256"],
                                                        "size": entry["size"]} for path, entry in sources],
-              "processes": [], "keys": [], "checkpoints": [], "series": {}, "passed": False}
+              "processes": [], "keys": [], "checkpoints": [], "series": {}, "short": short, "passed": False}
     log = work / "run.log"
 
     def seen(text, count=1):
@@ -83,6 +91,18 @@ def run(app, driver, artifacts, install, cd1, recording):
                 matches.setdefault(native, frame.name)
         report["series"][name]["exact_pairs"] = matches
         assert len(matches) >= minimum, (name, matches)
+
+    def check_save_lock(controls):
+        controls.key("RIGHT", fast=True)
+        seen("FDPS field cursor (17,16)")
+        controls.key("ENTER", fast=True)
+        seen("FDPS field system menu ready")
+        controls.key("ENTER", fast=True)
+        expect_desktop(driver, process, work / "save-locked.bmp", setup_glyphs(), report["checkpoints"],
+                       (44, 231, "单位已行动，暂无法保存"))
+        controls.key("TAB")
+        controls.key("ENTER")
+        assert save.read_bytes() == initial
 
     try:
         with running([str(app)], work, env, log, driver, report["processes"], settings=config) as process:
@@ -121,12 +141,24 @@ def run(app, driver, artifacts, install, cd1, recording):
                 controls.key("ENTER", fast=True)
                 assert int(controls.trace[-1]["delivery"]["hwnd"], 16) == int(record["ready"]["hwnd"], 16)
                 seen("FDPS field encounter finished")
+                if short:
+                    seen("FDPS field attack committed")
             # 原版连续采集中同时含入场前的战场，独立核对战斗场景的整帧像素。
             arena_frames = []
             for path in attack_frames:
                 with Image.open(path) as image:
                     if image.convert("RGB").getpixel((0, 124)) != (0, 0, 0):
                         arena_frames.append(path)
+            if short:
+                compare_series("attack", series, arena_frames, 0)
+                trace = log.read_text(encoding="utf-8")
+                assert arena_frames and not record["exact_pairs"] and len(record["frames"]) > 1
+                assert "FDPS duel " not in trace and "FDPS field collapse: 1 units" in trace
+                lead, enemy = original["exchange"]
+                assert f"FDPS field attack actor=0 target=3 HP={lead[1]}/{enemy[1]}->{lead[2]}/{enemy[2]}" in trace
+                check_save_lock(controls)
+                report["passed"] = True
+                return
             compare_series("attack", series, arena_frames, 2)
             trace = log.read_text(encoding="utf-8")
             menu_frames = re.findall(r"FDPS field (unit menu accepted|unit menu restored|target ready at \(16,15\))",
@@ -224,17 +256,11 @@ def run(app, driver, artifacts, install, cd1, recording):
             assert save.read_bytes() == initial
 
             seen("FDPS field attack committed")
-            controls.key("RIGHT", fast=True)
-            seen("FDPS field cursor (17,16)")
-            controls.key("ENTER", fast=True)
-            seen("FDPS field system menu ready")
-            controls.key("ENTER", fast=True)
-            expect_desktop(driver, process, work / "save-locked.bmp", setup_glyphs(), report["checkpoints"],
-                           (44, 231, "单位已行动，暂无法保存"))
-            controls.key("TAB")
-            controls.key("ENTER")
-            assert save.read_bytes() == initial
+            check_save_lock(controls)
         report["passed"] = True
+    except BaseException:
+        report["passed"] = False
+        raise
     finally:
         try:
             verify(sources)
@@ -251,4 +277,8 @@ def run(app, driver, artifacts, install, cd1, recording):
 
 if __name__ == "__main__":
     owned_job_required()
-    run(*(Path(arg).resolve() for arg in sys.argv[1:]))
+    args = sys.argv[1:]
+    short = bool(args and args[-1] == "--short")
+    if short:
+        args.pop()
+    run(*(Path(arg).resolve() for arg in args), short=short)

@@ -289,6 +289,22 @@ static bool check_first_wait(fdps_session *session) {
         !fdps_session_commit_field_wait(session, &rested) ||
         !rested || fdps_save_unit_hp(actor) != maximum / 2 + maximum / 5 || !(actor->flags & FDPS_SAVED_UNIT_ACTED))
         return SDL_SetError("Stationary wait did not recover one fifth of maximum HP");
+    session->rule_options.disable_rest_healing = 1;
+    *actor = before_rest;
+    if (!fdps_session_begin_field_route(session) || fdps_session_field_wait_recovers(session) ||
+        !fdps_session_commit_field_wait(session, &rested) || rested || fdps_save_unit_hp(actor) != maximum / 2 ||
+        !(actor->flags & FDPS_SAVED_UNIT_ACTED))
+        return SDL_SetError("Disabling wait recovery must still commit the action");
+    *actor = before_rest;
+    unsigned slots[FDPS_SAVE_ACTOR_CAPACITY];
+    const size_t count = fdps_session_field_round_rest_slots(session, slots);
+    const unsigned actor_slot = (unsigned)(actor - session->active.snapshot.actors);
+    for (size_t i = 0; i < count; ++i)
+        if (slots[i] == actor_slot) fdps_session_apply_field_round_rest(session, &slots[i], 1);
+    if (fdps_save_unit_hp(actor) != maximum / 2 + maximum / 5)
+        return SDL_SetError("Wait recovery option must preserve round recovery");
+    actor->flags |= FDPS_SAVED_UNIT_ACTED;
+    session->rule_options.disable_rest_healing = 0;
     puts("First action: 39 reachable cells, northwest is north then west, rollback and stationary recovery matched");
     return true;
 }
@@ -650,7 +666,7 @@ static bool check_first_computer_attack(fdps_session *session) {
         session->field_random_state != seed || SDL_memcmp(ally, &before_ally, sizeof(*ally)))
         return SDL_SetError("A vanished computer target consumed the route or random state");
     *opponent = before_opponent;
-    if (!fdps_session_commit_field_attack(session, &timing, &exchange, &elapsed)) return false;
+    if (!fdps_session_commit_field_attack(session, NULL, &exchange, &elapsed)) return false;
     if (ally->flags != before_ally.flags || ally->cell.x != 16 || ally->cell.y != 14 ||
         ally->bytes_03_04[0] != 0 || fdps_save_unit_hp(ally) != 4 || exchange.experience ||
         opponent->flags != 0 || fdps_save_unit_hp(opponent) ||
@@ -663,6 +679,21 @@ static bool check_first_computer_attack(fdps_session *session) {
     if (!finish_field_encounter(session, &exchange) || ally->flags != FDPS_SAVED_UNIT_ACTED)
         return SDL_SetError("The ally is marked after the collapse even when there is no experience");
     fdps_session_clear_field_actions(session);
+    fdps_combat_stats weak = fdps_save_unit_combat_stats(enemy);
+    const fdps_combat_stats original = weak;
+    weak.attack = 1;
+    fdps_save_set_unit_combat_stats(enemy, weak);
+    if (!fdps_session_begin_field_ai(session, 5, false, NULL) ||
+        fdps_session_target_pair(session, &attacker, &defender))
+        return SDL_SetError("Default AI must reject the low attack score");
+    fdps_session_cancel_route(session);
+    session->rule_options.ai_attack_high_defense = 1;
+    if (!fdps_session_begin_field_ai(session, 5, false, NULL) ||
+        !fdps_session_target_pair(session, &attacker, &defender) || attacker != enemy)
+        return SDL_SetError("High-defense AI option did not admit the low-score target");
+    fdps_session_cancel_route(session);
+    session->rule_options.ai_attack_high_defense = 0;
+    fdps_save_set_unit_combat_stats(enemy, original);
     if (!fdps_session_begin_field_ai(session, 5, false, NULL)) return false;
     if (fdps_session_route_cells(session, &path) != 2 || path[0].x != 16 || path[0].y != 17 ||
         !fdps_session_target_pair(session, &attacker, &defender) || attacker != enemy || defender != player)
@@ -736,6 +767,29 @@ static bool check_first_level(fdps_session *session, fdps_opening_scene *scene) 
         !fdps_opening_scene_experience(scene, 144, 80, 67, 0, pixels) ||
         !fdps_opening_scene_prepare_level(scene, &before, hero) ||
         !fdps_opening_scene_draw_level(scene, hero->icon_id, 0, pixels)) return false;
+    const fdps_saved_unit original_growth = *hero;
+    const uint32_t original_rng = session->field_random_state;
+    const fdps_base_stats initial = fdps_save_unit_base_stats(&before);
+    /* 参照安装版 MISC.VFS/FRILEVUP.DAT 的首行。 */
+    static const unsigned gains[][5] = {{6, 5, 3, 11, 4}, {5, 4, 2, 10, 3}, {4, 3, 2, 9, 3}};
+    for (int mode = FD_GROWTH_MAX; mode <= FD_GROWTH_MIN; ++mode) {
+        *hero = before;
+        session->field_random_state = seed;
+        session->rule_options.level_up_growth = mode;
+        const unsigned *gain = gains[mode - FD_GROWTH_MAX];
+        if (!fdps_session_apply_field_growth(session, 0, 67, &balance)) return false;
+        const fdps_base_stats grown = fdps_save_unit_base_stats(hero);
+        if (grown.attack != initial.attack + (int)gain[0] || grown.defense != initial.defense + (int)gain[1] ||
+            grown.accuracy != initial.accuracy + (int)gain[2] ||
+            fdps_save_unit_max_hp(hero) != fdps_save_unit_max_hp(&before) + gain[3] ||
+            fdps_save_unit_max_mp(hero) != fdps_save_unit_max_mp(&before) + gain[4] ||
+            fdps_save_unit_hp(hero) != 6 || fdps_save_unit_mp(hero) || hero->level != 2 ||
+            session->field_random_state != seed || hero->experience != before.experience || balance != 37)
+            return SDL_SetError("Fixed growth mode %d did not keep the field growth and RNG boundaries", mode);
+    }
+    *hero = original_growth;
+    session->field_random_state = original_rng;
+    session->rule_options.level_up_growth = FD_GROWTH_RANDOM;
     puts("First level-up: five original RNG draws, same base and derived stats, HP/MP unchanged");
     return true;
 }
@@ -870,7 +924,13 @@ static bool check_victory_story(fdps_session *session, fdps_opening_scene *scene
 }
 
 static bool run(fdps_disc *disc, const char *initial, const char *battle, const char *fields, const char *scroll) {
-    fdps_opening *opening = fdps_opening_begin(disc);
+    fdps_opening *custom = fdps_opening_begin(disc, false, false);
+    if (!custom) return false;
+    const fdps_saved_active_header options = fdps_opening_current(custom).scene->snapshot.header;
+    fdps_opening_close(custom);
+    if (options.battle_animations || options.show_terrain_info || !options.cd_music || !options.wave_effects)
+        return SDL_SetError("New-game presentation options must leave the audio flags enabled");
+    fdps_opening *opening = fdps_opening_begin(disc, true, true);
     if (!opening) return false;
     fdps_opening_scene *scene = fdps_opening_scene_create(disc);
     bool ok = false;

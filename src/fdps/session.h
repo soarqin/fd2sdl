@@ -2,6 +2,7 @@
 #define FDPS_SESSION_H
 
 #include "resume.h"
+#include "profile.h"
 
 typedef struct fdps_scene_route fdps_scene_route;
 enum { FDPS_EXPERIENCE_PER_LEVEL = 100, FDPS_PLAYER_SIDE = 2, FDPS_ATTACK_MAX_STRIKES = 2 };
@@ -14,6 +15,7 @@ typedef struct {
 /* 以 .disc 初始化，关闭会话后可沿用同一介质对象。 */
 typedef struct {
     fdps_disc *disc;
+    fdps_rule_options rule_options;
     fdps_resume_state active;
     fdps_manual_slot manual;
     unsigned loaded_slot;
@@ -361,6 +363,7 @@ fdps_field_attack_step fdps_session_field_attack_next(const fdps_session *sessio
 bool fdps_session_roll_field_attack(fdps_session *session, fdps_field_attack_step step, fdps_attack_hit *hit);
 bool fdps_session_commit_field_encounter(fdps_session *session, fdps_attack_animation *animation);
 /* 用已记录的演出间隔连续执行同一组攻防步骤。 */
+/* 简短模式传 NULL，在同一时钟内按完整的出手和反击顺序结算。 */
 bool fdps_session_commit_field_attack(fdps_session *session, const fdps_field_attack_timing *timing,
                                       fdps_attack_animation *animation, uint64_t *elapsed);
 /* 倒地、奖励和升级演出结束后，登记攻击者已行动。 */

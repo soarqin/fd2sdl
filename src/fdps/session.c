@@ -219,7 +219,8 @@ void fdps_session_close(fdps_session *session) {
     fdps_session_cancel(session);
     fdps_session_cancel_route(session);
     fdps_resume_close(&session->active);
-    *session = (fdps_session){.disc = session->disc, .field_random_state = session->field_random_state};
+    *session = (fdps_session){.disc = session->disc, .field_random_state = session->field_random_state,
+                              .rule_options = session->rule_options};
 }
 
 /* 自身作为目标时使用预定落点，确认前保留快照中的单位坐标。 */
@@ -597,14 +598,15 @@ bool fdps_session_commit_wait(fdps_session *session) {
 }
 
 /* sub_120D0 @0x120d0 在满血、中毒或行动受限时跳过回血演出。 */
-static bool field_wait_recovers(const fdps_scene_route *route, const fdps_saved_unit *actor) {
-    return route->length == 1 && !route->field_ai_wait_without_rest &&
+static bool field_wait_recovers(const fdps_session *session, const fdps_saved_unit *actor) {
+    const fdps_scene_route *route = session->route;
+    return !session->rule_options.disable_rest_healing && route->length == 1 && !route->field_ai_wait_without_rest &&
            fdps_save_unit_hp(actor) < fdps_save_unit_max_hp(actor) && !actor->poison_turns && !actor->action_lock;
 }
 
 bool fdps_session_field_wait_recovers(const fdps_session *session) {
     return fdps_session_can_commit_wait(session) &&
-           field_wait_recovers(session->route, &session->active.snapshot.actors[session->route->actor_index]);
+           field_wait_recovers(session, &session->active.snapshot.actors[session->route->actor_index]);
 }
 
 static void restore_field_wait_hp(fdps_saved_unit *actor) {
@@ -617,7 +619,7 @@ bool fdps_session_commit_field_wait(fdps_session *session, bool *restored_hp) {
     *restored_hp = false;
     if (!fdps_session_can_commit_wait(session)) return SDL_SetError("This route cannot be committed");
     fdps_saved_unit *actor = &session->active.snapshot.actors[session->route->actor_index];
-    const bool rest = field_wait_recovers(session->route, actor);
+    const bool rest = field_wait_recovers(session, actor);
     if (!recheck_route(session)) return false;
     commit_route(session, !fdps_session_field_ai_exits(session));
     if (rest) restore_field_wait_hp(actor);
@@ -1521,7 +1523,8 @@ static bool award_experience(const fdps_session *session, fdps_saved_unit *unit)
 
     unsigned experience = unit->experience + reward;
     if (experience >= FDPS_EXPERIENCE_PER_LEVEL) {
-        if (!fdps_resume_grow_level(session->disc, unit, session->learn_spells_on_level_up)) return false;
+        if (!fdps_resume_grow_level(session->disc, unit, session->learn_spells_on_level_up,
+                                    session->rule_options.level_up_growth)) return false;
         ++unit->level;
         experience = unit->level == CUSTOM_LEVEL_LIMIT ? 0 : experience - FDPS_EXPERIENCE_PER_LEVEL;
     }
@@ -1839,7 +1842,8 @@ bool fdps_session_apply_field_growth(fdps_session *session, unsigned actor, uint
     fdps_saved_unit *unit = &session->active.snapshot.actors[actor];
     if (!fdps_save_unit_hp(unit) || (unit->flags & FDPS_SAVED_UNIT_ABSENT) || unit->side != FDPS_PLAYER_SIDE)
         return SDL_SetError("The unit cannot receive field experience");
-    return fdps_resume_field_experience(session->disc, unit, amount, &session->field_random_state, balance);
+    return fdps_resume_field_experience(session->disc, unit, amount, &session->field_random_state,
+                                        session->rule_options.level_up_growth, balance);
 }
 
 bool fdps_session_commit_attack(fdps_session *session, fdps_attack_resolver resolve, void *userdata,
@@ -1919,16 +1923,16 @@ bool fdps_session_commit_field_encounter(fdps_session *session, fdps_attack_anim
 
 bool fdps_session_commit_field_attack(fdps_session *session, const fdps_field_attack_timing *timing,
                                       fdps_attack_animation *animation, uint64_t *elapsed) {
-    if (!timing || !timing->action[0] || !timing->action[1] || !animation || !elapsed)
-        return SDL_SetError("Original field attack replay requires SAF timing and animation output");
+    if (!animation || !elapsed || (timing && (!timing->action[0] || !timing->action[1])))
+        return SDL_SetError("Invalid field attack timing or output");
     if (!fdps_session_begin_field_attack(session)) return false;
     const uint32_t initial = session->field_random_state;
     const field_physical_attack *attack = session->route->field_attack;
     uint64_t advance = 0;
     for (fdps_field_attack_step step; (step = fdps_session_field_attack_next(session)) != FDPS_FIELD_ATTACK_DONE;) {
         uint64_t gap = 0;
-        if (step == FDPS_FIELD_STRIKE && attack->result.strikes) gap = timing->action[0] - 1u;
-        if (step == FDPS_FIELD_COUNTER) {
+        if (timing && step == FDPS_FIELD_STRIKE && attack->result.strikes) gap = timing->action[0] - 1u;
+        if (timing && step == FDPS_FIELD_COUNTER) {
             gap = attack->result.counterstrikes ? timing->action[1] - 1u :
                 (uint64_t)timing->action[0] + timing->settle - (attack->result.strikes == 1u);
         }
@@ -3378,7 +3382,8 @@ static bool select_field_ai_attack(const fdps_session *session, const fdps_saved
             const fdps_saved_unit *target = &snapshot->actors[targets[j]];
             const fdps_combat_stats defense = fdps_save_unit_combat_stats(target);
             int score = (int)stats.attack - defense.defense;
-            const unsigned grade = score > fdps_save_unit_hp(target) ? 18u : score > 2 ? 8u : 0u;
+            const unsigned grade = score > fdps_save_unit_hp(target) ? 18u :
+                                   session->rule_options.ai_attack_high_defense || score > 2 ? 8u : 0u;
             if (!grade || grade < best_grade) continue;
             if (grade == 18) score *= 2;
             /* sub_125C0 @0x125c0 只在相邻、可行动且最小射程不超过一格时计入反击。 */

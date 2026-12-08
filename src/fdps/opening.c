@@ -370,12 +370,14 @@ static fdps_opening *open_script(const fdps_disc *disc, const char *name) {
     return NULL;
 }
 
-fdps_opening *fdps_opening_begin(const fdps_disc *disc) {
+fdps_opening *fdps_opening_begin(const fdps_disc *disc, bool animations, bool terrain_info) {
     fdps_opening *opening = open_script(disc, "ICON00.DAT");
     if (!opening) return NULL;
     /* sub_2A2B0 @0x2a2b0 打开地形栏与 CD。sub_304E0 @0x304e0 初始化取样音效。 */
     fdps_saved_active_header *header = &opening->scene.snapshot.header;
-    header->battle_animations = header->show_terrain_info = header->cd_music = header->wave_effects = 1;
+    header->battle_animations = animations;
+    header->show_terrain_info = terrain_info;
+    header->cd_music = header->wave_effects = 1;
     if (first_member(opening) && enter_map(opening, 0)) return opening;
     fdps_opening_close(opening);
     return NULL;
@@ -853,13 +855,14 @@ bool fdps_opening_next(fdps_opening *opening, fdps_opening_step *step) {
     }
 }
 
-bool fdps_opening_stage26_award(fdps_opening *opening, uint32_t *random, fdps_saved_unit *before) {
+bool fdps_opening_stage26_award(fdps_opening *opening, uint32_t *random, fd_growth_mode mode,
+                                fdps_saved_unit *before) {
     if (opening->command.opcode != FDPS_ICON_BONUS_EXPERIENCE || !opening->stage26_sync)
         return SDL_SetError("No stage 26 experience award is pending");
     fdps_saved_unit *unit = &opening->scene.snapshot.actors[3];
     *before = *unit;
     uint8_t balance;
-    if (!fdps_resume_field_experience(opening->disc, unit, 99, random, &balance)) return false;
+    if (!fdps_resume_field_experience(opening->disc, unit, 99, random, mode, &balance)) return false;
     unit->experience = balance;
     return true;
 }

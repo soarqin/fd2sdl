@@ -1,5 +1,6 @@
 /* 无窗口设备的界面操作回归，实际 WGC 窗口另由 launcher_window 验证。 */
 #include "fd2/launcher.c"
+#include "launcher/setup.c"
 #include <assert.h>
 
 static fd2_folder_request *picker;
@@ -142,7 +143,8 @@ int main(void) {
     check_initial_language();
     fd2_settings_defaults();
     fd2_config_file config = {0};
-    setup ui = {.config = &config, .stick = -1};
+    const fd_setup_profile profile = fd2_setup_profile();
+    setup ui = {.profile = &profile, .config = &config, .stick = -1};
     assert(SDL_CreateWindowAndRenderer("controls", WIDTH, HEIGHT, SDL_WINDOW_HIDDEN, &ui.window, &ui.renderer));
     check_window_events(&ui);
     check_touch(&ui);
@@ -152,9 +154,9 @@ int main(void) {
     mouse_click(&ui, 755, ROW_Y + 10);
     assert(ui.page == VIDEO && fd2_get_settings()->window_scale == 4 && fd2_settings_gameplay_is_default());
     mouse_click(&ui, 710, 28);
-    assert(ui.traditional && !strcmp(SDL_GetWindowTitle(ui.window), window_titles[true]));
+    assert(ui.traditional && !strcmp(SDL_GetWindowTitle(ui.window), "FD2-SDL " FD2_VERSION " 啟動設定"));
     command(&ui, SDL_SCANCODE_F2, 0);
-    assert(!ui.traditional && !strcmp(SDL_GetWindowTitle(ui.window), window_titles[false]));
+    assert(!ui.traditional && !strcmp(SDL_GetWindowTitle(ui.window), "FD2-SDL " FD2_VERSION " 启动设置"));
     mouse_click(&ui, 40, 88 + SOUND * 43 + 10);
     ui.index = ui.count - 1;
     activate_row(&ui);

@@ -25,6 +25,8 @@
 #include "common/input/events.h"
 #include "launcher/folder.h"
 #include "launcher/setup_font.h"
+#include "fdps/setup.h"
+#include "fdps/input.h"
 #include "platform/host.h"
 #include <SDL3/SDL.h>
 #include <inttypes.h>
@@ -34,7 +36,6 @@
 enum { WIDTH = 840, HEIGHT = 532, FIRST_ROW = 89, ROW_STEP = 102, ROW_HEIGHT = 94,
        CHOOSE_X = 658, BUTTON_WIDTH = 126, FOOT = 476,
        MENU_Y = 110, MENU_WIDTH = 278, MENU_STEP = 44 };
-enum { RECHECK = FDPS_CD2_PATH + 1, CANCEL, SAVE, CONTROL_COUNT };
 enum { MENU_INTRO, MENU_PATHS, MENU_SNAPSHOT, MENU_NEW_GAME, MENU_CONTINUE, MENU_EXIT, MENU_COUNT };
 enum { TITLE_NEW_GAME, TITLE_LOAD, TITLE_CONTINUE, TITLE_EXIT, TITLE_ROWS };
 enum { TITLE_X = 119, TITLE_Y = 72, TITLE_STEP = 17, GAME_TICK_MS = 40, TITLE_FADE_FRAMES = 10,
@@ -59,12 +60,12 @@ enum { CD_WAV_Y = 310 };
 enum { SHOP_PREV_X = 552, SHOP_NEXT_X = 686, SHOP_OFFER_Y = 148, PREPARATION_ACTOR_Y = 244,
        SHOP_BUY_X = 28, SHOP_SELL_X = 162, RECOVERY_X = 296, PREPARATION_STEP = SHOP_SELL_X - SHOP_BUY_X };
 typedef enum {
-    DESKTOP_MENU, DESKTOP_TITLE, DESKTOP_PATHS, DESKTOP_CD_PREVIEW, DESKTOP_SNAPSHOT, DESKTOP_NEW_GAME, DESKTOP_CONTINUE,
+    DESKTOP_MENU, DESKTOP_TITLE, DESKTOP_CD_PREVIEW, DESKTOP_SNAPSHOT, DESKTOP_NEW_GAME, DESKTOP_CONTINUE,
     DESKTOP_PREPARATION, DESKTOP_SCENE, DESKTOP_SCENE_SAVE, DESKTOP_NEXT_STAGE, DESKTOP_ENDING, DESKTOP_OPENING,
     DESKTOP_VILLAGE
 } desktop_page;
 typedef enum {
-    DESKTOP_CLOSED, DESKTOP_ERROR, DESKTOP_BACK, DESKTOP_OPEN_PATHS, DESKTOP_PLAY_INTRO, DESKTOP_ATTRACT, DESKTOP_DEFEAT
+    DESKTOP_CLOSED, DESKTOP_ERROR, DESKTOP_OPEN_PATHS, DESKTOP_PLAY_INTRO, DESKTOP_ATTRACT, DESKTOP_DEFEAT
 } desktop_result;
 typedef enum {
     DESKTOP_FIRST_ENTRY, DESKTOP_RETURN, DESKTOP_REQUEST_INTRO, DESKTOP_REPLAY_INTRO, DESKTOP_ATTRACT_INTRO
@@ -339,6 +340,7 @@ typedef struct {
     Uint64 menu_entry_ns;
     fdps_frame_wait world_wait;
     fdps_game_clock clock;
+    int animation_speed;
     SDL_Scancode cursor_key;
     field_key_queue menu_input;
     size_t path_index;
@@ -470,10 +472,12 @@ typedef struct {
     SDL_Window *window;
     SDL_Renderer *renderer;
     SDL_Texture *font;
+    fd2_glsl *shader;
+    fdps_input input;
     SDL_Texture *tile_preview;
     SDL_Texture *scene_grid;
     fd_config_file *config;
-    fdps_paths *saved_paths;
+    const fdps_settings *settings;
     fdps_paths paths;
     fdps_disc disc;
     fdps_media_status media;
@@ -513,11 +517,14 @@ typedef struct {
     fdps_battle_phase music_phase;
     SDL_Scancode finish_key;
     bool traditional, done, phase_pending, enemy_phase, stage_victory, stage_outro_done, spell_menu;
-    bool campaign_ready;
+    bool campaign_ready, custom_gameplay;
     const char *message[2];
 } setup;
 
-static bool commit_original_duel(setup *ui, fdps_attack_animation *result);
+static bool commit_original_duel(setup *ui, fdps_attack_animation *result, bool short_battle);
+static bool finish_duel_presentation(setup *ui, const fdps_attack_animation *result, Uint64 now, Uint64 started);
+static bool start_physical_encounter(setup *ui, const fdps_saved_unit *attacker, const fdps_saved_unit *defender,
+                                      Uint64 started);
 static bool original_field_key(setup *ui, SDL_Scancode key);
 static void advance_game_clock(setup *ui, Uint64 now_ns);
 static void field_round_error(setup *ui);
@@ -554,25 +561,32 @@ static void message(setup *ui, const char *simplified, const char *traditional) 
 }
 
 static void update_title(setup *ui) {
-    if (ui->page == DESKTOP_MENU) SDL_SetWindowTitle(ui->window, "FDPS-SDL");
+    const char *title;
+    if (ui->page == DESKTOP_MENU) title = "FDPS-SDL";
     else if (ui->page == DESKTOP_SCENE)
-        SDL_SetWindowTitle(ui->window, tr(ui, "FDPS-SDL 战场状态", "FDPS-SDL 戰場狀態"));
+        title = tr(ui, "FDPS-SDL 战场状态", "FDPS-SDL 戰場狀態");
     else if (ui->page == DESKTOP_NEW_GAME)
-        SDL_SetWindowTitle(ui->window, tr(ui, "FDPS-SDL 新游戏", "FDPS-SDL 新遊戲"));
+        title = tr(ui, "FDPS-SDL 新游戏", "FDPS-SDL 新遊戲");
     else if (ui->page == DESKTOP_PREPARATION)
-        SDL_SetWindowTitle(ui->window, (ui->battle.heal_service.price || ui->battle.tavern_dialogue[0] ||
+        title = (ui->battle.heal_service.price || ui->battle.tavern_dialogue[0] ||
                                         ui->battle.promotion.min_level) ?
-                          tr(ui, "FDPS-SDL 战前准备", "FDPS-SDL 戰前準備") : "FDPS-SDL 商店");
+                          tr(ui, "FDPS-SDL 战前准备", "FDPS-SDL 戰前準備") : "FDPS-SDL 商店";
     else if (ui->page == DESKTOP_CONTINUE)
-        SDL_SetWindowTitle(ui->window, tr(ui, "FDPS-SDL 继续", "FDPS-SDL 繼續"));
+        title = tr(ui, "FDPS-SDL 继续", "FDPS-SDL 繼續");
     else if (ui->page == DESKTOP_NEXT_STAGE)
-        SDL_SetWindowTitle(ui->window, tr(ui, "FDPS-SDL 过关", "FDPS-SDL 過關"));
+        title = tr(ui, "FDPS-SDL 过关", "FDPS-SDL 過關");
     else if (ui->page == DESKTOP_ENDING)
-        SDL_SetWindowTitle(ui->window, tr(ui, "FDPS-SDL 播放过场", "FDPS-SDL 播放過場"));
+        title = tr(ui, "FDPS-SDL 播放过场", "FDPS-SDL 播放過場");
     else if (ui->page == DESKTOP_SNAPSHOT || ui->page == DESKTOP_SCENE_SAVE)
-        SDL_SetWindowTitle(ui->window, tr(ui, "FDPS-SDL 存档", "FDPS-SDL 存檔"));
-    else SDL_SetWindowTitle(ui->window, ui->page == DESKTOP_CD_PREVIEW ?
-        tr(ui, "FDPS-SDL CD 音轨", "FDPS-SDL CD 音軌") : tr(ui, "FDPS-SDL 路径设置", "FDPS-SDL 路徑設定"));
+        title = tr(ui, "FDPS-SDL 存档", "FDPS-SDL 存檔");
+    else title = ui->page == DESKTOP_CD_PREVIEW ?
+        tr(ui, "FDPS-SDL CD 音轨", "FDPS-SDL CD 音軌") : tr(ui, "FDPS-SDL 路径设置", "FDPS-SDL 路徑設定");
+    if (ui->custom_gameplay) {
+        char full[160];
+        SDL_snprintf(full, sizeof(full), "%s %s", title,
+                     tr(ui, "[自定义节奏与规则]", "[自訂節奏與規則]"));
+        SDL_SetWindowTitle(ui->window, full);
+    } else SDL_SetWindowTitle(ui->window, title);
 }
 
 static void fill(setup *ui, int x, int y, int w, int h, SDL_Color color) {
@@ -772,27 +786,6 @@ static bool draw_preparation(setup *ui) {
     return SDL_RenderPresent(ui->renderer);
 }
 
-static void draw_hdd(setup *ui, int y) {
-    char count[64];
-    SDL_snprintf(count, sizeof(count), "%u/%u %s", ui->media.hdd_files, (unsigned)FDPS_HDD_ASSET_COUNT,
-                 tr(ui, "必需文件", "必要檔案"));
-    text(ui, 172, y + 12, 450, ui->media.hdd_files == FDPS_HDD_ASSET_COUNT ? mint : alert, count);
-    if (ui->media.hdd_files == FDPS_HDD_ASSET_COUNT) return;
-    text(ui, 42, y + 58, 48, alert, tr(ui, "缺少", "缺少"));
-    int x = 89, line = y + 58;
-    for (size_t i = 0; i < FDPS_HDD_ASSET_COUNT; ++i) {
-        if (ui->media.hdd_file_present[i]) continue;
-        const char *name = fdps_hdd_assets[i];
-        int width = (int)SDL_strlen(name) * 8;
-        if (x + width > CHOOSE_X - 12) {
-            x = 89;
-            line += 16;
-        }
-        text(ui, x, line, width, muted, name);
-        x += width + 16;
-    }
-}
-
 static const char *pack_label(const setup *ui, fdps_disc_result status) {
     switch (status) {
     case FDPS_DISC_OK: return tr(ui, "PACK.VFS 已验证", "PACK.VFS 已驗證");
@@ -818,12 +811,29 @@ static void draw_cd(setup *ui, int disc, int y) {
         text(ui, 300, y + 58, 330, muted, tr(ui, "缺失的音轨将静音播放", "缺少的音軌將靜音播放"));
 }
 
-static bool can_save(const setup *ui) {
-    return ui->config->path && !ui->config->unreadable;
-}
-
 static bool intro_available(const setup *ui) {
     return ui->media.hdd_files == FDPS_HDD_ASSET_COUNT && ui->media.cd[ui->menu_disc - 1].opening_pair_present;
+}
+
+static SDL_RendererLogicalPresentation scale_mode(const fdps_settings *settings) {
+    static const SDL_RendererLogicalPresentation modes[] = {
+        SDL_LOGICAL_PRESENTATION_INTEGER_SCALE, SDL_LOGICAL_PRESENTATION_LETTERBOX, SDL_LOGICAL_PRESENTATION_STRETCH
+    };
+    return modes[settings->scale_mode];
+}
+
+static int logical_height(const fdps_settings *settings) {
+    return settings->aspect_4_3 ? 240 : VGA_H;
+}
+
+static SDL_ScaleMode pixel_filter(const fdps_settings *settings) {
+    return settings->filter == FD_FILTER_LINEAR ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
+}
+
+static bool init_game_view(setup *ui, fd_vga_core *view) {
+    if (fd_vga_core_init(view, ui->renderer, ui->shader, pixel_filter(ui->settings)) != 0) return false;
+    view->shader_borrowed = ui->shader != NULL;
+    return true;
 }
 
 static bool menu_enabled(const setup *ui, int action) {
@@ -931,10 +941,10 @@ static bool can_start_enemy_phase(const setup *ui) {
     return (uses_configured_enemy(ui) || (ui->rules && ui->rules->choose_enemy_action)) && scene_round_ready(ui, true);
 }
 
-static SDL_Texture *create_scene_texture(SDL_Renderer *renderer, SDL_TextureAccess access, int width, int height) {
-    SDL_Texture *texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, access, width, height);
+static SDL_Texture *create_scene_texture(const setup *ui, SDL_TextureAccess access, int width, int height) {
+    SDL_Texture *texture = SDL_CreateTexture(ui->renderer, SDL_PIXELFORMAT_RGBA32, access, width, height);
     if (!texture) return NULL;
-    if (!SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST) ||
+    if (!SDL_SetTextureScaleMode(texture, pixel_filter(ui->settings)) ||
         !SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND)) {
         SDL_DestroyTexture(texture);
         return NULL;
@@ -964,7 +974,7 @@ static bool draw_tile_preview(setup *ui, const fdps_tile_preview *tile, int x, i
     if (!tile) return true;
     const int side = FDPS_TILE_PREVIEW_SIDE;
     if (!ui->tile_preview) {
-        ui->tile_preview = create_scene_texture(ui->renderer, SDL_TEXTUREACCESS_STATIC, side, side);
+        ui->tile_preview = create_scene_texture(ui, SDL_TEXTUREACCESS_STATIC, side, side);
         if (!ui->tile_preview) return false;
     }
     const int size = scale * side;
@@ -1072,7 +1082,7 @@ static void draw_actor_marker(setup *ui, const fdps_saved_unit *actor, int x, in
 
 static bool draw_scene_cells(setup *ui, fdps_grid_view view, scene_position position) {
     if (!ui->scene_grid) {
-        ui->scene_grid = create_scene_texture(ui->renderer, SDL_TEXTUREACCESS_STREAMING,
+        ui->scene_grid = create_scene_texture(ui, SDL_TEXTUREACCESS_STREAMING,
                                               SCENE_COLUMNS * SCENE_CELL, SCENE_ROWS * SCENE_CELL);
         if (!ui->scene_grid) return false;
     }
@@ -1689,11 +1699,15 @@ static bool draw_cd_preview(setup *ui) {
 
 static bool draw_ending(setup *ui) {
     scene_ending *ending = ui->ending;
+    const fd_vga_core *view = &ending->view;
+#ifdef FD2_DESKTOP_GLSL
+    if (ending->original && ui->shader)
+        return fd_vga_glsl_upload(ui->shader, view->framebuffer, view->dac, 3);
+#endif
     if (!ending->texture) {
-        ending->texture = create_scene_texture(ui->renderer, SDL_TEXTUREACCESS_STREAMING, VGA_W, VGA_H);
+        ending->texture = create_scene_texture(ui, SDL_TEXTUREACCESS_STREAMING, VGA_W, VGA_H);
         if (!ending->texture) return false;
     }
-    const fd_vga_core *view = &ending->view;
     uint8_t colors[256][4];
     for (size_t i = 0; i < SDL_arraysize(colors); ++i) {
         SDL_memcpy(colors[i], view->dac + 3 * i, 3);
@@ -1800,13 +1814,30 @@ static Uint64 next_game_tick_ns(const fdps_game_clock *clock, Uint64 now_ns) {
     return clock->last_tick_ns + (elapsed_game_ticks(clock, now_ns) + 1u) * FIELD_TICK_NS;
 }
 
+static Uint64 animation_duration(const original_field *field, Uint64 duration) {
+    const int speed = field->animation_speed;
+    return speed && speed != 100 ? (duration * 100 + (unsigned)speed / 2) / (unsigned)speed : duration;
+}
+
+static unsigned glyph_time(const setup *ui) {
+    static const unsigned costs[] = {410, 205, 0};
+    return costs[ui->settings->text_speed];
+}
+
 static Uint64 next_field_tick_ms(const original_field *field, Uint64 now) {
-    return SDL_NS_TO_MS(next_game_tick_ns(&field->clock, SDL_MS_TO_NS(now)) + SDL_NS_PER_MS - 1u);
+    const Uint64 ns = SDL_MS_TO_NS(now);
+    const Uint64 tick = field->animation_speed == 100 ? next_game_tick_ns(&field->clock, ns) :
+                        ns + animation_duration(field, FIELD_TICK_NS);
+    return SDL_NS_TO_MS(tick + SDL_NS_PER_MS - 1u);
 }
 
 /* sub_2BEB0 @0x2bf35 比较上次等待值，退出等待时才读取并保存当前时钟。 */
 static Uint64 field_present_ready(const original_field *field, fdps_frame_wait *wait, Uint64 presented_ns) {
     const Uint64 clock = raster_tick(field, presented_ns);
+    if (field->animation_speed != 100) {
+        *wait = (fdps_frame_wait){.tick = clock, .pending = true};
+        return presented_ns + animation_duration(field, FIELD_TICK_NS);
+    }
     wait->pending = clock == wait->tick;
     if (wait->pending) return next_game_tick_ns(&field->clock, presented_ns);
     wait->tick = clock;
@@ -2152,7 +2183,7 @@ static bool compose_original_field(setup *ui, Uint64 now, bool presenting, Uint6
         if (!fdps_opening_scene_publish_page(field->scene, field->view.framebuffer, &glyphs)) return false;
         if (presenting) {
             const unsigned portrait_us = loss_text && defeat->portrait_drawn ? 0u : 4770u;
-            const Uint64 copied = started + SDL_US_TO_NS(portrait_us + 410u * glyphs);
+            const Uint64 copied = started + SDL_US_TO_NS(portrait_us + glyph_time(ui) * glyphs);
             wait_field_until(copied);
             if (world_copy) *world_copy = copied;
         }
@@ -2891,10 +2922,12 @@ static bool draw(setup *ui, Uint64 now) {
                              field_page || duel_page || ui->disc_prompt;
     if (ui->title && ui->title->sized != native_size) {
         int width = native_size ? VGA_W : WIDTH;
-        int height = native_size ? VGA_H : HEIGHT;
-        if (!SDL_SetRenderLogicalPresentation(ui->renderer, width, height, SDL_LOGICAL_PRESENTATION_LETTERBOX) ||
-            !SDL_SetWindowSize(ui->window, native_size ? 2 * width : width, native_size ? 2 * height : height))
-            return false;
+        int height = native_size ? logical_height(ui->settings) : HEIGHT;
+        int scale = native_size ? ui->settings->window_scale : 1;
+        SDL_RendererLogicalPresentation mode = native_size ? scale_mode(ui->settings) : SDL_LOGICAL_PRESENTATION_LETTERBOX;
+        if (!SDL_SetRenderLogicalPresentation(ui->renderer, width, height, mode) ||
+            (!(SDL_GetWindowFlags(ui->window) & SDL_WINDOW_FULLSCREEN) &&
+             !SDL_SetWindowSize(ui->window, scale * width, scale * height))) return false;
         ui->title->sized = native_size;
     }
     if (title_page) return draw_original_title(ui->title);
@@ -2954,6 +2987,11 @@ static bool draw(setup *ui, Uint64 now) {
     }
     if (field_page) return draw_original_field(ui, now);
     if (duel_page) {
+#ifdef FD2_DESKTOP_GLSL
+        if (ui->shader) {
+            if (!fd_vga_glsl_upload(ui->shader, ui->phase->pixels, &ui->phase->colors[0][0], 4)) return false;
+        } else
+#endif
         if (!SDL_RenderTexture(ui->renderer, ui->phase->texture, NULL, NULL) || !SDL_RenderPresent(ui->renderer))
             return false;
         original_duel *duel = ui->phase->duel;
@@ -2993,46 +3031,7 @@ static bool draw(setup *ui, Uint64 now) {
     if (ui->page == DESKTOP_SNAPSHOT || snapshot_starts_scene(ui) || ui->page == DESKTOP_SCENE ||
         ui->page == DESKTOP_SCENE_SAVE || ui->page == DESKTOP_NEXT_STAGE)
         return draw_snapshot(ui);
-    fill(ui, 0, 0, WIDTH, HEIGHT, canvas);
-    fd_setup_text(ui->renderer, ui->font, 27, 20, 163, 2, ink, tr(ui, "游戏资源", "遊戲資源"));
-    text(ui, 193, 28, 212, muted, "FDPS-SDL");
-    text(ui, 29, 61, 606, muted, tr(ui, "默认从安装目录查找 cd1 和 cd2", "預設從安裝目錄尋找 cd1 和 cd2"));
-    button(ui, 686, 22, 126, tr(ui, "繁體中文", "简体中文"), panel, ink);
-    fill(ui, 28, 82, WIDTH - 56, 1, rule);
-    const char *const labels[] = {tr(ui, "安装目录", "安裝目錄"), "CD1", "CD2"};
-    for (int i = FDPS_HDD_PATH; i <= FDPS_CD2_PATH; ++i) {
-        int y = FIRST_ROW + i * ROW_STEP;
-        fill(ui, 28, y, WIDTH - 56, ROW_HEIGHT, i == ui->selected ? highlight : panel);
-        if (i == ui->selected) fill(ui, 28, y, 3, ROW_HEIGHT, gold);
-        text(ui, 42, y + 12, 114, ink, labels[i]);
-        path_text(ui, 42, y + 35, CHOOSE_X - 54, ui->disc.roots[i]);
-        if (i == FDPS_HDD_PATH) draw_hdd(ui, y);
-        else draw_cd(ui, i, y);
-        button(ui, CHOOSE_X, y + 9, BUTTON_WIDTH, tr(ui, "选择目录", "選擇目錄"), canvas, ink);
-        if ((i == FDPS_CD1_PATH && *ui->paths.cd1_dir) || (i == FDPS_CD2_PATH && *ui->paths.cd2_dir))
-            button(ui, CHOOSE_X, y + 46, BUTTON_WIDTH, tr(ui, "使用默认", "使用預設"), canvas, ink);
-    }
-    text(ui, 28, 404, 120, muted, tr(ui, "存档路径", "存檔路徑"));
-    path_text(ui, 152, 404, 656, fdps_save_path(&ui->paths));
-    fill(ui, 0, 425, WIDTH, HEIGHT - 425, footer);
-    fill(ui, 28, 461, WIDTH - 56, 1, rule);
-    const char *notice = ui->message[ui->traditional];
-    if (!notice && ui->config->unreadable) notice = tr(ui, "无法读取配置，修改无法保存", "無法讀取設定檔，修改無法儲存");
-    if (!notice && !ui->config->path) notice = tr(ui, "未启用配置文件", "未啟用設定檔");
-    text(ui, 28, 436, 784, notice ? alert : muted, notice ? notice :
-         tr(ui, "Tab 或方向键选择   Enter 确定   Delete 恢复默认",
-                "Tab 或方向鍵選擇   Enter 確定   Delete 恢復預設"));
-    const char *const actions[] = {tr(ui, "重新检查", "重新檢查"), tr(ui, "取消", "取消"),
-                                  tr(ui, "保存设置", "儲存設定")};
-    bool writable = can_save(ui);
-    for (int i = RECHECK; i <= SAVE; ++i) {
-        int x = foot_x[i - RECHECK];
-        SDL_Color bg = i == SAVE && writable ? mint : panel;
-        SDL_Color fg = i != SAVE ? ink : writable ? canvas : muted;
-        button(ui, x, FOOT, BUTTON_WIDTH, actions[i - RECHECK], bg, fg);
-        if (i == ui->selected) fill(ui, x, FOOT + 25, BUTTON_WIDTH, 3, gold);
-    }
-    return SDL_RenderPresent(ui->renderer);
+    return SDL_SetError("Unknown desktop page");
 }
 
 static bool inspect(setup *ui, const fdps_paths *paths) {
@@ -3044,40 +3043,6 @@ static bool inspect(setup *ui, const fdps_paths *paths) {
     ui->paths = *paths;
     message(ui, NULL, NULL);
     return true;
-}
-
-static void change_directory(setup *ui, const char *path) {
-    fdps_paths candidate = ui->paths;
-    if (!fdps_paths_set_directory(&candidate, ui->selected, path) || !inspect(ui, &candidate))
-        message(ui, "无法使用所选目录", "無法使用所選目錄");
-}
-
-static void check_again(setup *ui) {
-    if (!inspect(ui, &ui->paths)) message(ui, "无法检查当前路径", "無法檢查目前路徑");
-}
-
-static void choose_directory(setup *ui) {
-    ui->picker = fd2_folder_open(ui->window, FD2_PICK_DIRECTORY, ui->disc.roots[ui->selected]);
-    if (!ui->picker) message(ui, "无法打开目录选择器", "無法開啟目錄選擇器");
-}
-
-static void close_paths(setup *ui) {
-    ui->result = DESKTOP_BACK;
-    ui->done = true;
-}
-
-static void save(setup *ui) {
-    if (!can_save(ui)) return;
-    fd2_replace_result result = fdps_paths_write(ui->config, &ui->paths);
-    /* 目录同步失败时，配置文件也已完成替换。 */
-    if (result != FD2_REPLACE_FAILED) *ui->saved_paths = ui->paths;
-    if (result == FD2_REPLACE_OK) {
-        close_paths(ui);
-    } else {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", SDL_GetError());
-        if (result == FD2_REPLACE_UNSYNCED) message(ui, "已保存，目录同步失败", "已儲存，目錄同步失敗");
-        else message(ui, "无法写入配置，请检查保存路径", "無法寫入設定檔，請檢查儲存路徑");
-    }
 }
 
 static void toggle_language(setup *ui) {
@@ -3287,7 +3252,7 @@ static original_title *load_original_title(setup *ui, title_loop *loop) {
         title->choices.info.width > VGA_W - TITLE_X ||
         title->choices.info.height > VGA_H - TITLE_Y - (TITLE_ROWS - 1) * TITLE_STEP ||
         title->choices.info.frames < TITLE_ROWS * 3 ||
-        fd_vga_core_init(&title->view, ui->renderer, NULL, SDL_SCALEMODE_NEAREST) != 0) goto fail;
+        !init_game_view(ui, &title->view)) goto fail;
     for (size_t i = 0; i < VGA_PALETTE_SIZE; ++i)
         if (palette[i] > 63) goto fail;
     if (fdps_cel_decode(&title->board, 0, title->view.framebuffer, VGA_STRIDE,
@@ -3365,13 +3330,14 @@ static bool start_scene_saf(setup *ui, const uint8_t *palette, bool over_grid) {
         phase->origin = -FDPS_TILE_PREVIEW_SIDE;
         build_phase_background(&ui->session, phase);
     }
-    phase->texture = create_scene_texture(ui->renderer, SDL_TEXTUREACCESS_STREAMING, VGA_W, VGA_H);
+    phase->texture = create_scene_texture(ui, SDL_TEXTUREACCESS_STREAMING, VGA_W, VGA_H);
     if (!phase->texture) return false;
     fdps_saf_frame frame;
     if (fdps_saf_read_frame(&phase->clips[0], 0, &frame) != 0) return SDL_SetError("Cannot read the initial SAF frame");
     return upload_phase_frame(phase, &phase->clips[0], &frame) && ensure_desktop_audio(ui) &&
         fdps_saf_playback_start(&phase->playback, ui->cd.audio, phase->clips, phase->clip_count,
-                                DESKTOP_SAF_FPS, 1.0f, &frame);
+                                (uint32_t)SDL_max(1, DESKTOP_SAF_FPS * ui->settings->animation_speed / 100),
+                                1.0f, &frame);
 }
 
 static bool start_grid_saf(setup *ui, const char *name, scene_phase_kind kind) {
@@ -3423,7 +3389,7 @@ static bool load_duel_palette_and_bars(setup *ui, install_archive *misc) {
             for (unsigned c = 0; c < 3; ++c) phase->colors[i][c] = fd2_pal_expand6(palette[3 * i + c]);
             phase->colors[i][3] = 255;
         }
-        phase->texture = create_scene_texture(ui->renderer, SDL_TEXTUREACCESS_STREAMING, VGA_W, VGA_H);
+        phase->texture = create_scene_texture(ui, SDL_TEXTUREACCESS_STREAMING, VGA_W, VGA_H);
         ok = phase->texture && ensure_desktop_audio(ui);
     }
     SDL_free(palette);
@@ -3434,6 +3400,12 @@ static bool load_duel_palette_and_bars(setup *ui, install_archive *misc) {
 static bool show_original_duel_palette(setup *ui) {
     scene_phase *phase = ui->phase;
     phase->duel->await_retrace = true;
+#ifdef FD2_DESKTOP_GLSL
+    if (ui->shader) {
+        SDL_memcpy(phase->pixels, ui->field.view.framebuffer, sizeof(phase->pixels));
+        return true;
+    }
+#endif
     return upload_indexed_texture(phase->texture, ui->field.view.framebuffer, phase->colors, VGA_W, VGA_H);
 }
 
@@ -4087,7 +4059,7 @@ static bool load_scene_dialogue(setup *ui, const fdps_dialogue_ref *ref, scene_d
     }
     if (!close_install_archive(&archive) && ok) ok = SDL_SetError("Cannot close FIELD.VFS");
     if (ok && dialogue.next.word != FDPS_TEXT_END) {
-        dialogue.texture = create_scene_texture(ui->renderer, SDL_TEXTUREACCESS_STREAMING, DIALOGUE_W, DIALOGUE_H);
+        dialogue.texture = create_scene_texture(ui, SDL_TEXTUREACCESS_STREAMING, DIALOGUE_W, DIALOGUE_H);
         ok = dialogue.texture && upload_dialogue_page(&dialogue);
     }
     if (ok && dialogue.texture) ui->dialogue = dialogue;
@@ -4303,25 +4275,12 @@ static bool poll_scene_phase(setup *ui) {
                     ui->field.frame.mode = FDPS_FIELD_PHASE;
                 }
                 SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field spell committed");
-            } else if (!commit_original_duel(ui, &result)) {
+            } else if (!commit_original_duel(ui, &result, false)) {
                 phase_error(ui, kind);
                 return true;
             }
             if (!stop_scene_phase(ui)) phase_error(ui, kind);
-            else {
-                field_reward *reward = &ui->field.reward;
-                reward->actor = result.experience_actor;
-                reward->amount = result.experience;
-                reward->loot_actor = result.loot_actor;
-                reward->loot_count = fdps_session_field_loot(&ui->session, reward->loot);
-                /* sub_18D60 @0x18d60 从战斗画面返回时重新写入战场基色。 */
-                fd_vga_core_set_palette(&ui->field.view, ui->session.active.palette);
-                SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field encounter finished tick=%" PRIu64, now);
-                if (!begin_field_fall(ui, started) || (!ui->field.fall && !begin_field_reward(ui, now, started))) {
-                    ui->result = DESKTOP_ERROR;
-                    ui->done = true;
-                }
-            }
+            else finish_duel_presentation(ui, &result, now, started);
         } else if (!(spell ? advance_original_spell_duel(ui) : advance_original_duel(ui))) phase_error(ui, kind);
         else {
             /* sub_30790 @0x30790 用同一个 25 Hz 时钟推进战斗演出和随机流。 */
@@ -4516,7 +4475,7 @@ static bool initialize_original_field(setup *ui, const fdps_resume_state *state,
     if (!field->scene) {
         field->scene = fdps_opening_scene_create(&ui->disc);
         if (!field->scene || (title_resume && !fdps_opening_scene_seed_title_resume(field->scene, state)) ||
-            fd_vga_core_init(&field->view, ui->renderer, NULL, SDL_SCALEMODE_NEAREST) != 0) return false;
+            !init_game_view(ui, &field->view)) return false;
     }
     fd_vga_core_set_palette(&field->view, state->palette);
     const fdps_saved_cell camera = state->snapshot.header.camera;
@@ -4980,7 +4939,7 @@ static bool start_scene_ending(setup *ui, const fdps_cutscene *cut, bool origina
                      ui->field.clock.ticks, ui->session.field_random_state);
     }
     if (!open_ending_media(ending, &ui->disc, cut)) return false;
-    ending->texture = create_scene_texture(ui->renderer, SDL_TEXTUREACCESS_STREAMING, VGA_W, VGA_H);
+    ending->texture = create_scene_texture(ui, SDL_TEXTUREACCESS_STREAMING, VGA_W, VGA_H);
     if (!ending->texture || !ensure_desktop_audio(ui) || !fdps_fmv_start(&ending->playback, ui->cd.audio))
         return false;
     SDL_LogDebug(SDL_LOG_CATEGORY_AUDIO, "FDPS FMV audio source %s/%s",
@@ -5173,10 +5132,7 @@ static bool poll_picker(setup *ui) {
                 snapshot_status(ui, snapshot_load_error(ui), true);
             else if (!ui->disc_prompt) commit_snapshot(ui);
         }
-    } else if (*request->error) {
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", request->error);
-        message(ui, "目录选择失败", "選擇目錄失敗");
-    } else if (*request->path) change_directory(ui, request->path);
+    }
     fd2_folder_release(request);
     return true;
 }
@@ -5356,7 +5312,7 @@ static bool confirm_scene_target(setup *ui) {
     if (field_attack && !resolve && !session->stat_attacks) {
         const fdps_saved_unit *attacker, *defender;
         if (!fdps_session_target_pair(session, &attacker, &defender) ||
-            !prepare_original_duel(ui, attacker, defender, SDL_GetTicksNS()))
+            !start_physical_encounter(ui, attacker, defender, SDL_GetTicksNS()))
             phase_error(ui, SCENE_PHASE_ATTACK);
         return true;
     }
@@ -5523,7 +5479,8 @@ static bool commit_scene_wait(setup *ui) {
         SDL_memcpy(movement.cells, cells, length * sizeof(*cells));
         movement.actor = fdps_session_actor_at(&ui->session, cells[length - 1].x, cells[length - 1].y);
         movement.length = length;
-        movement.duration = SDL_min((length - 1) * SCENE_MOVE_STEP_MS, (size_t)SCENE_MOVE_MAX_MS);
+        movement.duration = animation_duration(&ui->field, SDL_min((length - 1) * SCENE_MOVE_STEP_MS,
+                                                                  (size_t)SCENE_MOVE_MAX_MS));
     }
     if (fdps_session_commit_wait(&ui->session)) {
         movement.start = SDL_GetTicks();
@@ -6135,10 +6092,13 @@ static void advance_game_clock(setup *ui, Uint64 now_ns) {
     clock->ticks += ticks;
 }
 
-static bool commit_original_duel(setup *ui, fdps_attack_animation *result) {
+static bool commit_original_duel(setup *ui, fdps_attack_animation *result, bool short_battle) {
     fdps_session *session = &ui->session;
     const fdps_saved_unit *mover = route_mover(session);
-    if (!fdps_session_commit_field_encounter(session, result)) return false;
+    if (short_battle) {
+        uint64_t elapsed;
+        if (!fdps_session_commit_field_attack(session, NULL, result, &elapsed)) return false;
+    } else if (!fdps_session_commit_field_encounter(session, result)) return false;
     ui->field.frame.walking = NULL;
     if (ui->field.round) {
         ui->field.frame.mode = FDPS_FIELD_PHASE;
@@ -6149,6 +6109,32 @@ static bool commit_original_duel(setup *ui, fdps_attack_animation *result) {
         queue_cell_event(ui, mover);
     }
     return true;
+}
+
+static bool finish_duel_presentation(setup *ui, const fdps_attack_animation *result, Uint64 now, Uint64 started) {
+    field_reward *reward = &ui->field.reward;
+    reward->actor = result->experience_actor;
+    reward->amount = result->experience;
+    reward->loot_actor = result->loot_actor;
+    reward->loot_count = fdps_session_field_loot(&ui->session, reward->loot);
+    /* sub_18D60 @0x18d60 从战斗画面返回时重新写入战场基色。 */
+    fd_vga_core_set_palette(&ui->field.view, ui->session.active.palette);
+    SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field encounter finished tick=%" PRIu64, now);
+    if (begin_field_fall(ui, started) && (ui->field.fall || begin_field_reward(ui, now, started))) return true;
+    ui->result = DESKTOP_ERROR;
+    ui->done = true;
+    return false;
+}
+
+static bool start_physical_encounter(setup *ui, const fdps_saved_unit *attacker, const fdps_saved_unit *defender,
+                                      Uint64 started) {
+    if (ui->session.active.snapshot.header.battle_animations != 0)
+        return prepare_original_duel(ui, attacker, defender, started);
+    /* 简短演出仍按同一命中、反击、经验和掉落顺序提交。 */
+    advance_game_clock(ui, started);
+    fdps_attack_animation result;
+    if (!commit_original_duel(ui, &result, true)) return false;
+    return finish_duel_presentation(ui, &result, SDL_GetTicks(), 0);
 }
 
 static void field_round_error(setup *ui) {
@@ -6562,7 +6548,7 @@ next_action:
             const int dx = (int)defender->cell.x - from.x, dy = (int)defender->cell.y - from.y;
             field->frame.facing = SDL_abs(dx) > SDL_abs(dy) ? (dx > 0 ? 3 : 1) : (dy < 0 ? 2 : 0);
             const Uint64 focus_done = world_raster_start(round->world_draw_ns);
-            round->attack_ready_ns = focus_done + SDL_MS_TO_NS(100);
+            round->attack_ready_ns = focus_done + animation_duration(field, SDL_MS_TO_NS(100));
             SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION,
                          "FDPS field AI attack unit=%u landing=(%u,%u) target=%u tick=%" PRIu64
                          " focus_done_ns=%" PRIu64 " ready_ns=%" PRIu64,
@@ -6573,7 +6559,7 @@ next_action:
             return false;
         } else {
             round->action = FIELD_AI_IDLE;
-            if (!prepare_original_duel(ui, attacker, defender, world_raster_start(round->attack_ready_ns)))
+            if (!start_physical_encounter(ui, attacker, defender, world_raster_start(round->attack_ready_ns)))
                 phase_error(ui, SCENE_PHASE_ATTACK);
         }
         return true;
@@ -7023,7 +7009,7 @@ static bool advance_field_march(setup *ui, Uint64 now, bool *redraw) {
             /* sub_14AB0 @0x14c1a 写完答复才停留，sub_1FD80 @0x1fd80 每字约 410 µs。 */
             const Uint64 started = world_raster_start(march->next_draw_ns);
             const unsigned glyphs = fdps_opening_scene_draw_reply(field->scene, field->view.framebuffer);
-            const Uint64 written = started + SDL_US_TO_NS(glyphs * 410u);
+            const Uint64 written = started + SDL_US_TO_NS(glyph_time(ui) * glyphs);
             wait_field_until(written);
             march->step = FIELD_MARCH_REPLY;
             march->next_draw_ns = written + SDL_US_TO_NS(FIELD_MARCH_REPLY_US);
@@ -7536,7 +7522,7 @@ static bool advance_original_field(setup *ui, Uint64 now) {
             return true;
         }
         const bool handled = confirm_scene_target(ui);
-        if (!ui->session.route) {
+        if (!ui->session.route && view->mode == FDPS_FIELD_TARGET) {
             view->walking = NULL;
             view->mode = FDPS_FIELD_FREE;
             place_field_camera(ui, fdps_session_cursor(&ui->session));
@@ -8140,7 +8126,7 @@ static bool start_script(setup *ui, fdps_opening *script, opening_flow flow) {
     opening->flow = flow;
     /* sub_31210 @0x31210 在进下一关序章前暂时关闭地形栏，sub_1E3F0 对回合事件做同样处理。 */
     opening->terrain_hud = !ui->village && flow != FIELD_EVENT;
-    if (fd_vga_core_init(&opening->view, ui->renderer, NULL, SDL_SCALEMODE_NEAREST) != 0) {
+    if (!init_game_view(ui, &opening->view)) {
         close_opening(opening);
         return false;
     }
@@ -8166,7 +8152,8 @@ static bool start_script(setup *ui, fdps_opening *script, opening_flow flow) {
 }
 
 static bool start_opening(setup *ui) {
-    return start_script(ui, fdps_opening_begin(&ui->disc), OPEN_BATTLE);
+    return start_script(ui, fdps_opening_begin(&ui->disc, !ui->settings->new_game_battle_effect,
+                                                ui->settings->new_game_info_board), OPEN_BATTLE);
 }
 
 static bool start_field_victory(setup *ui) {
@@ -9377,7 +9364,7 @@ static bool wait_opening_page(setup *ui, bool *redraw) {
     unsigned portrait_us = 0;
     if (opening->dialogue.opens_panel)
         portrait_us = opening->dialogue.focus.view.scene ? 4770u : 9980u;
-    opening->copy_ns = started + SDL_US_TO_NS(portrait_us + 410u * glyphs);
+    opening->copy_ns = started + SDL_US_TO_NS(portrait_us + glyph_time(ui) * glyphs);
     wait_field_until(opening->copy_ns);
     opening->dialogue_step = OPENING_WAIT_PAGE;
     /* sub_203D0 @0x203d0 最多提交 100 帧，最后一帧也要等到游戏时钟完成等待。 */
@@ -9538,7 +9525,8 @@ static bool draw_opening_award(setup *ui, Uint64 now, bool *finished) {
     if (opening->award_frame == FIELD_EXPERIENCE_TICKS && !opening->award_level) {
         fdps_saved_unit before;
         const uint32_t random = ui->session.field_random_state;
-        if (!fdps_opening_stage26_award(opening->script, &ui->session.field_random_state, &before)) return false;
+        if (!fdps_opening_stage26_award(opening->script, &ui->session.field_random_state,
+                                        ui->session.rule_options.level_up_growth, &before)) return false;
         if (before.level != unit->level) {
             if (!play_field_level_sample(ui, now, &opening->award_audio_until) ||
                 !fdps_opening_scene_prepare_level(opening->scene, &before, unit)) return false;
@@ -9844,39 +9832,6 @@ static bool menu_event(setup *ui, const SDL_Event *event) {
     return true;
 }
 
-static void activate(setup *ui) {
-    if (ui->selected == RECHECK) check_again(ui);
-    else if (ui->selected == CANCEL) close_paths(ui);
-    else if (ui->selected == SAVE) save(ui);
-    else choose_directory(ui);
-}
-
-static void click(setup *ui, float x, float y) {
-    if (x >= 686 && x < 812 && y >= 22 && y < 50) toggle_language(ui);
-    if (y >= FOOT && y < FOOT + 28) {
-        for (int i = RECHECK; i <= SAVE; ++i) {
-            int left = foot_x[i - RECHECK];
-            if (x < left || x >= left + BUTTON_WIDTH) continue;
-            ui->selected = i;
-            activate(ui);
-            break;
-        }
-        return;
-    }
-    for (int i = FDPS_HDD_PATH; i <= FDPS_CD2_PATH; ++i) {
-        int top = FIRST_ROW + i * ROW_STEP;
-        if (x < 28 || x >= 812 || y < top || y >= top + ROW_HEIGHT) continue;
-        ui->selected = i;
-        if (x >= CHOOSE_X && x < CHOOSE_X + BUTTON_WIDTH) {
-            if (y >= top + 9 && y < top + 37) choose_directory(ui);
-            if (y >= top + 46 && y < top + 74 &&
-                ((i == FDPS_CD1_PATH && *ui->paths.cd1_dir) || (i == FDPS_CD2_PATH && *ui->paths.cd2_dir)))
-                change_directory(ui, "");
-        }
-        return;
-    }
-}
-
 static bool handle_event(setup *ui, SDL_Event *event) {
     if (!fd_input_event_for_window(event, SDL_GetWindowID(ui->window))) return false;
     if (fd_input_window_close(event)) {
@@ -9886,7 +9841,8 @@ static bool handle_event(setup *ui, SDL_Event *event) {
     }
     if (ui->finish_key != SDL_SCANCODE_UNKNOWN) {
         if ((event->type == SDL_EVENT_KEY_UP && event->key.scancode == ui->finish_key) ||
-            event->type == SDL_EVENT_WINDOW_FOCUS_LOST) ui->done = true;
+            event->type == SDL_EVENT_WINDOW_FOCUS_LOST ||
+            event->type == SDL_EVENT_GAMEPAD_REMOVED) ui->done = true;
         return false;
     }
     if (ui->ending && event->type == SDL_EVENT_RENDER_DEVICE_RESET) {
@@ -9895,10 +9851,11 @@ static bool handle_event(setup *ui, SDL_Event *event) {
         return true;
     }
     if (ui->title && event->type == SDL_EVENT_RENDER_DEVICE_RESET) {
-        if (!fd_vga_core_reset_texture(&ui->title->view, SDL_SCALEMODE_NEAREST) ||
-            (ui->opening && !fd_vga_core_reset_texture(&ui->opening->view, SDL_SCALEMODE_NEAREST)) ||
-            (ui->village && !fd_vga_core_reset_texture(&ui->village->view, SDL_SCALEMODE_NEAREST)) ||
-            (ui->field.scene && !fd_vga_core_reset_texture(&ui->field.view, SDL_SCALEMODE_NEAREST))) {
+        SDL_ScaleMode filter = pixel_filter(ui->settings);
+        if (!fd_vga_core_reset_texture(&ui->title->view, filter) ||
+            (ui->opening && !fd_vga_core_reset_texture(&ui->opening->view, filter)) ||
+            (ui->village && !fd_vga_core_reset_texture(&ui->village->view, filter)) ||
+            (ui->field.scene && !fd_vga_core_reset_texture(&ui->field.view, filter))) {
             ui->result = DESKTOP_ERROR;
             ui->done = true;
         }
@@ -9930,60 +9887,28 @@ static bool handle_event(setup *ui, SDL_Event *event) {
         }
         return false;
     }
-    if (ui->page != DESKTOP_PATHS) {
-        if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
-            !SDL_ConvertEventToRenderCoordinates(ui->renderer, event)) return false;
-        if (ui->page == DESKTOP_ENDING) {
-            if (ui->ending->original) {
-                if (!fd_input_key_pressed(event)) return false;
-                finish_ending(ui);
-                return true;
-            }
-            const bool skip_key = fd_input_key_pressed(event) && event->key.scancode == SDL_SCANCODE_ESCAPE;
-            const bool skip_click = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN && event->button.button == SDL_BUTTON_LEFT &&
-                event->button.x >= 28 && event->button.x < 28 + BUTTON_WIDTH &&
-                event->button.y >= FOOT && event->button.y < FOOT + 28;
-            if (skip_key || skip_click) finish_ending(ui);
-            return skip_key || skip_click;
+    if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+        !SDL_ConvertEventToRenderCoordinates(ui->renderer, event)) return false;
+    if (ui->page == DESKTOP_ENDING) {
+        if (ui->ending->original) {
+            if (!fd_input_key_pressed(event)) return false;
+            finish_ending(ui);
+            return true;
         }
-        if (ui->page == DESKTOP_MENU) return menu_event(ui, event);
-        if (ui->page == DESKTOP_PREPARATION) return preparation_event(ui, event);
-        if (ui->page == DESKTOP_SCENE) return scene_event(ui, event);
-        if (ui->page == DESKTOP_SNAPSHOT || snapshot_starts_scene(ui) || ui->page == DESKTOP_SCENE_SAVE ||
-            ui->page == DESKTOP_NEXT_STAGE)
-            return snapshot_event(ui, event);
-        return cd_event(ui, event);
+        const bool skip_key = fd_input_key_pressed(event) && event->key.scancode == SDL_SCANCODE_ESCAPE;
+        const bool skip_click = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN && event->button.button == SDL_BUTTON_LEFT &&
+            event->button.x >= 28 && event->button.x < 28 + BUTTON_WIDTH &&
+            event->button.y >= FOOT && event->button.y < FOOT + 28;
+        if (skip_key || skip_click) finish_ending(ui);
+        return skip_key || skip_click;
     }
-    if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN && event->button.button == SDL_BUTTON_LEFT) {
-        SDL_ConvertEventToRenderCoordinates(ui->renderer, event);
-        click(ui, event->button.x, event->button.y);
-        return true;
-    }
-    if (!fd_input_key_pressed(event)) return false;
-    switch (event->key.scancode) {
-    case SDL_SCANCODE_ESCAPE: close_paths(ui); break;
-    case SDL_SCANCODE_TAB: {
-        int step = event->key.mod & SDL_KMOD_SHIFT ? CONTROL_COUNT - 1 : 1;
-        ui->selected = (ui->selected + step) % CONTROL_COUNT;
-        break;
-    }
-    case SDL_SCANCODE_UP:
-    case SDL_SCANCODE_LEFT: ui->selected = SDL_max(FDPS_HDD_PATH, ui->selected - 1); break;
-    case SDL_SCANCODE_DOWN:
-    case SDL_SCANCODE_RIGHT: ui->selected = SDL_min(SAVE, ui->selected + 1); break;
-    case SDL_SCANCODE_RETURN:
-    case SDL_SCANCODE_KP_ENTER: activate(ui); break;
-    case SDL_SCANCODE_DELETE:
-        if (ui->selected == FDPS_CD1_PATH || ui->selected == FDPS_CD2_PATH) change_directory(ui, "");
-        break;
-    case SDL_SCANCODE_F5: check_again(ui); break;
-    case SDL_SCANCODE_F2: toggle_language(ui); break;
-    case SDL_SCANCODE_S:
-        if (event->key.mod & SDL_KMOD_CTRL) save(ui);
-        break;
-    default: return false;
-    }
-    return true;
+    if (ui->page == DESKTOP_MENU) return menu_event(ui, event);
+    if (ui->page == DESKTOP_PREPARATION) return preparation_event(ui, event);
+    if (ui->page == DESKTOP_SCENE) return scene_event(ui, event);
+    if (ui->page == DESKTOP_SNAPSHOT || snapshot_starts_scene(ui) || ui->page == DESKTOP_SCENE_SAVE ||
+        ui->page == DESKTOP_NEXT_STAGE)
+        return snapshot_event(ui, event);
+    return cd_event(ui, event);
 }
 
 static bool dispatch_event(setup *ui, SDL_Event *event, bool opens_another_window) {
@@ -9996,11 +9921,20 @@ static bool dispatch_event(setup *ui, SDL_Event *event, bool opens_another_windo
     return redraw;
 }
 
-static fd2_audio *open_preview_audio(const fd2_output_policy *policy) {
+static bool dispatch_input(setup *ui, const SDL_Event *event, bool menu) {
+    SDL_Event mapped[2];
+    const int count = fdps_input_translate(&ui->input, event, mapped);
+    bool redraw = false;
+    for (int i = 0; i < count && !ui->done; ++i) redraw |= dispatch_event(ui, &mapped[i], menu);
+    return redraw;
+}
+
+static fd2_audio *open_preview_audio(const fd2_output_policy *policy, const fdps_settings *settings) {
     if (!SDL_WasInit(SDL_INIT_AUDIO)) (void)SDL_InitSubSystem(SDL_INIT_AUDIO);
     const fd_audio_config playback = {.open_device = 1, .allow_null = 1};
     const fd_audio_output output = {
-        .environment_prefix = fdps_game_profile.environment_prefix, .volume = 100, .capture_policy = policy
+        .environment_prefix = fdps_game_profile.environment_prefix, .volume = settings->volume,
+        .mute = settings->mute, .device = settings->device, .capture_policy = policy
     };
     return fd_audio_create_with_output(&playback, &output);
 }
@@ -10013,12 +9947,69 @@ static bool ensure_desktop_audio(setup *ui) {
                               fdps_disc_directory(&ui->disc, 1), fdps_disc_directory(&ui->disc, 2)};
     const fd2_output_policy policy = fd_game_output_policy(&fdps_game_profile, ui->disc.roots[0],
                                                            read_only, SDL_arraysize(read_only));
-    ui->cd.audio = open_preview_audio(&policy);
+    ui->cd.audio = open_preview_audio(&policy, ui->settings);
     return ui->cd.audio != NULL;
 }
 
 static bool ensure_video(void) {
     return SDL_WasInit(SDL_INIT_VIDEO) || SDL_Init(SDL_INIT_VIDEO);
+}
+
+/* 游戏画面用 GLSL 输出，状态页在同一窗口使用 SDL renderer。 */
+static bool open_display(const fdps_settings *settings, const char *title, bool native,
+                         SDL_Window **window, SDL_Renderer **renderer, fd2_glsl **shader) {
+    if (!ensure_video()) return false;
+    SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN |
+                            (settings->fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
+    int height = logical_height(settings);
+    SDL_RendererLogicalPresentation mode = scale_mode(settings);
+#ifdef FD2_DESKTOP_GLSL
+    if (*settings->shader) {
+        bool linear = settings->filter == FD_FILTER_LINEAR ||
+            (settings->filter == FD_FILTER_AUTO && SDL_strstr(settings->shader, "bilinear.glsl"));
+        *shader = fd2_glsl_open(window, title, settings->shader, settings->window_scale, height, linear, flags, mode);
+        if (!*shader)
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "GLSL shader '%s': %s; using SDL renderer",
+                        settings->shader, SDL_GetError());
+        else if (native) return true;
+        else {
+            SDL_GL_ResetAttributes();
+            *renderer = SDL_CreateRenderer(*window, "opengl");
+            if (!*renderer) {
+                SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Cannot open SDL menu renderer: %s; using SDL renderer",
+                            SDL_GetError());
+                fd2_glsl_close(*shader);
+                SDL_DestroyWindow(*window);
+                *shader = NULL;
+                *window = NULL;
+            }
+        }
+    }
+#endif
+    const int w = native ? VGA_W : WIDTH, h = native ? height : HEIGHT;
+    const int scale = native ? settings->window_scale : 1;
+    if (!*window) *window = SDL_CreateWindow(title, w * scale, h * scale, flags);
+    if (!*window) return false;
+    if (*shader && !settings->fullscreen && !SDL_SetWindowSize(*window, w, h)) return false;
+    if (!*renderer && *settings->renderer) {
+        *renderer = SDL_CreateRenderer(*window, settings->renderer);
+        if (!*renderer)
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Renderer '%s': %s; trying default",
+                        settings->renderer, SDL_GetError());
+    }
+    if (!*renderer) *renderer = SDL_CreateRenderer(*window, NULL);
+    return *renderer && SDL_SetRenderLogicalPresentation(*renderer, w, h,
+            native ? mode : SDL_LOGICAL_PRESENTATION_LETTERBOX);
+}
+
+static void close_display(SDL_Window *window, SDL_Renderer *renderer, fd2_glsl *shader) {
+    SDL_DestroyRenderer(renderer);
+#ifdef FD2_DESKTOP_GLSL
+    fd2_glsl_close(shader);
+#else
+    (void)shader;
+#endif
+    SDL_DestroyWindow(window);
 }
 
 static bool read_media_paths(fdps_paths *paths, const fd_config_file *config, const char *game_dir) {
@@ -10037,47 +10028,51 @@ static bool draw_battle_saf(fd_vga_core *view, const fdps_saf *saf,
 }
 
 static bool play_battle_saf(const fdps_saf *clips, size_t count, const uint8_t *rgb, const fdps_saf_palette *palette,
-                            const fd2_output_policy *policy) {
+                            const fd2_output_policy *policy, const fdps_settings *settings) {
     const char ready_title[] = "FDPS-SDL SAF - Enter to play, Esc to close";
     SDL_Window *window = NULL;
     SDL_Renderer *renderer = NULL;
     fd_vga_core view = {0};
+    fd2_glsl *shader = NULL;
+    fdps_input input = {0};
     fdps_saf_playback playback = {0};
     fd2_audio *audio = NULL;
     bool ok = false, finished = false;
     fdps_saf_frame frame;
     const fdps_saf *visible = clips;
     if (fdps_saf_read_frame(clips, 0, &frame) != 0 ||
-        !ensure_video() ||
-        !SDL_CreateWindowAndRenderer(ready_title, 2 * VGA_W, 2 * VGA_H,
-                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN, &window, &renderer) ||
-        !SDL_SetRenderLogicalPresentation(renderer, VGA_W, VGA_H, SDL_LOGICAL_PRESENTATION_LETTERBOX) ||
-        fd_vga_core_init(&view, renderer, NULL, SDL_SCALEMODE_NEAREST) != 0 ||
-        fd2_bios_clock_init() != 0 || !(audio = open_preview_audio(policy))) goto done;
+        !open_display(settings, ready_title, true, &window, &renderer, &shader) ||
+        fd_vga_core_init(&view, renderer, shader, pixel_filter(settings)) != 0) goto done;
+    view.shader_borrowed = shader != NULL;
+    if (fd2_bios_clock_init() != 0 || !(audio = open_preview_audio(policy, settings))) goto done;
     fd_vga_core_set_palette(&view, rgb);
     if (!SDL_ShowWindow(window) || !draw_battle_saf(&view, visible, &frame, palette)) goto done;
-    SDL_WindowID window_id = SDL_GetWindowID(window);
+    fdps_input_open(&input, window, settings);
 
     for (;;) {
         bool redraw = false;
-        SDL_Event event;
-        if (SDL_WaitEventTimeout(&event, 8)) do {
-            if (!fd_input_event_for_window(&event, window_id)) continue;
-            if (fd_input_window_close(&event)) goto closed;
-            redraw |= fd_input_window_redraw(&event);
-            if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) {
-                if (!fd_vga_core_reset_texture(&view, SDL_SCALEMODE_NEAREST)) goto done;
-                redraw = true;
+        SDL_Event raw;
+        if (SDL_WaitEventTimeout(&raw, 8)) do {
+            SDL_Event mapped[2];
+            int count = fdps_input_translate(&input, &raw, mapped);
+            for (int i = 0; i < count; ++i) {
+                SDL_Event event = mapped[i];
+                if (fd_input_window_close(&event)) goto closed;
+                redraw |= fd_input_window_redraw(&event);
+                if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) {
+                    if (!fd_vga_core_reset_texture(&view, pixel_filter(settings))) goto done;
+                    redraw = true;
+                }
+                if (!fd_input_key_pressed(&event)) continue;
+                if (event.key.scancode == SDL_SCANCODE_ESCAPE) goto closed;
+                if (!playback.sfx.audio && !finished && (event.key.scancode == SDL_SCANCODE_RETURN ||
+                                                        event.key.scancode == SDL_SCANCODE_KP_ENTER)) {
+                    if (!fdps_saf_playback_start(&playback, audio, clips, count, DESKTOP_SAF_FPS, 1.0f, &frame) ||
+                        !SDL_SetWindowTitle(window, "FDPS-SDL SAF - Esc to skip")) goto done;
+                    redraw = true;
+                }
             }
-            if (!fd_input_key_pressed(&event)) continue;
-            if (event.key.scancode == SDL_SCANCODE_ESCAPE) goto closed;
-            if (!playback.sfx.audio && !finished && (event.key.scancode == SDL_SCANCODE_RETURN ||
-                                                    event.key.scancode == SDL_SCANCODE_KP_ENTER)) {
-                if (!fdps_saf_playback_start(&playback, audio, clips, count, DESKTOP_SAF_FPS, 1.0f, &frame) ||
-                    !SDL_SetWindowTitle(window, "FDPS-SDL SAF - Esc to skip")) goto done;
-                redraw = true;
-            }
-        } while (SDL_PollEvent(&event));
+        } while (SDL_PollEvent(&raw));
         if (playback.sfx.audio) {
             fdps_saf_playback_result step = fdps_saf_playback_poll(&playback, &frame);
             if (step == FDPS_SAF_PLAYBACK_ERROR) goto done;
@@ -10102,12 +10097,13 @@ done:
     if (!fdps_saf_playback_close(&playback)) ok = false;
     fd2_audio_destroy(audio);
     fd_vga_core_close(&view);
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
+    fdps_input_close(&input);
+    close_display(window, renderer, shader);
     return ok;
 }
 
-static bool preview_battle_saf(const fdps_paths *paths, char **names, size_t count) {
+static bool preview_battle_saf(const fdps_settings *settings, char **names, size_t count) {
+    const fdps_paths *paths = &settings->paths;
     enum { ACTIONS, EFFECTS, MISC, BANKS };
     const char *const archive_names[BANKS] = {"FIGACT.VFS", "FIGHT.VFS", "MISC.VFS"};
     install_archive archives[BANKS] = {0};
@@ -10157,7 +10153,7 @@ static bool preview_battle_saf(const fdps_paths *paths, char **names, size_t cou
                               archives[MISC].root};
     const fd2_output_policy policy = fd_game_output_policy(&fdps_game_profile, disc.roots[0],
                                                            read_only, SDL_arraysize(read_only));
-    ok = play_battle_saf(clips, count, rgb, &palette, &policy);
+    ok = play_battle_saf(clips, count, rgb, &palette, &policy, settings);
 
 done:
     if (bytes)
@@ -10192,13 +10188,16 @@ static bool mount_starting_disc(fdps_disc *disc, int number) {
     return SDL_SetError("CD%d PACK.VFS in %s: %s", number, fdps_disc_directory(disc, number), reason);
 }
 
-static desktop_result run_desktop(fd_config_file *config, fdps_paths *paths, desktop_page page,
-                                  bool from_menu, desktop_entry entry, const fdps_battle_rules *rules,
+static desktop_result run_desktop(fd_config_file *config, fdps_settings *settings, desktop_page page,
+                                  desktop_entry entry, const fdps_battle_rules *rules,
                                   title_loop *title_cycle, int starting_disc) {
-    setup ui = {.config = config, .saved_paths = paths, .traditional = !fd_setup_prefers_simplified_chinese(),
+    setup ui = {.config = config, .settings = settings, .traditional = !fd_setup_prefers_simplified_chinese(),
                 .rules = rules, .page = page, .track = 2, .menu_disc = starting_disc ? starting_disc : 1};
+    ui.custom_gameplay = !fdps_settings_gameplay_is_default(settings);
     ui.session.disc = &ui.disc;
+    ui.session.rule_options = settings->rules;
     ui.session.field_random_state = title_cycle ? title_cycle->random_state : 1;
+    ui.field.animation_speed = settings->animation_speed;
     ui.field.clock = title_cycle ? title_cycle->clock : (fdps_game_clock){.last_tick_ns = SDL_GetTicksNS()};
     if (title_cycle) ui.terrain_palette = title_cycle->terrain_palette;
     desktop_result result = DESKTOP_ERROR;
@@ -10208,7 +10207,7 @@ static desktop_result run_desktop(fd_config_file *config, fdps_paths *paths, des
         SDL_SetError("Cannot read configuration %s", config->path);
         goto done;
     }
-    if (!inspect(&ui, paths)) {
+    if (!inspect(&ui, &settings->paths)) {
         SDL_SetError("Cannot initialize media paths");
         goto done;
     }
@@ -10217,7 +10216,7 @@ static desktop_result run_desktop(fd_config_file *config, fdps_paths *paths, des
     bool automatic_intro = menu && (entry == DESKTOP_FIRST_ENTRY || entry == DESKTOP_ATTRACT_INTRO) &&
                            !config->unreadable && intro_available(&ui);
     if (automatic_intro || entry == DESKTOP_REQUEST_INTRO || entry == DESKTOP_REPLAY_INTRO) {
-        fmv_window_result opening = run_opening(paths, &ui, automatic_intro,
+        fmv_window_result opening = run_opening(&settings->paths, &ui, automatic_intro,
                                                automatic_intro && title_cycle->fd2_intro);
         if (opening == FMV_WINDOW_CLOSED) {
             result = DESKTOP_CLOSED;
@@ -10226,12 +10225,11 @@ static desktop_result run_desktop(fd_config_file *config, fdps_paths *paths, des
         intro_failed = opening == FMV_WINDOW_ERROR;
         if (intro_failed && entry == DESKTOP_REQUEST_INTRO) goto done;
     }
-    if (!ensure_video() ||
-        !SDL_CreateWindowAndRenderer("FDPS-SDL", WIDTH, HEIGHT, SDL_WINDOW_RESIZABLE, &ui.window, &ui.renderer) ||
-        !SDL_SetRenderLogicalPresentation(ui.renderer, WIDTH, HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX) ||
-        !(ui.font = fd_setup_font(ui.renderer))) goto done;
+    if (!open_display(settings, "FDPS-SDL", false, &ui.window, &ui.renderer, &ui.shader) ||
+        !(ui.font = fd_setup_font(ui.renderer)) || !SDL_ShowWindow(ui.window)) goto done;
+    fdps_input_open(&ui.input, ui.window, settings);
     update_title(&ui);
-    SDL_SetWindowMinimumSize(ui.window, WIDTH / 2, HEIGHT / 2);
+    SDL_SetWindowMinimumSize(ui.window, VGA_W, VGA_H);
     if (menu) ui.selected = intro_available(&ui) ? MENU_INTRO : MENU_PATHS;
     if (cd_preview || (menu && ui.media.cd[ui.menu_disc - 1].pack == FDPS_DISC_OK)) {
         (void)ensure_desktop_audio(&ui);
@@ -10283,12 +10281,15 @@ static desktop_result run_desktop(fd_config_file *config, fdps_paths *paths, des
             const Uint64 deadline = ui.phase->duel->next_tick, now = SDL_GetTicks();
             wait_ms = deadline > now ? (int)SDL_min((Uint64)wait_ms, deadline - now) : 0;
         }
-        const bool event_ready = SDL_WaitEventTimeout(&event, ui.cd.audio ? SDL_min(8, wait_ms) : wait_ms);
+        if (ui.cd.audio) wait_ms = SDL_min(8, wait_ms);
+        const bool event_ready = SDL_WaitEventTimeout(&event, fdps_input_wait_ms(&ui.input, wait_ms));
         resume_field_frame_waits(&ui.field, SDL_GetTicksNS());
         if (event_ready) {
-            redraw |= dispatch_event(&ui, &event, menu || from_menu);
-            while (!ui.done && SDL_PollEvent(&event)) redraw |= dispatch_event(&ui, &event, menu || from_menu);
+            redraw |= dispatch_input(&ui, &event, menu);
+            while (!ui.done && SDL_PollEvent(&event)) redraw |= dispatch_input(&ui, &event, menu);
         }
+        if (!ui.done && ui.finish_key == SDL_SCANCODE_UNKNOWN && fdps_input_repeat(&ui.input, &event))
+            redraw |= handle_event(&ui, &event);
         bool encounter_returned = false;
         if (ui.cd.audio && !ui.done) {
             if (ui.ending) redraw |= poll_ending(&ui);
@@ -10379,8 +10380,8 @@ done:
     SDL_DestroyTexture(ui.scene_grid);
     SDL_DestroyTexture(ui.tile_preview);
     SDL_DestroyTexture(ui.font);
-    SDL_DestroyRenderer(ui.renderer);
-    SDL_DestroyWindow(ui.window);
+    fdps_input_close(&ui.input);
+    close_display(ui.window, ui.renderer, ui.shader);
     fdps_disc_close(&ui.disc);
     return result;
 }
@@ -10392,11 +10393,14 @@ static bool start_fmv_audio(fdps_fmv *fmv, fd2_audio *audio, const char *wave_fi
 }
 
 static fmv_window_result play_fmv(const fdps_disc *disc, const char *video_path, const char *wave_path,
-                                  const char *automatic_title, setup *game, bool boot_logo) {
+                                  const char *automatic_title, setup *game, bool boot_logo,
+                                  const fdps_settings *settings) {
     enum { LOGO_FRAME_MS = 1000 / 25 };
     SDL_Window *window = NULL;
     SDL_Renderer *renderer = NULL;
     fd_vga_core view = {0};
+    fd2_glsl *shader = NULL;
+    fdps_input input = {0};
     fdps_fmv fmv = {0};
     fd2_audio *audio = NULL;
     install_archive logo_archive = {0};
@@ -10449,12 +10453,10 @@ static fmv_window_result play_fmv(const fdps_disc *disc, const char *video_path,
         }
     }
     const char *title = automatic_title ? automatic_title : "AFM / WAV - Enter to play, Esc to close";
-    if (!ensure_video() ||
-        !SDL_CreateWindowAndRenderer(title, 2 * VGA_W, 2 * VGA_H,
-                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN, &window, &renderer) ||
-        !SDL_SetRenderLogicalPresentation(renderer, VGA_W, VGA_H, SDL_LOGICAL_PRESENTATION_LETTERBOX) ||
-        fd_vga_core_init(&view, renderer, NULL, SDL_SCALEMODE_NEAREST) != 0 ||
-        (!boot_logo && !fdps_fmv_open(&fmv, &view, video, video_size, wave, wave_size))) goto done;
+    if (!open_display(settings, title, true, &window, &renderer, &shader) ||
+        fd_vga_core_init(&view, renderer, shader, pixel_filter(settings)) != 0) goto done;
+    view.shader_borrowed = shader != NULL;
+    if (!boot_logo && !fdps_fmv_open(&fmv, &view, video, video_size, wave, wave_size)) goto done;
     if (fd2_bios_clock_init() != 0) goto done;
     const char *read_only[] = {disc->roots[1], disc->roots[2],
                               fdps_disc_directory(disc, 1), fdps_disc_directory(disc, 2),
@@ -10462,7 +10464,7 @@ static fmv_window_result play_fmv(const fdps_disc *disc, const char *video_path,
     const size_t read_only_count = SDL_arraysize(read_only) - (boot_logo ? 0u : 1u);
     const fd2_output_policy policy = fd_game_output_policy(&fdps_game_profile, disc->roots[0],
                                                            read_only, read_only_count);
-    audio = open_preview_audio(&policy);
+    audio = open_preview_audio(&policy, settings);
     if (!audio || !SDL_ShowWindow(window)) goto done;
     if (boot_logo) {
         fd_vga_core_clear(&view, 0);
@@ -10471,46 +10473,51 @@ static fmv_window_result play_fmv(const fdps_disc *disc, const char *video_path,
         fd_vga_core_upload(&view);
         if (automatic_title && !start_fmv_audio(&fmv, audio, wave_file)) goto done;
     }
-    SDL_WindowID window_id = SDL_GetWindowID(window);
+    fdps_input_open(&input, window, settings);
 
     for (;;) {
         if (fd_vga_core_output_error(&view) < 0) goto done;
         bool redraw = false;
-        SDL_Event event;
-        if (SDL_WaitEventTimeout(&event, 8)) do {
-            if (!fd_input_event_for_window(&event, window_id)) continue;
-            if (fd_input_window_close(&event)) goto closed;
-            redraw |= fd_input_window_redraw(&event);
-            if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) {
-                if (!fd_vga_core_reset_texture(&view, SDL_SCALEMODE_NEAREST)) goto done;
-                redraw = true;
-            }
-            /* FD.EXE sub_12247（LE VA 0x12247）检查 DOS 键盘输入。松键后再交接。 */
-            if (skip_key != SDL_SCANCODE_UNKNOWN &&
-                event.type == SDL_EVENT_KEY_UP && event.key.scancode == skip_key) {
-                if (boot_logo) {
-                    logo_frame = logo.info.entries[FDPS_SAF_FRAMES];
-                    logo_due = 0;
-                    skip_key = SDL_SCANCODE_UNKNOWN;
+        SDL_Event raw;
+        if (SDL_WaitEventTimeout(&raw, 8)) do {
+            SDL_Event mapped[2];
+            int count = fdps_input_translate(&input, &raw, mapped);
+            for (int i = 0; i < count; ++i) {
+                SDL_Event event = mapped[i];
+                if (fd_input_window_close(&event)) goto closed;
+                redraw |= fd_input_window_redraw(&event);
+                if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) {
+                    if (!fd_vga_core_reset_texture(&view, pixel_filter(settings))) goto done;
+                    redraw = true;
+                }
+                /* FD.EXE sub_12247（LE VA 0x12247）检查 DOS 键盘输入。松键后再交接。 */
+                if (skip_key != SDL_SCANCODE_UNKNOWN &&
+                    ((event.type == SDL_EVENT_KEY_UP && event.key.scancode == skip_key) ||
+                     event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_GAMEPAD_REMOVED)) {
+                    if (boot_logo) {
+                        logo_frame = logo.info.entries[FDPS_SAF_FRAMES];
+                        logo_due = 0;
+                        skip_key = SDL_SCANCODE_UNKNOWN;
+                        continue;
+                    }
+                    result = FMV_WINDOW_ADVANCE;
+                    goto done;
+                }
+                if (!fd_input_key_pressed(&event)) continue;
+                if (automatic_title) {
+                    SDL_Scancode key = event.key.scancode;
+                    if (skip_key == SDL_SCANCODE_UNKNOWN &&
+                        (key < SDL_SCANCODE_LCTRL || key > SDL_SCANCODE_RGUI)) skip_key = key;
                     continue;
                 }
-                result = FMV_WINDOW_ADVANCE;
-                goto done;
+                if (event.key.scancode == SDL_SCANCODE_ESCAPE) goto closed;
+                if (!fmv.audio && !finished && (event.key.scancode == SDL_SCANCODE_RETURN ||
+                                                 event.key.scancode == SDL_SCANCODE_KP_ENTER)) {
+                    if (!start_fmv_audio(&fmv, audio, wave_file) ||
+                        !SDL_SetWindowTitle(window, "AFM / WAV - Esc to skip")) goto done;
+                }
             }
-            if (!fd_input_key_pressed(&event)) continue;
-            if (automatic_title) {
-                SDL_Scancode key = event.key.scancode;
-                if (skip_key == SDL_SCANCODE_UNKNOWN &&
-                    (key < SDL_SCANCODE_LCTRL || key > SDL_SCANCODE_RGUI)) skip_key = key;
-                continue;
-            }
-            if (event.key.scancode == SDL_SCANCODE_ESCAPE) goto closed;
-            if (!fmv.audio && !finished && (event.key.scancode == SDL_SCANCODE_RETURN ||
-                                             event.key.scancode == SDL_SCANCODE_KP_ENTER)) {
-                if (!start_fmv_audio(&fmv, audio, wave_file) ||
-                    !SDL_SetWindowTitle(window, "AFM / WAV - Esc to skip")) goto done;
-            }
-        } while (SDL_PollEvent(&event));
+        } while (SDL_PollEvent(&raw));
         if (boot_logo) {
             if (fd2_audio_sync(audio) != 0) goto done;
             Uint64 now = SDL_GetTicks();
@@ -10578,8 +10585,8 @@ done:
     if (game && result == FMV_WINDOW_ADVANCE) game->cd.audio = audio;
     else fd2_audio_destroy(audio);
     fd_vga_core_close(&view);
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
+    fdps_input_close(&input);
+    close_display(window, renderer, shader);
     (void)close_install_archive(&logo_archive);
     SDL_free(logo_bytes);
     SDL_free(logo_rgb);
@@ -10617,7 +10624,7 @@ static bool check_intro_installation(const fdps_disc *disc) {
 }
 
 static fmv_window_result run_fmv_mode(const fdps_paths *paths, const char *video, const char *wave,
-                                      int disc_number, setup *game, bool boot_logo) {
+                                      int disc_number, setup *game, bool boot_logo, const fdps_settings *settings) {
     fdps_disc disc = {0};
     if (fdps_disc_init(&disc, paths->game_dir, paths->cd1_dir, paths->cd2_dir) != 0) {
         fputs("Cannot initialize media paths for FMV playback\n", stderr);
@@ -10644,7 +10651,7 @@ static fmv_window_result run_fmv_mode(const fdps_paths *paths, const char *video
         video = disc_video;
         wave = disc_wave;
     }
-    result = play_fmv(&disc, video, wave, automatic_title, game, boot_logo);
+    result = play_fmv(&disc, video, wave, automatic_title, game, boot_logo, settings);
 done:
     SDL_free(disc_video);
     SDL_free(disc_wave);
@@ -10656,27 +10663,31 @@ static fmv_window_result run_opening(const fdps_paths *paths, setup *game, bool 
     /* FDPS.EXE sub_2A2B0（LE VA 0x2a2b0）首次选择 FD1，标题超时后在 FD1 与 FD2 间交替。
      * sub_30F40（LE VA 0x30f40）从当前光盘根目录组成影片和音轨路径。 */
     const fdps_cutscene *cutscene = fdps_media_cutscene(second ? "FD2" : "FD1");
-    return run_fmv_mode(paths, cutscene->video, cutscene->wave, game->menu_disc, game, boot_logo);
+    return run_fmv_mode(paths, cutscene->video, cutscene->wave, game->menu_disc, game, boot_logo, game->settings);
 }
 
 static int run_desktop_app(fd_config_file *config, const char *game_dir, desktop_page page, bool intro, int starting_disc,
                            const fdps_battle_rules *rules) {
-    fdps_paths paths;
-    if ((intro && config->unreadable) || !read_media_paths(&paths, config, game_dir)) {
-        fputs("Cannot read media paths\n", stderr);
+    fdps_settings settings;
+    if ((intro && config->unreadable) || !fdps_settings_read(&settings, config->source) ||
+        (game_dir && !fdps_paths_set_directory(&settings.paths, FDPS_HDD_PATH, game_dir))) {
+        fputs("Cannot read FDPS settings or media paths\n", stderr);
         return 1;
     }
     if (page != DESKTOP_MENU)
-        return run_desktop(config, &paths, page, false, DESKTOP_RETURN, NULL, NULL, 0) == DESKTOP_ERROR;
+        return run_desktop(config, &settings, page, DESKTOP_RETURN, NULL, NULL, 0) == DESKTOP_ERROR;
 
+    if (config->setup || (!intro && !starting_disc && config->path && (!config->found || settings.show_on_start))) {
+        int setup_result = fdps_setup_run(config, &settings);
+        if (setup_result <= 0) return setup_result < 0;
+    }
     title_loop loop = {.random_state = 1, .clock = {.last_tick_ns = SDL_GetTicksNS()}};
     desktop_entry entry = intro ? DESKTOP_REQUEST_INTRO : DESKTOP_FIRST_ENTRY;
     for (;;) {
-        desktop_result action = run_desktop(config, &paths, DESKTOP_MENU, false, entry, rules, &loop, starting_disc);
+        desktop_result action = run_desktop(config, &settings, DESKTOP_MENU, entry, rules, &loop, starting_disc);
         entry = DESKTOP_RETURN;
         if (action == DESKTOP_OPEN_PATHS) {
-            desktop_result paths_action = run_desktop(config, &paths, DESKTOP_PATHS, true, DESKTOP_RETURN, NULL, NULL, 0);
-            if (paths_action != DESKTOP_BACK) return paths_action == DESKTOP_ERROR;
+            if (fdps_setup_run(config, &settings) < 0) return 1;
         } else if (action == DESKTOP_PLAY_INTRO) {
             entry = DESKTOP_REPLAY_INTRO;
         } else if (action == DESKTOP_ATTRACT) {
@@ -11074,22 +11085,22 @@ int fdps_run(int argc, char **argv, const fdps_battle_rules *rules) {
         }
         const fdps_cutscene *cutscene = number ? fdps_media_cutscene(argv[3]) : NULL;
         if (argc == 4 && (!optical || (cutscene && !config.setup))) {
-            fdps_paths paths;
-            if (config.unreadable || !read_media_paths(&paths, &config, NULL)) {
+            fdps_settings settings;
+            if (config.unreadable || !fdps_settings_read(&settings, config.source)) {
                 fputs("Cannot read media paths for FMV playback\n", stderr);
                 result = 1;
             } else {
                 const char *video = cutscene ? cutscene->video : argv[2];
                 const char *wave = cutscene ? cutscene->wave : argv[3];
-                result = run_fmv_mode(&paths, video, wave, number, NULL, false) == FMV_WINDOW_ERROR;
+                result = run_fmv_mode(&settings.paths, video, wave, number, NULL, false, &settings) == FMV_WINDOW_ERROR;
             }
         } else fprintf(stderr, "%s\n", usage);
     } else if (argc >= 3 && !SDL_strcmp(argv[1], "--battle-saf")) {
-        fdps_paths paths;
-        if (config.setup || config.unreadable || !read_media_paths(&paths, &config, NULL))
+        fdps_settings settings;
+        if (config.setup || config.unreadable || !fdps_settings_read(&settings, config.source))
             fputs("Cannot read installation path for SAF playback\n", stderr);
         else {
-            result = !preview_battle_saf(&paths, argv + 2, (size_t)(argc - 2));
+            result = !preview_battle_saf(&settings, argv + 2, (size_t)(argc - 2));
             if (result) fprintf(stderr, "SAF: %s\n", SDL_GetError());
         }
     } else if (argc >= 2 && !SDL_strcmp(argv[1], "--intro")) {
@@ -11104,7 +11115,7 @@ int fdps_run(int argc, char **argv, const fdps_battle_rules *rules) {
         int position = cd_preview ? 2 : 1;
         if (argc > position + 1 || (argc > position && argv[position][0] == '-')) fprintf(stderr, "%s\n", usage);
         else result = run_desktop_app(&config, argc > position ? argv[position] : NULL,
-                                      cd_preview ? DESKTOP_CD_PREVIEW : config.setup ? DESKTOP_PATHS : DESKTOP_MENU,
+                                      cd_preview ? DESKTOP_CD_PREVIEW : DESKTOP_MENU,
                                       false, 0, rules);
     }
     fd_config_file_close(&config);

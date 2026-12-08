@@ -21,6 +21,7 @@ typedef struct {
     SDL_Renderer *renderer;
     SDL_Texture *texture;
     fd2_glsl *shader;
+    bool shader_borrowed;
     int output_error;
     uint64_t frame_deadline_ns, frame_interval_ns;
 } fd_vga_core;
@@ -43,6 +44,10 @@ int fd_vga_core_palette_subtract(fd_vga_core *core, int first, int last, int32_t
 void fd_vga_core_palette_fade_to(fd_vga_core *core, int start, int steps, uint8_t r, uint8_t g, uint8_t b);
 
 void fd_vga_core_upload(fd_vga_core *core);
+#ifdef FD2_DESKTOP_GLSL
+/* 使用 RGB 或 RGBA 输出调色板提交一帧 320×200 索引画面。 */
+bool fd_vga_glsl_upload(fd2_glsl *shader, const uint8_t *indices, const uint8_t *palette, size_t components);
+#endif
 int fd_vga_core_output_error(const fd_vga_core *core);
 int fd_vga_core_observe_checked(const fd_vga_core *core, uint64_t now, uint64_t *actual);
 int fd_vga_core_present(fd_vga_core *core, const fd_vga_events *events, void *input);

@@ -23,6 +23,7 @@ int fd_vga_core_init(fd_vga_core *core, SDL_Renderer *renderer, fd2_glsl *shader
 }
 
 bool fd_vga_core_reset_texture(fd_vga_core *core, SDL_ScaleMode filter) {
+    if (core->shader) return true;
     SDL_DestroyTexture(core->texture);
     if (create_texture(core, filter)) return true;
     core->output_error = FD_VGA_OUTPUT_CREATE;
@@ -33,7 +34,7 @@ void fd_vga_core_close(fd_vga_core *core) {
     if (core->texture) SDL_DestroyTexture(core->texture);
     core->texture = NULL;
 #ifdef FD2_DESKTOP_GLSL
-    fd2_glsl_close(core->shader);
+    if (!core->shader_borrowed) fd2_glsl_close(core->shader);
     core->shader = NULL;
 #endif
 }
@@ -87,24 +88,31 @@ void fd_vga_core_palette_fade_to(fd_vga_core *core, int start, int steps, uint8_
     }
 }
 
-static void write_display_pixels(const fd_vga_core *core, uint8_t *pixels, size_t pitch) {
+static void write_display_pixels(const uint8_t *indices, const uint8_t *palette, size_t components,
+                                 uint8_t *pixels, size_t pitch) {
     uint32_t colors[256];
     for (int i = 0; i < 256; ++i)
-        colors[i] = 0xff000000u | (uint32_t)core->dac[i * 3] << 16 |
-                    (uint32_t)core->dac[i * 3 + 1] << 8 | core->dac[i * 3 + 2];
+        colors[i] = 0xff000000u | (uint32_t)palette[i * components] << 16 |
+                    (uint32_t)palette[i * components + 1] << 8 | palette[i * components + 2];
     for (int y = 0; y < VGA_H; ++y) {
         uint32_t *dst = (uint32_t *)(pixels + (size_t)y * pitch);
-        const uint8_t *src = core->framebuffer + (size_t)y * VGA_STRIDE;
+        const uint8_t *src = indices + (size_t)y * VGA_STRIDE;
         for (int x = 0; x < VGA_W; ++x) dst[x] = colors[src[x]];
     }
 }
+
+#ifdef FD2_DESKTOP_GLSL
+bool fd_vga_glsl_upload(fd2_glsl *shader, const uint8_t *indices, const uint8_t *palette, size_t components) {
+    write_display_pixels(indices, palette, components, (uint8_t *)fd2_glsl_pixels(shader), VGA_W * sizeof(uint32_t));
+    return fd2_glsl_present(shader);
+}
+#endif
 
 void fd_vga_core_upload(fd_vga_core *core) {
     if (!core || core->output_error) return;
 #ifdef FD2_DESKTOP_GLSL
     if (core->shader) {
-        write_display_pixels(core, (uint8_t *)fd2_glsl_pixels(core->shader), VGA_W * sizeof(uint32_t));
-        if (!fd2_glsl_present(core->shader)) {
+        if (!fd_vga_glsl_upload(core->shader, core->framebuffer, core->dac, 3)) {
             SDL_LogError(SDL_LOG_CATEGORY_RENDER, "%s", SDL_GetError());
             core->output_error = FD_VGA_OUTPUT_PRESENT;
         }
@@ -123,7 +131,7 @@ void fd_vga_core_upload(fd_vga_core *core) {
         SDL_UnlockTexture(core->texture);
         return;
     }
-    write_display_pixels(core, pixels, (size_t)pitch);
+    write_display_pixels(core->framebuffer, core->dac, 3, pixels, (size_t)pitch);
     SDL_UnlockTexture(core->texture);
     if (!SDL_RenderTexture(core->renderer, core->texture, NULL, NULL)) {
         core->output_error = FD_VGA_OUTPUT_RENDER;

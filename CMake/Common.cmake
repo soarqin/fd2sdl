@@ -18,8 +18,9 @@ target_include_directories(fd_host PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(fd_host PUBLIC ${FD2SDL_SDL3_TARGET})
 
 add_library(fd_settings_core STATIC
-    src/common/game_profile.c src/common/settings/ini.c src/common/settings/settings_core.c)
-target_link_libraries(fd_settings_core PUBLIC fd_host)
+    src/common/game_profile.c src/common/settings/ini.c src/common/settings/settings_core.c
+    src/common/settings/settings_text.c)
+target_link_libraries(fd_settings_core PUBLIC fd_host fd_host_input)
 
 add_library(fd_host_input STATIC src/common/input/events.c src/common/input/bindings.c)
 target_include_directories(fd_host_input PUBLIC "${PROJECT_SOURCE_DIR}/src")

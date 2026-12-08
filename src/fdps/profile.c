@@ -1,5 +1,4 @@
 #include "profile.h"
-#include "common/settings/ini.h"
 #include "disc.h"
 #include <string.h>
 
@@ -22,42 +21,89 @@ const fd_game_profile fdps_game_profile = {
 };
 
 static void path_settings(fdps_paths *paths, fd_setting items[FDPS_PATH_COUNT]) {
-#define PATH(field, def) {"paths", #field, NULL, NULL, 'H', 0, 0, NULL, def, paths->field, sizeof(paths->field)}
+#define PATH(field, def, sc, tc) {"paths", #field, sc, tc, 'H', 0, 0, NULL, def, paths->field, sizeof(paths->field)}
     const fd_setting fields[] = {
-        PATH(game_dir, "."), PATH(cd1_dir, ""), PATH(cd2_dir, ""), PATH(save_path, fdps_game_profile.save_filename)
+        PATH(game_dir, ".", "选择安装目录", "選擇安裝目錄"),
+        PATH(cd1_dir, "", "选择 CD1 目录", "選擇 CD1 目錄"),
+        PATH(cd2_dir, "", "选择 CD2 目录", "選擇 CD2 目錄"),
+        PATH(save_path, fdps_game_profile.save_filename, "存档路径", "存檔路徑")
     };
 #undef PATH
     SDL_memcpy(items, fields, sizeof(fields));
 }
 
-static const fd_setting *path_item(const fd_setting items[FDPS_PATH_COUNT],
-                                   const fd_ini_reader *reader, const fd_ini_line *line) {
-    if (!line->key || SDL_strcasecmp(reader->section, "paths")) return NULL;
-    for (size_t i = 0; i < FDPS_PATH_COUNT; ++i)
-        if (!SDL_strcasecmp(items[i].key, line->key)) return &items[i];
-    return NULL;
+static const fd_virtual_key targets[] = {
+    {"Up", SDL_SCANCODE_UP}, {"Down", SDL_SCANCODE_DOWN}, {"Left", SDL_SCANCODE_LEFT},
+    {"Right", SDL_SCANCODE_RIGHT}, {"Enter", SDL_SCANCODE_RETURN}, {"Space", SDL_SCANCODE_SPACE},
+    {"Esc", SDL_SCANCODE_ESCAPE}, {"Tab", SDL_SCANCODE_TAB}, {"Home", SDL_SCANCODE_HOME},
+    {"End", SDL_SCANCODE_END}, {"PageUp", SDL_SCANCODE_PAGEUP}, {"PageDown", SDL_SCANCODE_PAGEDOWN},
+    {"Delete", SDL_SCANCODE_DELETE}, {"Keypad5", SDL_SCANCODE_KP_5}, {"Z", SDL_SCANCODE_Z},
+    {"F1", SDL_SCANCODE_F1}, {"F2", SDL_SCANCODE_F2}, {"F3", SDL_SCANCODE_F3}, {"F4", SDL_SCANCODE_F4},
+    {"F5", SDL_SCANCODE_F5}, {"F6", SDL_SCANCODE_F6}, {"F7", SDL_SCANCODE_F7}, {"F8", SDL_SCANCODE_F8},
+    {"F9", SDL_SCANCODE_F9}, {"F10", SDL_SCANCODE_F10}, {"F11", SDL_SCANCODE_F11},
+    {"B", SDL_SCANCODE_B}, {"H", SDL_SCANCODE_H}, {"L", SDL_SCANCODE_L},
+    {"P", SDL_SCANCODE_P}, {"S", SDL_SCANCODE_S}, {"T", SDL_SCANCODE_T}
+};
+static const SDL_Scancode pad_defaults[FD_PAD_SOURCES] = {
+    [SDL_GAMEPAD_BUTTON_DPAD_UP] = SDL_SCANCODE_UP,
+    [SDL_GAMEPAD_BUTTON_DPAD_DOWN] = SDL_SCANCODE_DOWN,
+    [SDL_GAMEPAD_BUTTON_DPAD_LEFT] = SDL_SCANCODE_LEFT,
+    [SDL_GAMEPAD_BUTTON_DPAD_RIGHT] = SDL_SCANCODE_RIGHT,
+    [SDL_GAMEPAD_BUTTON_SOUTH] = SDL_SCANCODE_RETURN,
+    [SDL_GAMEPAD_BUTTON_EAST] = SDL_SCANCODE_ESCAPE,
+    [SDL_GAMEPAD_BUTTON_WEST] = SDL_SCANCODE_F2,
+    [SDL_GAMEPAD_BUTTON_NORTH] = SDL_SCANCODE_F1,
+    [SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] = SDL_SCANCODE_Z,
+    [SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER] = SDL_SCANCODE_Z,
+    [SDL_GAMEPAD_BUTTON_BACK] = SDL_SCANCODE_F5,
+    [SDL_GAMEPAD_BUTTON_START] = SDL_SCANCODE_SPACE,
+    [FD_STICK_UP] = SDL_SCANCODE_UP, [FD_STICK_DOWN] = SDL_SCANCODE_DOWN,
+    [FD_STICK_LEFT] = SDL_SCANCODE_LEFT, [FD_STICK_RIGHT] = SDL_SCANCODE_RIGHT,
+};
+static const fd_binding_profile binding_profile = {targets, SDL_arraysize(targets), pad_defaults};
+
+size_t fdps_settings_table(fdps_settings *settings, fd_setting items[FDPS_SETTING_CAPACITY]) {
+#define INT(group, name, def, lo, hi, choices, grade, sc, tc) \
+    {group, #name, sc, tc, grade, lo, hi, choices, def, &settings->name, 0}
+#define STR(group, name, def, sc, tc) \
+    {group, #name, sc, tc, 'H', 0, 0, NULL, def, settings->name, sizeof(settings->name)}
+    const fd_setting host[] = {FD_LAUNCHER_OPTIONS, FD_VIDEO_OPTIONS("2", "letterbox"), FD_AUDIO_INPUT_OPTIONS};
+#undef INT
+#define INT(group, name, def, lo, hi, choices, grade, sc, tc) \
+    {group, #name, sc, tc, grade, lo, hi, choices, def, &settings->rules.name, 0}
+    const fd_setting rules[] = {FD_GROWTH_OPTION, FD_BATTLE_RULE_OPTIONS};
+#undef INT
+#define INT(group, name, def, lo, hi, choices, grade, sc, tc) \
+    {group, #name, sc, tc, grade, lo, hi, choices, def, &settings->name, 0}
+    const fd_setting pacing[] = {FD_PACING_OPTIONS};
+#undef INT
+#undef STR
+    enum { count = FDPS_PATH_COUNT + SDL_arraysize(host) + SDL_arraysize(rules) + SDL_arraysize(pacing) };
+    _Static_assert(count <= (int)FDPS_SETTING_CAPACITY, "FDPS settings table capacity");
+    path_settings(&settings->paths, items);
+    SDL_memcpy(items + FDPS_PATH_COUNT, host, sizeof(host));
+    SDL_memcpy(items + FDPS_PATH_COUNT + SDL_arraysize(host), rules, sizeof(rules));
+    SDL_memcpy(items + count - SDL_arraysize(pacing), pacing, sizeof(pacing));
+    return count;
+}
+
+bool fdps_settings_read(fdps_settings *settings, const char *source) {
+    fd_setting items[FDPS_SETTING_CAPACITY];
+    size_t count = fdps_settings_table(settings, items);
+    settings->bindings.profile = &binding_profile;
+    return fd_settings_process(source, NULL, items, count, &settings->bindings, NULL);
+}
+
+bool fdps_settings_gameplay_is_default(fdps_settings *settings) {
+    fd_setting items[FDPS_SETTING_CAPACITY];
+    size_t count = fdps_settings_table(settings, items);
+    return fd_settings_gameplay_is_default(items, count);
 }
 
 bool fdps_paths_read(fdps_paths *paths, const char *source) {
-    char *scratch = source ? SDL_strdup(source) : NULL;
-    if (source && !scratch) return false;
     fd_setting items[FDPS_PATH_COUNT];
     path_settings(paths, items);
-    for (size_t i = 0; i < SDL_arraysize(items); ++i) fd_setting_assign(&items[i], items[i].initial);
-    if (!source) return true;
-    fd_ini_reader reader;
-    fd_ini_begin(&reader, source, scratch);
-    fd_ini_line line;
-    while (fd_ini_next(&reader, &line)) {
-        const fd_setting *item = path_item(items, &reader, &line);
-        if (item && !fd_setting_assign(item, line.value)) {
-            fd_setting_assign(item, item->initial);
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "[paths] %s: invalid value, using '%s'",
-                        item->key, item->initial);
-        }
-    }
-    SDL_free(scratch);
-    return true;
+    return fd_settings_process(source, NULL, items, SDL_arraysize(items), NULL, NULL);
 }
 
 bool fdps_paths_set_directory(fdps_paths *paths, int directory, const char *value) {
@@ -70,36 +116,21 @@ bool fdps_paths_set_directory(fdps_paths *paths, int directory, const char *valu
     return fd_setting_assign(&items[directory], value);
 }
 
-static bool write_paths(SDL_IOStream *out, const fd_setting items[FDPS_PATH_COUNT]) {
-    for (size_t i = 0; i < FDPS_PATH_COUNT; ++i)
-        if (SDL_IOprintf(out, "%s = %s\n", items[i].key, (const char *)items[i].value) <= 0) return false;
-    return true;
-}
-
-static bool serialize_paths(const char *source, SDL_IOStream *out, void *userdata) {
+static bool serialize_paths(const char *source, SDL_IOStream *out, void *data) {
     fd_setting items[FDPS_PATH_COUNT];
-    path_settings(userdata, items);
-    if (!source) source = "";
-    char *scratch = SDL_strdup(source);
-    if (!scratch) return false;
-    fd_ini_reader reader;
-    size_t bom = fd_ini_begin(&reader, source, scratch);
-    bool ok = !bom || SDL_WriteIO(out, source, bom) == bom, wrote_paths = false;
-    fd_ini_line line;
-    while (ok && fd_ini_next(&reader, &line)) {
-        if (path_item(items, &reader, &line)) continue;
-        ok = SDL_WriteIO(out, line.raw, line.size) == line.size;
-        if (ok && !wrote_paths && line.header && !SDL_strcasecmp(reader.section, "paths")) {
-            ok = (line.raw[line.size - 1] == '\n' || SDL_WriteU8(out, '\n')) && write_paths(out, items);
-            wrote_paths = true;
-        }
-    }
-    SDL_free(scratch);
-    return ok && (wrote_paths || (SDL_IOprintf(out, "%s[paths]\n", source[bom] ? "\n" : "") > 0 &&
-                                 write_paths(out, items)));
+    path_settings(data, items);
+    return fd_settings_process(source, out, items, SDL_arraysize(items), NULL, NULL);
 }
 
-fd2_replace_result fdps_paths_write(fd_config_file *file, fdps_paths *paths) {
+static bool serialize_settings(const char *source, SDL_IOStream *out, void *data) {
+    fdps_settings *settings = data;
+    fd_setting items[FDPS_SETTING_CAPACITY];
+    size_t count = fdps_settings_table(settings, items);
+    return fd_settings_process(source, out, items, count, &settings->bindings, NULL);
+}
+
+static fd2_replace_result write_config(fd_config_file *file, fdps_paths *paths,
+                                       bool (*serialize)(const char *, SDL_IOStream *, void *), void *data) {
     if (!file->path || file->unreadable) {
         SDL_SetError("configuration is read-only");
         return FD2_REPLACE_FAILED;
@@ -121,11 +152,19 @@ fd2_replace_result fdps_paths_write(fd_config_file *file, fdps_paths *paths) {
     if (!fd2_can_replace_file_with_policy(file->path, &before)) goto done;
     const char *selected_roots[] = {selected.roots[1], selected.roots[2]};
     const fd2_output_policy policy = {selected.roots[0], assets, SDL_arraysize(assets), selected_roots, 2};
-    result = fd_config_file_write(file, serialize_paths, paths, &policy);
+    result = fd_config_file_write(file, serialize, data, &policy);
 done:
     fdps_disc_close(&selected);
     fdps_disc_close(&old);
     return result;
+}
+
+fd2_replace_result fdps_paths_write(fd_config_file *file, fdps_paths *paths) {
+    return write_config(file, paths, serialize_paths, paths);
+}
+
+fd2_replace_result fdps_settings_write(fd_config_file *file, fdps_settings *settings) {
+    return write_config(file, &settings->paths, serialize_settings, settings);
 }
 
 const char *fdps_save_path(const fdps_paths *paths) {

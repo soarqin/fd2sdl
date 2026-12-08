@@ -51,6 +51,13 @@ if(WIN32)
         endif()
         if(FD_BUILD_FDPS AND FDPSSDL_TEST_ORIGINAL)
             if(fd2_pillow_status EQUAL 0)
+                add_test(NAME fdps_launcher_window COMMAND fd2_field_play_input_driver run-job 115000
+                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_launcher_windows_test.py"
+                    "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                    "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-launcher"
+                    "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" "${fdps_reference_cd2}")
+                set_tests_properties(fdps_launcher_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 130
+                    LABELS "e2e;graphics;original-resources")
                 if(FDPSSDL_ORIGINAL_OPENING_RECORDING)
                     add_test(NAME fdps_original_opening_window COMMAND fd2_field_play_input_driver run-job 390000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_opening_window.py"
@@ -265,6 +272,13 @@ if(WIN32)
                         "${CMAKE_BINARY_DIR}/test-artifacts/fdps-physical-attack"
                         "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" "${FDPSSDL_ORIGINAL_ATTACK_RECORDING}")
                     set_tests_properties(fdps_physical_attack_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 70
+                        LABELS "e2e;graphics;original-resources")
+                    add_test(NAME fdps_short_attack_window COMMAND fd2_field_play_input_driver run-job 55000
+                        ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_attack_window.py"
+                        "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                        "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-short-attack"
+                        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" "${FDPSSDL_ORIGINAL_ATTACK_RECORDING}" --short)
+                    set_tests_properties(fdps_short_attack_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 70
                         LABELS "e2e;graphics;original-resources")
                 endif()
             elseif(FD2SDL_REQUIRE_GUI_TESTS)

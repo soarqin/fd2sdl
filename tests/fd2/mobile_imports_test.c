@@ -1,5 +1,6 @@
 /* 在独立工作目录验证移动端导入、取消以及失败时的目录归属。 */
 #include "fd2/launcher.c"
+#include "launcher/setup.c"
 #include <assert.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -35,7 +36,8 @@ static void check_save_and_discard(void) {
     char *args[] = {"app", "--config", "settings.cfg", NULL};
     fd2_config_file config;
     assert(fd2_config_open(&config, &argc, args) && !config.found);
-    setup ui = {.config = &config};
+    const fd_setup_profile profile = fd2_setup_profile();
+    setup ui = {.profile = &profile, .config = &config};
     char first[32], second[32], failed[32];
     select_import(&ui, first, sizeof(first));
     perform(&ui, SAVE);
@@ -83,7 +85,8 @@ int main(void) {
     assert(strncmp(current, "imports/data-", 13) == 0);
     assert(stat(current, &info) == 0 && S_ISDIR(info.st_mode));
     fd2_config_file config = {0};
-    setup ui = {.config = &config, .pending = fd2_folder_open(NULL, FD2_PICK_DIRECTORY, NULL)};
+    const fd_setup_profile profile = fd2_setup_profile();
+    setup ui = {.profile = &profile, .config = &config, .pending = fd2_folder_open(NULL, FD2_PICK_DIRECTORY, NULL)};
     assert(ui.pending && ui.pending == callback && strcmp(callback->staging, current));
     SDL_strlcpy(pending, callback->staging, sizeof(pending));
     perform(&ui, EXIT);

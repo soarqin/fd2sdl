@@ -484,7 +484,8 @@ static bool learn_level_spells(FILE *file, const fdps_vfs *index, unsigned row, 
     return true;
 }
 
-static bool grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool learn_spells, uint32_t *random) {
+static bool grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool learn_spells, uint32_t *random,
+                       fd_growth_mode mode) {
     fdps_vfs index = {0};
     FILE *file = open_misc(disc, &index);
     if (!file) return false;
@@ -493,15 +494,18 @@ static bool grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool learn_
     bool grown = false;
     if (!read_growth_row(file, &index, unit->icon_id, row)) goto done;
     uint32_t next = random ? *random : 0;
-    if (random) {
-        /* sub_1E370 @0x1e370 依次取五项成长，上界不参与取值。 */
+    if (random || mode != FD_GROWTH_RANDOM) {
+        /* sub_1E370 @0x1e370 按五项顺序抽取，不含上限。固定档不消费成长随机数。 */
         for (size_t i = 0; i < GROWTH_BYTES - 1; i += 2) {
             int span = row[i + 1] - row[i];
             if (span < 0) {
                 SDL_SetError("Invalid field growth bounds for icon %u", (unsigned)unit->icon_id);
                 goto done;
             }
-            if (span) row[i] += (uint8_t)(fdps_field_random(&next) % (unsigned)span);
+            if (mode == FD_GROWTH_MAX) row[i] = row[i + 1];
+            else if (mode == FD_GROWTH_MAX_MINUS_ONE && span) row[i] = (uint8_t)(row[i + 1] - 1);
+            else if (mode == FD_GROWTH_RANDOM && span)
+                row[i] += (uint8_t)(fdps_field_random(&next) % (unsigned)span);
         }
     }
     if (!apply_growth(&projected, row, GROWTH_LOWER)) {
@@ -524,23 +528,20 @@ done:
     return grown;
 }
 
-bool fdps_resume_grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool learn_spells) {
-    return grow_level(disc, unit, learn_spells, NULL);
-}
-
-bool fdps_resume_grow_field_level(const fdps_disc *disc, fdps_saved_unit *unit, uint32_t *random) {
-    return grow_level(disc, unit, true, random);
+bool fdps_resume_grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool learn_spells,
+                            fd_growth_mode mode) {
+    return grow_level(disc, unit, learn_spells, NULL, mode);
 }
 
 /* sub_1DD30 @0x1dd30 在增加等级后提交成长，经验余额在演出结束才写回。 */
 bool fdps_resume_field_experience(const fdps_disc *disc, fdps_saved_unit *unit, unsigned amount, uint32_t *random,
-                                  uint8_t *balance) {
+                                  fd_growth_mode mode, uint8_t *balance) {
     fdps_saved_unit next = *unit;
     const unsigned limit = next.icon_id == 9 ? 99 : 40;
     unsigned experience = next.experience;
     if (next.level < limit) experience += amount;
     if (experience >= 100) {
-        if (!fdps_resume_grow_field_level(disc, &next, random)) return false;
+        if (!grow_level(disc, &next, true, random, mode)) return false;
         ++next.level;
         experience = next.level == limit || next.level == 40 ? 0 : experience - 100;
     }

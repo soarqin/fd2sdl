@@ -70,7 +70,7 @@ cmake --build build/windows-fdps --config Release --parallel
 & build/windows-fdps/Release/fdpssdl.exe --setup
 ```
 
-准备好本地安装文件及解包后的两张光盘，在设置中选择安装目录。默认使用安装目录下的 `cd1/` 和 `cd2/`，可分别覆盖。活动存档默认使用 `FDE.SAV`，可用 `FDPSSDL_SAVE_PATH` 指定存档副本。[三目录设置](docs/fdps/data-formats.md#桌面启动设置) · [双盘准备](docs/fdps/cd-and-audio.md#从双盘镜像准备资源) · [Windows 本地包](docs/tools/windows-release.md#fdps-sdl-本地包)
+准备好本地安装文件及解包后的两张光盘，在「路径」页选择安装目录。默认使用安装目录下的 `cd1/` 和 `cd2/`，可分别覆盖。启动器还可调整画面、声音、键盘、手柄、节奏与规则。活动存档默认使用 `FDE.SAV`，可用 `FDPSSDL_SAVE_PATH` 指定存档副本。[桌面启动设置](docs/fdps/data-formats.md#桌面启动设置) · [双盘准备](docs/fdps/cd-and-audio.md#从双盘镜像准备资源) · [Windows 本地包](docs/tools/windows-release.md#fdps-sdl-本地包)
 
 自定义资源可在 `fdpssdl.cfg` 中按关卡指定入场对白、说话单位映射、双方阶段曲目、攻击伤害、单目标或范围法术、物品回复、交接或丢弃、武器更换、敌方行动、过关条件、演出和下一关快照。敌方可原地待机、守点攻击或追击。指定回合或己方到达指定格时可执行动画、对白、资金与伤害步骤，并按单位是否存活选择后续剧情。[自定义战斗与过关配置](docs/fdps/data-formats.md#自定义战斗与过关配置) · [回合剧情事件](docs/fdps/data-formats.md#回合剧情事件)
 

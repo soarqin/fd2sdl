@@ -39,7 +39,10 @@ static fd_config_file open_config(const char *path) {
 static int config_round_trip(void) {
     const char source[] = "\xef\xbb\xbf# keep\r\n[ PATHS ]\r\ncd1_dir = wrong\r\n"
                           "extra = untouched\r\n[paths]\r\ncd1_dir = CD1\r\n"
-                          "save_path = old.SAV\r\n[video]\r\nfilter = nearest";
+                          "save_path = old.SAV\r\n[video]\r\nfilter = nearest\r\nwindow_scale = 3\r\n"
+                          "[rules]\r\nlevel_up_growth = max_minus_one\r\ndisable_rest_healing = on\r\n"
+                          "[keyboard]\r\nCtrl+Enter = J\r\n[gamepad]\r\nstick_up = Space\r\n"
+                          "[campaign]\r\npreset = presets/keep.cfg";
     CHECK(SDL_SaveFile("edit.cfg", source, sizeof(source) - 1));
     fd_config_file file = open_config("edit.cfg");
     fdps_paths paths;
@@ -60,6 +63,26 @@ static int config_round_trip(void) {
     file = open_config("edit.cfg");
     CHECK(file.found && !file.unreadable && fdps_paths_read(&paths, file.source));
     CHECK(!*paths.cd1_dir && !strcmp(paths.cd2_dir, "盘片目录") && !strcmp(paths.save_path, "old.SAV"));
+    fdps_settings options;
+    CHECK(fdps_settings_read(&options, file.source));
+    CHECK(options.window_scale == 3 && options.filter == FD_FILTER_NEAREST && options.volume == 100 &&
+          options.key_repeat_delay_ms == 500 && options.new_game_info_board == 1);
+    CHECK(options.rules.level_up_growth == FD_GROWTH_MAX_MINUS_ONE && options.rules.disable_rest_healing &&
+          !options.rules.ai_attack_high_defense && !fdps_settings_gameplay_is_default(&options));
+    const fd_binding key = fd_keyboard_binding(&options.bindings, SDL_SCANCODE_J);
+    CHECK(key.key == SDL_SCANCODE_RETURN && (key.mods & SDL_KMOD_CTRL));
+    CHECK(fd_pad_binding(&options.bindings, FD_STICK_UP).key == SDL_SCANCODE_SPACE);
+    options.rules.level_up_growth = FD_GROWTH_MAX;
+    options.show_on_start = 1;
+    CHECK(fdps_settings_write(&file, &options) == FD2_REPLACE_OK &&
+          strstr(file.source, "[campaign]\r\npreset = presets/keep.cfg") &&
+          strstr(file.source, "extra = untouched\r\n"));
+    fd_config_file_close(&file);
+    file = open_config("edit.cfg");
+    CHECK(fdps_settings_read(&options, file.source) && options.rules.level_up_growth == FD_GROWTH_MAX &&
+          options.show_on_start && !strcmp(options.paths.cd2_dir, "盘片目录") &&
+          fd_keyboard_binding(&options.bindings, SDL_SCANCODE_J).key == SDL_SCANCODE_RETURN &&
+          fd_pad_binding(&options.bindings, FD_STICK_UP).key == SDL_SCANCODE_SPACE);
     fd_config_file_close(&file);
     return 0;
 }
@@ -67,10 +90,10 @@ static int config_round_trip(void) {
 static int protected_config(const char *destination, const char *data, const char *selected_cd2) {
     CHECK(SDL_SaveFile(destination, data, strlen(data)));
     fd_config_file file = open_config(destination);
-    fdps_paths paths;
-    CHECK(file.found && !file.unreadable && fdps_paths_read(&paths, file.source));
-    CHECK(fdps_paths_set_directory(&paths, FDPS_CD2_PATH, selected_cd2));
-    CHECK(fdps_paths_write(&file, &paths) == FD2_REPLACE_FAILED);
+    fdps_settings options;
+    CHECK(file.found && !file.unreadable && fdps_settings_read(&options, file.source));
+    CHECK(fdps_paths_set_directory(&options.paths, FDPS_CD2_PATH, selected_cd2));
+    CHECK(fdps_settings_write(&file, &options) == FD2_REPLACE_FAILED);
     char *disk = SDL_LoadFile(destination, NULL);
     CHECK(disk && !strcmp(disk, data) && !strcmp(file.source, data));
     SDL_free(disk);

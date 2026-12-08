@@ -29,7 +29,7 @@ typedef struct {
 } fdps_opening_motion;
 
 /* 从安装归档开始新游戏，过场对象借用 disc，由调用方关闭。 */
-fdps_opening *fdps_opening_begin(const fdps_disc *disc);
+fdps_opening *fdps_opening_begin(const fdps_disc *disc, bool animations, bool terrain_info);
 /* 由首关或最终关胜利战场进入安装归档中的过关演出。 */
 fdps_opening *fdps_opening_begin_victory(const fdps_disc *disc, const fdps_active_snapshot *battle,
                                         int camera_x, int camera_y);
@@ -50,7 +50,8 @@ fdps_opening *fdps_opening_begin_field_script(const fdps_disc *disc, fdps_resume
 void fdps_opening_close(fdps_opening *opening);
 /* 当前演出步由宿主消费，等待、对白或动画结束后再推进。 */
 bool fdps_opening_next(fdps_opening *opening, fdps_opening_step *step);
-bool fdps_opening_stage26_award(fdps_opening *opening, uint32_t *random, fdps_saved_unit *before);
+bool fdps_opening_stage26_award(fdps_opening *opening, uint32_t *random, fd_growth_mode mode,
+                                fdps_saved_unit *before);
 fdps_opening_view fdps_opening_current(const fdps_opening *opening);
 /* sub_20A70 / sub_2D7C0 计算说话人镜头，逐步显示需要重绘的中间帧。 */
 void fdps_opening_focus(fdps_opening *opening, fdps_saved_cell cell, fdps_opening_motion *motion);

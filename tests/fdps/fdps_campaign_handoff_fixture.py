@@ -53,7 +53,7 @@ def make_handoff_fixture(work):
     for name in HDD_ASSETS:
         (install / name).write_bytes(b"campaign handoff fixture")
     make_target_install(install, with_round_events=True)
-    make_movie(cd2 / "END.VID", cd2 / "END.AUD", ((63, 0, 0), (0, 63, 0)), 144)
+    make_movie(cd2 / "END.VID", cd2 / "END.AUD", 144)
 
     lead = unit(7, 2, (0, 0), icon=7, hp=357, mark=11)
     lead[0x0A:0x0E] = bytes((0x40, 1, 0, 5))

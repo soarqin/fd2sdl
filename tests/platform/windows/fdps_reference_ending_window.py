@@ -18,11 +18,10 @@ from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
 from fdps_ending_page24_timing import DIALOGUE_PAGE, FIELD_TICK_NS, TITLE_TIMER, VGA_RETRACE_NS, turn_at_page24_phase
-from fdps_intro_window import check_fmv_audio_source, skip_opening
+from fdps_window_support import capture_series, check_fmv_audio_source, skip_opening, wait_for_wgc_frame
 from fdps_reference_cd2_field_window import SIZE
 from fdps_reference_first_victory_window import compare_checkpoint, reference_frames, reference_rgb, verify_victory_wait
 from fdps_reference_resume_window import check_music_source
-from fdps_snapshot_window import capture_series, wait_for_wgc_frame
 from original_resources import ASSET_SUFFIXES, verify
 from run_original_comparison import Capture, running
 

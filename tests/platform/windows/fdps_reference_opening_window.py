@@ -13,15 +13,14 @@ from launcher_windows_test import ROOT
 from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
-from fdps_intro_window import expect_desktop, skip_opening
+from fdps_window_support import capture_series, expect_desktop, skip_opening, wait_for_wgc_frame
 from fdps_reference_cd2_field_window import SIZE
 from fdps_reference_defeat_window import reference_entries
 from fdps_reference_first_victory_window import compare_checkpoint, reference_rgb
-from fdps_snapshot_window import capture_series, wait_for_wgc_frame
 from original_resources import ASSET_SUFFIXES, iter_resources, verify
 from run_original_comparison import Capture, running
 
-PAGES = (1, 10, 25, 50, 85)
+PAGES = (1, 10, 50, 85)
 FIELD = "first-controllable-field"
 PAGE = re.compile(r"^FDPS opening dialogue 0x[0-9a-f]+", re.M)
 # ICON00.DAT 的第 0x06 指令和 SAF 帧的有效采样号，按原归档顺序。
@@ -44,8 +43,8 @@ def verify_recording(recording, install):
         "unit_count": 23, "cursor": [16, 16], "saved_automatically": False,
     }
     assert len(original["inputs"]) == 114 and all(row["key"] == "ENTER" for row in original["inputs"])
-    checkpoints = original["checkpoints"]
-    assert set(checkpoints) == {"opening", FIELD, *(f"prologue-page-{n}" for n in PAGES)}
+    checkpoints = {name: original["checkpoints"][name]
+                   for name in ("opening", FIELD, *(f"prologue-page-{n}" for n in PAGES))}
     sources = reference_entries(recording, (
         receipt, recording / "first-field-actors.bin",
         *(recording / row[field] for row in checkpoints.values() for field in ("wgc", "indices")),

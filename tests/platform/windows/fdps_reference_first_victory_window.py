@@ -14,11 +14,10 @@ from launcher_windows_test import ROOT
 from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
-from fdps_intro_window import skip_opening
+from fdps_window_support import capture_series, skip_opening, wait_for_wgc_frame
 from fdps_reference_art_phases import map_tiles
 from fdps_reference_cel import cel_frame, icon_panel_frames
 from fdps_reference_cd2_field_window import SIZE
-from fdps_snapshot_window import capture_series, wait_for_wgc_frame
 from original_resources import ASSET_SUFFIXES, verify
 from index_inputs import iter_resources
 from run_original_comparison import Capture, running
@@ -116,6 +115,8 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
     strike = original["last_strike"]
     assert strike["attacker"] == 0 and strike["target"] == 3 and strike["hp"] == [1, 0] and strike["flags"] & 1
     frames = reference_frames(recording, original)
+    # 旧实录仅选取一个祭坛小像与翻页箭头的组合，第 56 页仍核对翻页响应。
+    frames.pop("first-win-56", None)
     fixture = recording / "fixture.sav"
     initial = fixture.read_bytes()
     plain = decode_save(fixture)
@@ -233,6 +234,10 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
             captures.extend((("last-strike-animation", folder, fight, delivery["down_tick_ms"], None),
                              ("first-win-1", folder, fight, delivery["down_tick_ms"], first_match)))
             for page in range(2, 62):
+                if page == 56:
+                    controls.key("ENTER", fast=True)
+                    see_page(page)
+                    continue
                 # 采集就绪后再翻页，纳入文字提交与翻页箭头的前几帧。
                 stable(f"first-win-{page}", 2.05, page=page)
             controls.key("ENTER", fast=True)

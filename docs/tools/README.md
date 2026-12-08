@@ -24,7 +24,7 @@ ctest --test-dir build/linux-test --output-on-failure --no-tests=error
 
 配置时加 `-DFD2SDL_TEST_ORIGINAL=ON` 可注册依赖原版数据的代表用例：标题和动画、回合与战斗、存取档、准备交接、过场及原版资源读取。需要[运行资源](../user-guide.md#游戏资源和启动模式)和 `original_game/START.SAV`；缺文件时 CTest 报未运行，不记为通过。用 `-L original-resources` 只选这组，用 `-LE original-resources` 排除这组。它们运行的是 SDL，不是 DOSBox 对照。
 
-FD2 的 Linux 窗口烟测需要 X11 和 XTest 开发库及 `xvfb-run`／`xauth`。FDPS 使用 `xdotool` 和支持 XCB 的 Pillow 操作和检查 Xvfb 窗口。两者的这些用例均使用合成资源。Windows WGC 工具需要 MSVC、Windows SDK 和 C++/WinRT。用 `ctest --test-dir build/linux-test -N` 或 `ctest --test-dir build/windows-test -C Debug -N` 核对清单。需要将图形依赖缺失视为配置错误时，加 `-DFD2SDL_REQUIRE_GUI_TESTS=ON`。原生测试的范围和原版对照命令见[图形测试](gui-testing.md)。
+FD2 的 Linux 窗口烟测需要 X11 和 XTest 开发库及 `xvfb-run`、`xauth`。Windows WGC 工具需要 MSVC、Windows SDK 和 C++/WinRT。用 `ctest --test-dir build/linux-test -N` 或 `ctest --test-dir build/windows-test -C Debug -N` 核对清单。需要将图形依赖缺失视为配置错误时，加 `-DFD2SDL_REQUIRE_GUI_TESTS=ON`。[原生窗口测试](gui-testing.md)
 
 ### FDPS 原版资源回归
 
@@ -41,6 +41,8 @@ ctest --test-dir build/windows-fdps-reference -C Release -R '^fdps_original_reso
 ```
 
 用例只读访问参照资源。单配置生成器省略 `--config Release` 和 `-C Release`。
+
+FDPS 的窗口画面对照在 Windows 使用原版介质和 DOSBox-X 运行取证。按场景设置对应的录制目录后，用 `ctest --test-dir build/windows-fdps-reference -C Release -N -L graphics` 查看窗口用例。常规测试构建仍可运行无窗口的格式、存档和游戏逻辑回归。[FDPS 原版窗口](gui-testing.md#fdps-原版窗口)
 
 ### FDPS 战役预设回归
 

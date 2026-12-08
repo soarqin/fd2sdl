@@ -43,7 +43,7 @@ def run(app, native, artifacts):
         work = Path(folder).resolve(strict=True)
         bundle = work / "发行 bundle"
         phase_animation = make_phase_saf(half_frames=2)
-        config, save = make_campaign_fixture(bundle, external_preset=True, phase_animation=phase_animation)
+        config, save = make_campaign_fixture(bundle, phase_animation=phase_animation)
         preset = bundle / PRESET
         before = campaign_sources(config)
         campaign = preset.read_text(encoding="utf-8")

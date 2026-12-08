@@ -10,12 +10,11 @@ import time
 
 from PIL import Image, ImageChops
 
-from fdps_intro_window import skip_opening
+from fdps_window_support import capture_series, skip_opening
 from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
 from fdps_reference_resume_window import check_music_source
-from fdps_snapshot_window import capture_series
 from launcher_windows_test import ROOT
 from original_resources import ASSET_SUFFIXES, verify
 from run_original_comparison import Capture, driver_call, running

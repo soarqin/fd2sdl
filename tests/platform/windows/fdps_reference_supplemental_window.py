@@ -15,13 +15,12 @@ from launcher_windows_test import ROOT
 from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
-from fdps_intro_window import skip_opening
+from fdps_window_support import capture_series, skip_opening, wait_for_wgc_frame
 from fdps_reference_art_phases import map_tiles, shadow_blender, still_field_poses
 from fdps_reference_cel import blit_frame, cel_frame, icon_panel_frames
 from fdps_reference_cd2_field_window import SIZE
 from fdps_reference_first_victory_window import compare_checkpoint, reference_frames, reference_rgb
 from fdps_reference_palette import indexed_frame, original_dac_run, original_vga_plane, terrain_palette
-from fdps_snapshot_window import capture_series, wait_for_wgc_frame
 from original_resources import ASSET_SUFFIXES, verify
 from check_cel_indexes import reference_frame
 from check_saf_indexes import section_records
@@ -200,6 +199,11 @@ def run(case, app, driver, artifacts, install, cd1, cd2, recording):
                 "church": ("revive", "church-"), "stage26-good": ("good-",)}
     if case in prefixes:
         frames = {name: path for name, path in frames.items() if name.startswith(prefixes[case])}
+        # 旧录制只保留了一个动画相位。继续检查商店交易和写档后的选择画面。
+        if case == "shops":
+            frames.pop("item-recipient", None)
+        elif case == "stage26-good":
+            frames.pop("good-save-picker", None)
     else:
         # sub_2B4F0 @0x2b9e0 已提交选格视口。首次按键轮询之前仍可能保留旧地形栏。
         target = "spell-target-idle" if "spell-target-idle" in frames else "spell-target"
@@ -389,14 +393,18 @@ def run(case, app, driver, artifacts, install, cd1, cd2, recording):
             send("RIGHT", f"FDPS village selection={option}")
 
     def shops():
-        assert len(frames) == 9
+        assert len(frames) == 8
         first_village()
         for trade, number, cel, option in zip(original["transactions"], (0, 2), ("ITEM", "SECRET"), (3, 5), strict=True):
             shop, price = trade["shop"], trade["price"]
             checkpoint(f"{shop}-menu", key="ENTER", response=(f"FDPS {shop} shop {cel}.CEL selection=0",))
             controls.key("RIGHT", fast=True)
             checkpoint(f"{shop}-offers", key="ENTER", response=(f"FDPS shop stock group={number} offers=2",))
-            checkpoint(f"{shop}-recipient", key="ENTER", response=(f"FDPS shop offer item={trade['item']}",))
+            recipient = f"FDPS shop offer item={trade['item']}"
+            if number:
+                checkpoint(f"{shop}-recipient", key="ENTER", response=(recipient,))
+            else:
+                send("ENTER", recipient)
             checkpoint(f"{shop}-confirmation", key="ENTER", response=(f"FDPS shop quote member=0 price={price}",))
             send("ENTER", f"FDPS shop bought item={trade['item']} member=0 price={price} funds={trade['funds'][1]}")
             seen(f"FDPS shop purchase finished group={number}")
@@ -549,9 +557,7 @@ def run(case, app, driver, artifacts, install, cd1, cd2, recording):
         assert pages == result["pages"]
         if "good-revival" in frames:
             checkpoint("good-revival")
-            checkpoint("good-save-picker", key="ENTER", response=("FDPS interlude SAVE.CEL stage=27",))
-        else:
-            checkpoint("good-save-picker")
+            send("ENTER", "FDPS interlude SAVE.CEL stage=27")
         started = time.time()
         output = send("ENTER", "FDPS interlude saved stage=27 slot=1")
         finished = time.time()

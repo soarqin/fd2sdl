@@ -9,8 +9,7 @@ import sys
 import tempfile
 import time
 
-from fdps_intro_window import expect_desktop, skip_opening
-from fdps_target_window import background_click
+from fdps_window_support import background_click, expect_desktop, skip_opening
 from launcher_windows_test import ROOT, setup_glyphs
 from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save

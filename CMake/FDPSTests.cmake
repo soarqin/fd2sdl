@@ -1,4 +1,4 @@
-option(FDPSSDL_TEST_ORIGINAL "Register read-only FDPS reference resource tests" OFF)
+option(FDPSSDL_TEST_ORIGINAL "Register FDPS tests using original resources and recordings" OFF)
 
 target_link_libraries(fdps_disc_test PRIVATE fdps_wav)
 add_test(NAME fdps_disc COMMAND ${Python3_EXECUTABLE} -B
@@ -12,8 +12,6 @@ add_test(NAME fdps_save COMMAND ${Python3_EXECUTABLE} -B
 set_tests_properties(fdps_save PROPERTIES TIMEOUT 30)
 add_executable(fdps_resume_test tests/fdps/fdps_resume_test.c)
 target_link_libraries(fdps_resume_test PRIVATE fdps_app fd_audio_core)
-add_executable(fdps_battle_app_fixture tests/fdps/fdps_battle_app_fixture.c)
-target_link_libraries(fdps_battle_app_fixture PRIVATE fdps_app)
 add_test(NAME fdps_save_merge COMMAND ${Python3_EXECUTABLE} -B
     "${PROJECT_SOURCE_DIR}/tests/fdps/fdps_save_merge.py"
     "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fdps_resume_test>" "${CMAKE_BINARY_DIR}")

@@ -12,12 +12,11 @@ from launcher_windows_test import ROOT
 from fdps.index_inputs import archived_entries
 from fd2_app_mix_capture import fact
 from fd2_windows_job import owned_job_required
-from fdps_intro_window import check_fmv_audio_source, skip_opening
+from fdps_window_support import capture_series, check_fmv_audio_source, skip_opening, wait_for_wgc_frame
 from fdps_reference_art_phases import confirmation_buttons, confirmation_indices, observed_field
 from fdps_reference_cd2_field_window import SIZE
 from fdps_reference_defeat_window import reference_entries
 from fdps_reference_first_victory_window import compare_checkpoint, reference_frames, reference_rgb
-from fdps_snapshot_window import capture_series, wait_for_wgc_frame
 from original_resources import ASSET_SUFFIXES, verify
 from run_original_comparison import Capture, running
 

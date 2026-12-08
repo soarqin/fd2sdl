@@ -12,10 +12,9 @@ from PIL import Image
 from launcher_windows_test import ROOT
 from fd2_app_mix_capture import fact
 from fd2_windows_job import owned_job_required
-from fdps_intro_window import skip_opening
+from fdps_window_support import capture_series, skip_opening, wait_for_wgc_frame
 from fdps_reference_defeat_window import reference_entries
 from fdps_reference_first_victory_window import SIZE, compare_checkpoint, reference_rgb, verify_victory_wait
-from fdps_snapshot_window import capture_series, wait_for_wgc_frame
 from original_resources import ASSET_SUFFIXES, verify
 from run_original_comparison import Capture, running
 

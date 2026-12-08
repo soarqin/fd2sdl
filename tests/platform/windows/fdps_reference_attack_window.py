@@ -9,8 +9,7 @@ import time
 
 from PIL import Image
 
-from fdps_intro_window import expect_desktop, skip_opening
-from fdps_snapshot_window import capture_series
+from fdps_window_support import capture_series, expect_desktop, skip_opening
 from launcher_windows_test import ROOT, setup_glyphs
 from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save

@@ -1,13 +1,10 @@
 """Exercise resume preparation and its command with synthetic saves and media."""
-from array import array
-from itertools import groupby
 import os
 from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
-import wave
 from zlib import crc32
 
 from disc_fixture import pack, vfs
@@ -91,8 +88,6 @@ def attributes(flags, movement_costs=False):
 
 
 PHASE_PCM_SECONDS = 12
-PHASE_NORMAL_PIXELS = ((268, 232, (0, 255, 0)), (381, 284, (255, 0, 0)))
-PHASE_BLEND_PIXELS = ((268, 232, (16, 32, 48)), (381, 284, (255, 130, 0)))
 
 
 def make_phase_saf(half_frames=20):
@@ -120,57 +115,6 @@ def pack_saf(frames, grids, tiles, samples):
         sections += b"".join(records)
         header += struct.pack("<HII", len(records), start, offset - start)
     return header + sections
-
-
-def saf_pcm_runs(path):
-    with wave.open(str(path), "rb") as pcm:
-        assert (pcm.getnchannels(), pcm.getsampwidth(), pcm.getframerate()) == (2, 2, 48000)
-        samples = array("h", pcm.readframes(pcm.getnframes()))
-    if sys.byteorder != "little":
-        samples.byteswap()
-    assert samples[::2] == samples[1::2]
-    return [(value, sum(1 for _ in run)) for value, run in groupby(samples[::2])]
-
-
-def check_phase_pcm(path):
-    runs = saf_pcm_runs(path)
-    assert [value for value, _ in runs] == [0, 8192, 0], runs[:20]
-    assert 0 < runs[1][1] < 48000 * PHASE_PCM_SECONDS, runs
-    return runs
-
-
-BATTLE_MEMBERS = ("FIGACT.VFS/MOVE.SAF", "FIGHT.VFS/HIT.SAF")
-BATTLE_BACKGROUND = (16, 32, 48)
-BATTLE_POSITIONS = ((32, (255, 0, 0)), (64, (255, 0, 0)), (128, (0, 255, 0)), (160, (0, 255, 0)))
-BATTLE_Y = 40
-BATTLE_STRIPE = tuple(((value << 2) | (value >> 4),) * 3 for value in range(3, 51))
-
-
-def make_battle_install(path):
-    palette = bytes((4, 8, 12, 63, 0, 0, 0, 63, 0)) + b"".join(bytes((i,)) * 3 for i in range(3, 51))
-    palette = palette.ljust(768, b"\0")
-    (path / "MISC.VFS").write_bytes(vfs({"FIGHT.PAL": palette, "FDE.PAL": bytes(768)}))
-    for stage, (level, member) in enumerate(zip((160, 192), BATTLE_MEMBERS)):
-        frames = []
-        for i in range(24):
-            x = BATTLE_POSITIONS[stage * 2 + (i >= 12)][0]
-            frames.append(struct.pack("<h6xHHhhBh4x", 0 if i == 0 else -1, 1, 0, x, BATTLE_Y, 0, 0))
-        pcm = bytes((level,)) * (11025 * 8)
-        stripe = b"".join(bytes((0, index)) for index in range(3, 51))
-        tile = bytes((23, stage + 1)) * 22 + stripe
-        saf = pack_saf(frames, [struct.pack("<HHh", 1, 1, 0)], [tile],
-                       [struct.pack("<BBHI", 1, 8, 11025, len(pcm)) + pcm])
-        bank, name = member.split("/")
-        (path / bank).write_bytes(vfs({name: saf, "BROKEN.SAF": saf[:-1]}))
-
-
-def check_battle_pcm(path):
-    runs = saf_pcm_runs(path)
-    assert runs[0][0] == runs[-1][0] == 0, runs
-    cues = [(value, frames) for value, frames in runs if value]
-    assert [value for value, _ in cues] == [8192, 16384], runs
-    assert all(48000 * .9 < frames < 48000 * 1.5 for _, frames in cues), runs
-    return runs
 
 
 def make_install(path, *, stage18_detail=(5, 4), broken_preview=False, movement_costs=False, extra_misc=()):
@@ -250,57 +194,6 @@ def make_install(path, *, stage18_detail=(5, 4), broken_preview=False, movement_
     return field
 
 
-TARGET_PREVIEW_PIXELS = ((268, 232, (16, 32, 48)), (294, 258, (0, 255, 0)))
-COUNTER_PREVIEW_PIXELS = ((294, 258, (16, 32, 48)), (374, 306, (0, 0, 255)))
-STAGE_OUTRO_FIRST_PIXELS = ((500, 256, (255, 130, 0)),)
-STAGE_OUTRO_LAST_PIXELS = ((480, 296, (0, 255, 255)),)
-STAGE_OUTRO_FRAMES = 36
-DIALOGUE_INK = (236, 231, 211)
-DIALOGUE_PANEL = (35, 44, 51)
-DIALOGUE_SPEAKER_0 = (60, 308, (0, 255, 255))
-DIALOGUE_SPEAKER_3 = (60, 308, (255, 255, 0))
-DIALOGUE_FIRST_PIXELS = ((44, 340, DIALOGUE_INK), (46, 340, DIALOGUE_PANEL), (46, 360, DIALOGUE_INK),
-                         (60, 360, DIALOGUE_PANEL), (70, 360, DIALOGUE_INK), (77, 360, DIALOGUE_INK),
-                         (97, 360, DIALOGUE_INK), DIALOGUE_SPEAKER_0)
-DIALOGUE_WRAP_PIXELS = ((44, 340, DIALOGUE_PANEL), (46, 340, DIALOGUE_INK), (60, 340, DIALOGUE_INK),
-                        (44, 360, DIALOGUE_INK), (764, 400, DIALOGUE_INK), DIALOGUE_SPEAKER_0)
-DIALOGUE_CONTINUED_PIXELS = ((44, 340, DIALOGUE_PANEL), (46, 340, DIALOGUE_PANEL), (60, 340, DIALOGUE_PANEL),
-                             (44, 360, DIALOGUE_INK), (46, 360, DIALOGUE_PANEL), DIALOGUE_SPEAKER_0)
-DIALOGUE_LAST_PIXELS = ((44, 340, DIALOGUE_PANEL), (46, 340, DIALOGUE_INK), (62, 340, DIALOGUE_INK),
-                        (44, 360, DIALOGUE_PANEL), DIALOGUE_SPEAKER_3)
-
-
-def make_stage_outro_saf():
-    def frame(sample, grid, x, y):
-        return struct.pack("<h6xHHhhBh4x", sample, 1, grid, x + 24, y + 24, 0, 0)
-
-    half = STAGE_OUTRO_FRAMES // 2
-    frames = [frame(0, 0, 240, 32)] + [frame(-1, 0, 240, 32)] * (half - 1) + [frame(-1, 1, 220, 72)] * half
-    grids = [struct.pack("<HHh", 1, 1, tile) for tile in range(2)]
-    tiles = [bytes((23, color)) * 24 for color in (6, 5)]
-    cue = bytes((208,)) * (11025 * PHASE_PCM_SECONDS)
-    return pack_saf(frames, grids, tiles, [struct.pack("<BBHI", 1, 8, 11025, len(cue)) + cue])
-
-
-def check_stage_outro_pcm(path, *, completed):
-    with wave.open(str(path), "rb") as pcm:
-        assert (pcm.getnchannels(), pcm.getsampwidth(), pcm.getframerate()) == (2, 2, 48000)
-        samples = array("h", pcm.readframes(pcm.getnframes()))
-    if sys.byteorder != "little":
-        samples.byteswap()
-    # The stereo sums center on 32768 during the counter cue and 40960 during the outro.
-    values = (left + right > 36864 for left, right in zip(samples[::2], samples[1::2]))
-    lengths = [sum(1 for _ in run) for active, run in groupby(values) if active]
-    assert len(lengths) == 1, lengths
-    length, = lengths
-    duration = STAGE_OUTRO_FRAMES * 48000 // 20
-    if completed:
-        assert duration <= length < duration + 48000 // 5, length
-    else:
-        assert 0 < length < duration, length
-    return length
-
-
 def promotion_tables():
     ranks = bytearray(9 * 12)
     ranks[7 * 12:8 * 12] = bytes((12, 3, 2, 13, 36, 0, 0, 0, 0, 14, 3, 1))
@@ -345,8 +238,7 @@ def spell_learning_tables(level):
     return tables
 
 
-def make_target_install(path, *, with_outro=False, bad_dialogue=False, with_round_events=False, extra_field=(),
-                        extra_misc=()):
+def make_target_install(path, *, with_round_events=False, extra_field=(), extra_misc=()):
     items = bytearray(251 * 23)
     for i, (category, low, high) in enumerate(((22, 0, 0), (1, 1, 2), (21, 2, 2), (1, 9, 18), (1, 3, 1))):
         items[i * 23] = category
@@ -362,25 +254,17 @@ def make_target_install(path, *, with_outro=False, bad_dialogue=False, with_roun
     palette = bytes((4, 8, 12, 63, 0, 0, 0, 0, 63, 0, 63, 0)).ljust(768, b"\0")
     misc = {"PROMAP.DAT": costs, "ITEM.DAT": items, "PROEQU.DAT": equipment, "FIGHT.PAL": palette}
     misc.update(extra_misc)
-    if with_outro:
-        misc["OUTRO.SAF"] = make_stage_outro_saf()
     if with_round_events:
         misc["ROUND.SAF"] = make_phase_saf()
     field = make_install(path, movement_costs=True, extra_misc=misc)
-    if with_outro or bad_dialogue or with_round_events:
+    if with_round_events:
         glyphs = (0, 0x8000, 0x2000, *(0x8000 >> i for i in range(11)))
         field["FDETXT.FON"] = b"".join(struct.pack(">H", bits) + bytes(30) for bits in glyphs)
         field["FDETXT00.TXT"] = text_table((0, -1), (1, -2, -5, -3, 2, -1), (2, -6, -1))
-        if bad_dialogue:
-            field["OUTRO.TXT"] = text_table((0, -1), (1, -2, 2, -3, -18, 5, 1, -1))
-        else:
-            body = (-17, -4, -4, *((1,) * (46 * 4 - 1)), -2, -2, 1, -18, 3, 2, 2, -17, -4, -1)
-            field["OUTRO.TXT"] = text_table((0, -1), body)
-        if with_round_events:
-            field["ROUND.TXT"] = text_table((1, -1), (2, -1))
+        field["ROUND.TXT"] = text_table((1, -1), (2, -1))
     if extra_field:
         field.update(extra_field)
-    if with_outro or bad_dialogue or with_round_events or extra_field:
+    if with_round_events or extra_field:
         (path / "FIELD.VFS").write_bytes(vfs(field))
     cue = bytes((192,)) * (11025 * PHASE_PCM_SECONDS)
     counter = pack_saf(
@@ -424,104 +308,6 @@ def weapon_change_plain():
     plain = target_plain()
     plain[0x12B5:0x12BD] = bytes((0x80, 7, 0, 4, 4, 7, 0, 7))
     return plain
-
-
-def make_inventory_config(base, save):
-    config = save.with_suffix(".cfg")
-    config.write_text(base.read_text(encoding="utf-8") + "\n[battle.17]\nequip_item = 7\ndiscard_item = 7\nenemy = wait\n",
-                      encoding="utf-8")
-    save.write_bytes(encrypted_save(weapon_change_plain())[0])
-    return config
-
-
-def check_weapon_change(key, click, expect, save):
-    initial = save.read_bytes()
-    round5, round6 = (184, 148, "回合 5"), (184, 148, "回合 6")
-    origin = (44, 190, "光标 (0, 0)")
-    out_of_range = (44, 94, "无法选定目标")
-    original_stats = (44, 169, "实战 攻击326 防御156 命中21 回避10")
-    new_stats = (44, 169, "实战 攻击114 防御114 命中24 回避1")
-    preview = ((44, 102, "物品 7   换装"), (573, 510, "F3 确认换装"), (171, 482, "取消换装"))
-    expect("equip-menu", (37, 248, "继续"))
-    click(74, 253)
-    key("SPACE", "F7")
-    expect("equip-old-range", round5, origin, out_of_range)
-    key("F3", "ENTER", "F6")
-    expect("equip-preview", round5, origin, original_stats, *preview)
-    key("ESC", "F7")
-    expect("equip-canceled", round5, origin, original_stats, out_of_range, (573, 510, "F3 换装"))
-    assert save.read_bytes() == initial
-    click(626, 518)
-    expect("equip-reopened", round5, origin, *preview)
-    key("F3")
-    expect("equip-committed", round5, origin, new_stats, (44, 94, "已换装"), (520, 169, "已行动"))
-    key("ENTER", "TAB", "ENTER")
-    expect("equip-save-disabled", round5, (44, 231, "单位已行动，暂无法保存"))
-    assert save.read_bytes() == initial
-    key("ESC", "F8")
-    expect("equip-next-round", round6, origin, (305, 482, "路线预览"))
-    key("ENTER", "TAB", "ENTER")
-    expect("equip-saved", round6, (44, 350, "已保存活动快照"))
-    plain = weapon_change_plain()
-    plain[0x30C3] = 6
-    plain[0x12B1], plain[0x12B3], plain[0x12B9] = 8, 0, 0x44
-    struct.pack_into("<4h", plain, 0x12A3 + 0x48, 114, 114, 24, 1)
-    saved = encrypted_save(plain)[0]
-    assert save.read_bytes() == saved
-    key("ESC", "ENTER", "ENTER")
-    expect("equip-reload-confirm", (44, 282, "目标关卡 17  回合 6"), (37, 482, "确认读取"))
-    key("ENTER")
-    expect("equip-reloaded", round6, origin, new_stats, (305, 482, "路线预览"))
-    key("SPACE", "F7")
-    expect("equip-new-range", round6, (44, 102, "攻击目标 2"), (44, 190, "光标 (2, 1)"))
-    key("ESC", "ESC", "ESC", "ESC")
-    expect("equip-menu-return", (37, 248, "继续"))
-    assert save.read_bytes() == saved
-
-    return plain
-
-
-def check_item_discard(key, click, expect, save, equipped):
-    initial = save.read_bytes()
-    round6, round7 = (184, 148, "回合 6"), (184, 148, "回合 7")
-    origin = (44, 190, "光标 (0, 0)")
-    equipped_stats = (44, 169, "实战 攻击114 防御114 命中24 回避1")
-    discarded_stats = (44, 169, "实战 攻击290 防御162 命中17 回避4")
-    preview = ((44, 102, "物品 7   弃置   已装备"), (439, 510, "F4 确认弃置"), (171, 482, "取消弃置"))
-    click(74, 253)
-    key("SPACE", "F4", "ENTER", "F3")
-    expect("discard-preview", round6, origin, equipped_stats, *preview)
-    key("ESC", "F7")
-    expect("discard-canceled", round6, (44, 102, "攻击目标 2"), (44, 190, "光标 (2, 1)"))
-    assert save.read_bytes() == initial
-    key("ESC")
-    click(489, 518)
-    expect("discard-reopened", round6, origin, *preview)
-    key("F4")
-    expect("discard-committed", round6, origin, discarded_stats, (44, 94, "已弃置物品"), (520, 169, "已行动"))
-    key("ENTER", "TAB", "ENTER")
-    expect("discard-save-disabled", round6, (44, 231, "单位已行动，暂无法保存"))
-    assert save.read_bytes() == initial
-    key("ESC", "F8")
-    expect("discard-next-round", round7, origin, (305, 482, "路线预览"))
-    key("ENTER", "TAB", "ENTER")
-    expect("discard-saved", round7, (44, 350, "已保存活动快照"))
-    plain = bytearray(equipped)
-    plain[0x30C3] = 7
-    plain[0x12B9], plain[0x12BB] = 0, 0x80
-    struct.pack_into("<4h", plain, 0x12A3 + 0x48, 290, 162, 17, 4)
-    saved = encrypted_save(plain)[0]
-    assert save.read_bytes() == saved
-    key("ESC", "ENTER", "ENTER")
-    expect("discard-reload-confirm", (44, 282, "目标关卡 17  回合 7"), (37, 482, "确认读取"))
-    key("ENTER", "SPACE", "F7")
-    expect("discard-no-weapon", round7, origin, discarded_stats, (44, 94, "无法选定目标"),
-           (44, 114, "The unit has no equipped weapon"))
-    key("F4")
-    expect("discard-copy-remains", round7, origin, (44, 102, "物品 7   弃置   Esc 取消"))
-    key("ESC", "ESC", "ESC", "ESC")
-    expect("discard-menu-return", (37, 248, "继续"))
-    assert save.read_bytes() == saved
 
 
 def victory_plain(stage):

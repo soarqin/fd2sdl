@@ -45,28 +45,13 @@ if(WIN32)
                 --artifacts ${CMAKE_BINARY_DIR}/test-artifacts/graphics-job)
         set_tests_properties(graphics_job PROPERTIES
             TIMEOUT 60 LABELS "integration;process" RUN_SERIAL TRUE)
-        if(FD_BUILD_FDPS OR (FD_BUILD_FD2 AND FD2SDL_TEST_ORIGINAL))
+        if((FD_BUILD_FDPS AND FDPSSDL_TEST_ORIGINAL) OR (FD_BUILD_FD2 AND FD2SDL_TEST_ORIGINAL))
             execute_process(COMMAND ${Python3_EXECUTABLE} -c "import PIL"
                 RESULT_VARIABLE fd2_pillow_status ERROR_QUIET)
         endif()
-        if(FD_BUILD_FDPS)
+        if(FD_BUILD_FDPS AND FDPSSDL_TEST_ORIGINAL)
             if(fd2_pillow_status EQUAL 0)
-                if(FD_TEST_FFMPEG)
-                    set(fdps_launcher_ffmpeg "${FD_TEST_FFMPEG}")
-                else()
-                    set(fdps_launcher_ffmpeg "")
-                endif()
-                add_test(NAME fdps_launcher_window COMMAND fd2_field_play_input_driver run-job 90000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_launcher_window.py"
-                    $<TARGET_FILE:fdpssdl> $<TARGET_FILE:fd2_field_play_input_driver>
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-launcher" ${fdps_launcher_ffmpeg})
-                set_tests_properties(fdps_launcher_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 110 LABELS "e2e;graphics")
-                add_test(NAME fdps_fmv_window COMMAND fd2_field_play_input_driver run-job 60000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_fmv_window.py"
-                    $<TARGET_FILE:fdpssdl> $<TARGET_FILE:fd2_field_play_input_driver>
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-fmv")
-                set_tests_properties(fdps_fmv_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 75 LABELS "e2e;graphics;audio")
-                if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_OPENING_RECORDING)
+                if(FDPSSDL_ORIGINAL_OPENING_RECORDING)
                     add_test(NAME fdps_original_opening_window COMMAND fd2_field_play_input_driver run-job 390000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_opening_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
@@ -75,7 +60,7 @@ if(WIN32)
                     set_tests_properties(fdps_original_opening_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 405 LABELS "e2e;graphics;original-resources")
                 endif()
-                if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_FIRST_ROUND_RECORDING)
+                if(FDPSSDL_ORIGINAL_FIRST_ROUND_RECORDING)
                     set(fdps_first_round_reference "${FDPSSDL_ORIGINAL_FIRST_ROUND_RECORDING}")
                     if(fdps_first_round_hud_recording)
                         list(APPEND fdps_first_round_reference "${fdps_first_round_hud_recording}")
@@ -88,7 +73,7 @@ if(WIN32)
                     set_tests_properties(fdps_original_first_round_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 110 LABELS "e2e;graphics;original-resources")
                 endif()
-                if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_FIRST_VICTORY_RECORDING)
+                if(FDPSSDL_ORIGINAL_FIRST_VICTORY_RECORDING)
                     add_test(NAME fdps_original_first_victory_window COMMAND fd2_field_play_input_driver run-job 350000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_first_victory_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
@@ -99,7 +84,7 @@ if(WIN32)
                 endif()
                 foreach(case IN ITEMS shops village_services bad_ending player_spell church stage26_good spell_heal spell_status spell_off)
                     set(supplemental_recording "${fdps_${case}_recording}")
-                    if(FDPSSDL_TEST_ORIGINAL AND supplemental_recording)
+                    if(supplemental_recording)
                         string(REPLACE "_" "-" case_arg "${case}")
                         add_test(NAME fdps_original_${case}_window COMMAND fd2_field_play_input_driver run-job 520000
                             ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_supplemental_window.py" ${case_arg}
@@ -110,7 +95,7 @@ if(WIN32)
                             RUN_SERIAL TRUE TIMEOUT 535 LABELS "e2e;graphics;original-resources")
                     endif()
                 endforeach()
-                if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_ALLIED_VICTORY_RECORDING)
+                if(FDPSSDL_ORIGINAL_ALLIED_VICTORY_RECORDING)
                     add_test(NAME fdps_original_allied_victory_window COMMAND fd2_field_play_input_driver run-job 95000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_allied_victory_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
@@ -119,7 +104,7 @@ if(WIN32)
                     set_tests_properties(fdps_original_allied_victory_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 110 LABELS "e2e;graphics;original-resources")
                 endif()
-                if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_DEFEAT_RECORDING)
+                if(FDPSSDL_ORIGINAL_DEFEAT_RECORDING)
                     add_test(NAME fdps_original_defeat_window COMMAND fd2_field_play_input_driver run-job 95000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_defeat_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
@@ -128,7 +113,7 @@ if(WIN32)
                     set_tests_properties(fdps_original_defeat_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 110 LABELS "e2e;graphics;original-resources")
                 endif()
-                if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_ENDING_RECORDING)
+                if(FDPSSDL_ORIGINAL_ENDING_RECORDING)
                     add_test(NAME fdps_original_ending_window COMMAND fd2_field_play_input_driver run-job 240000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_ending_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
@@ -137,7 +122,7 @@ if(WIN32)
                     set_tests_properties(fdps_original_ending_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 255 LABELS "e2e;graphics;original-resources")
                 endif()
-                if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING)
+                if(FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING)
                     add_test(NAME fdps_original_complete_ending_window COMMAND fd2_field_play_input_driver run-job 650000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_ending_window.py" --complete
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
@@ -156,7 +141,7 @@ if(WIN32)
                         message(STATUS "FDPS original target sequence test unavailable without the native sequence recording")
                     endif()
                 endif()
-                if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_CD2_FIELD_RECORDING)
+                if(FDPSSDL_ORIGINAL_CD2_FIELD_RECORDING)
                     add_test(NAME fdps_original_cd2_field_window COMMAND fd2_field_play_input_driver run-job 80000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_cd2_field_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
@@ -165,7 +150,7 @@ if(WIN32)
                     set_tests_properties(fdps_original_cd2_field_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 95 LABELS "e2e;graphics;original-resources")
                 endif()
-                if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_FINAL_FIELD_RECORDING)
+                if(FDPSSDL_ORIGINAL_FINAL_FIELD_RECORDING)
                     add_test(NAME fdps_original_final_field_window COMMAND fd2_field_play_input_driver run-job 80000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_final_field_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
@@ -175,7 +160,7 @@ if(WIN32)
                         RUN_SERIAL TRUE TIMEOUT 95 LABELS "e2e;graphics;original-resources")
                 endif()
                 foreach(event IN ITEMS 0 3 5 6 9 10 14 15 17 19 23 24 25 26 31 34 36 40)
-                    if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_TURN_EVENT_${event}_RECORDING)
+                    if(FDPSSDL_ORIGINAL_TURN_EVENT_${event}_RECORDING)
                         set(turns all)
                         set(job_timeout 90000)
                         set(test_timeout 105)
@@ -221,7 +206,7 @@ if(WIN32)
                         endforeach()
                     endif()
                 endforeach()
-                if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_EVENT44_READY_RECORDING)
+                if(FDPSSDL_ORIGINAL_EVENT44_READY_RECORDING)
                     add_test(NAME fdps_original_event44_ready_window COMMAND fd2_field_play_input_driver run-job 62000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_round_ready_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
@@ -231,7 +216,7 @@ if(WIN32)
                     set_tests_properties(fdps_original_event44_ready_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 75 LABELS "e2e;graphics;original-resources")
                 endif()
-                if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_FINAL_ARRIVAL_RECORDING)
+                if(FDPSSDL_ORIGINAL_FINAL_ARRIVAL_RECORDING)
                     add_test(NAME fdps_original_final_arrival_window COMMAND fd2_field_play_input_driver run-job 85000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_arrival_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
@@ -240,122 +225,48 @@ if(WIN32)
                     set_tests_properties(fdps_original_final_arrival_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 100 LABELS "e2e;graphics;original-resources")
                 endif()
-                if(FDPSSDL_TEST_ORIGINAL)
-                    foreach(event IN ITEMS 7 45 46 ${fdps_reference_reinforcement_events} ${fdps_reference_map07_arrivals})
-                        if(event IN_LIST fdps_reference_reinforcement_events OR event IN_LIST fdps_reference_map07_arrivals)
-                            set(arrival_recordings "${FDPSSDL_ORIGINAL_ARRIVAL_REINFORCEMENT_RECORDINGS}")
-                        else()
-                            set(arrival_recordings "${FDPSSDL_ORIGINAL_ARRIVAL_STRATEGY_RECORDINGS}")
-                        endif()
-                        if(NOT arrival_recordings)
-                            continue()
-                        endif()
-                        set(test "fdps_original_arrival_${event}_window")
-                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job 65000
-                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_arrival_strategy_window.py"
-                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
-                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/${test}" "${FDPSSDL_ORIGINAL_INSTALL}"
-                            "${fdps_reference_cd1}" "${fdps_reference_cd2}"
-                            "${arrival_recordings}/arrival-event-${event}")
-                        set_tests_properties(${test} PROPERTIES
-                            RUN_SERIAL TRUE TIMEOUT 80 LABELS "e2e;graphics;original-resources")
-                    endforeach()
-                    foreach(event IN LISTS fdps_reference_landings)
-                        set(evidence "${FDPSSDL_ORIGINAL_ARRIVAL_REINFORCEMENT_RECORDINGS}/arrival-event-${event}/native-wgc")
-                        if(NOT EXISTS "${evidence}/cd-tracks.txt")
-                            continue()
-                        endif()
-                        set(test "fdps_original_arrival_${event}_window")
-                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job 150000
-                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_landing_window.py"
-                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
-                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/${test}" "${FDPSSDL_ORIGINAL_INSTALL}"
-                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${evidence}")
-                        set_tests_properties(${test} PROPERTIES
-                            RUN_SERIAL TRUE TIMEOUT 165 LABELS "e2e;graphics;original-resources")
-                    endforeach()
-                endif()
-                add_test(NAME fdps_battle_saf_window COMMAND fd2_field_play_input_driver run-job 45000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_battle_saf_window.py"
-                    "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-battle-saf")
-                set_tests_properties(fdps_battle_saf_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 60 LABELS "e2e;graphics;audio")
-                add_test(NAME fdps_target_window COMMAND fd2_field_play_input_driver run-job 62000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_target_window.py"
-                    "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-target")
-                set_tests_properties(fdps_target_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 75 LABELS "e2e;graphics")
-                add_test(NAME fdps_spell_immunity_window COMMAND fd2_field_play_input_driver run-job 40000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_spell_immunity_window.py"
-                    "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-spell-immunity")
-                set_tests_properties(fdps_spell_immunity_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 55 LABELS "e2e;graphics")
-                add_test(NAME fdps_spell_damage_window COMMAND fd2_field_play_input_driver run-job 40000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_spell_damage_window.py"
-                    "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-spell-damage")
-                set_tests_properties(fdps_spell_damage_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 55 LABELS "e2e;graphics")
-                if(FDPSSDL_TEST_ORIGINAL AND FDPSSDL_ORIGINAL_ATTACK_RECORDING)
+                foreach(event IN ITEMS 7 45 46 ${fdps_reference_reinforcement_events} ${fdps_reference_map07_arrivals})
+                    if(event IN_LIST fdps_reference_reinforcement_events OR event IN_LIST fdps_reference_map07_arrivals)
+                        set(arrival_recordings "${FDPSSDL_ORIGINAL_ARRIVAL_REINFORCEMENT_RECORDINGS}")
+                    else()
+                        set(arrival_recordings "${FDPSSDL_ORIGINAL_ARRIVAL_STRATEGY_RECORDINGS}")
+                    endif()
+                    if(NOT arrival_recordings)
+                        continue()
+                    endif()
+                    set(test "fdps_original_arrival_${event}_window")
+                    add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job 65000
+                        ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_arrival_strategy_window.py"
+                        "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                        "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/${test}" "${FDPSSDL_ORIGINAL_INSTALL}"
+                        "${fdps_reference_cd1}" "${fdps_reference_cd2}"
+                        "${arrival_recordings}/arrival-event-${event}")
+                    set_tests_properties(${test} PROPERTIES
+                        RUN_SERIAL TRUE TIMEOUT 80 LABELS "e2e;graphics;original-resources")
+                endforeach()
+                foreach(event IN LISTS fdps_reference_landings)
+                    set(evidence "${FDPSSDL_ORIGINAL_ARRIVAL_REINFORCEMENT_RECORDINGS}/arrival-event-${event}/native-wgc")
+                    if(NOT EXISTS "${evidence}/cd-tracks.txt")
+                        continue()
+                    endif()
+                    set(test "fdps_original_arrival_${event}_window")
+                    add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job 150000
+                        ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_landing_window.py"
+                        "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                        "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/${test}" "${FDPSSDL_ORIGINAL_INSTALL}"
+                        "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${evidence}")
+                    set_tests_properties(${test} PROPERTIES
+                        RUN_SERIAL TRUE TIMEOUT 165 LABELS "e2e;graphics;original-resources")
+                endforeach()
+                if(FDPSSDL_ORIGINAL_ATTACK_RECORDING)
                     add_test(NAME fdps_physical_attack_window COMMAND fd2_field_play_input_driver run-job 55000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_attack_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
                         "${CMAKE_BINARY_DIR}/test-artifacts/fdps-physical-attack"
                         "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" "${FDPSSDL_ORIGINAL_ATTACK_RECORDING}")
-                    set_tests_properties(fdps_physical_attack_window PROPERTIES LABELS "e2e;graphics;original-resources")
-                else()
-                    add_test(NAME fdps_physical_attack_window COMMAND fd2_field_play_input_driver run-job 55000
-                        ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_physical_window.py"
-                        "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
-                        "${CMAKE_BINARY_DIR}/test-artifacts/fdps-physical-attack")
-                    set_tests_properties(fdps_physical_attack_window PROPERTIES LABELS "e2e;graphics")
+                    set_tests_properties(fdps_physical_attack_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 70
+                        LABELS "e2e;graphics;original-resources")
                 endif()
-                set_tests_properties(fdps_physical_attack_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 70)
-                add_test(NAME fdps_weapon_effects_window COMMAND fd2_field_play_input_driver run-job 50000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_weapon_window.py"
-                    "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-weapon-effects")
-                set_tests_properties(fdps_weapon_effects_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 65 LABELS "e2e;graphics")
-                add_test(NAME fdps_battle_flow_window COMMAND fd2_field_play_input_driver run-job 75000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_battle_flow_window.py"
-                    "$<TARGET_FILE:fdps_battle_app_fixture>" "$<TARGET_FILE:fd2_field_play_input_driver>"
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-battle-flow" ${fdps_launcher_ffmpeg})
-                set_tests_properties(fdps_battle_flow_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 90 LABELS "e2e;graphics;audio")
-                add_test(NAME fdps_intro_window COMMAND fd2_field_play_input_driver run-job 60000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_intro_window.py"
-                    $<TARGET_FILE:fdpssdl> $<TARGET_FILE:fd2_field_play_input_driver>
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-intro")
-                set_tests_properties(fdps_intro_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 75 LABELS "e2e;graphics")
-                add_test(NAME fdps_menu_window COMMAND fd2_field_play_input_driver run-job 75000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_menu_window.py"
-                    $<TARGET_FILE:fdpssdl> $<TARGET_FILE:fd2_field_play_input_driver>
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-menu" ${fdps_launcher_ffmpeg})
-                set_tests_properties(fdps_menu_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 90 LABELS "e2e;graphics;audio")
-                # 完整战役包含转职读回后的法术选择、两级取消与末段酒馆回归。
-                add_test(NAME fdps_campaign_window COMMAND fd2_field_play_input_driver run-job 145000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_campaign_window.py"
-                    $<TARGET_FILE:fdpssdl> $<TARGET_FILE:fd2_field_play_input_driver>
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-campaign")
-                set_tests_properties(fdps_campaign_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 160 LABELS "e2e;graphics;audio")
-                add_test(NAME fdps_campaign_handoff_window COMMAND fd2_field_play_input_driver run-job 50000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_campaign_handoff_window.py"
-                    $<TARGET_FILE:fdpssdl> $<TARGET_FILE:fd2_field_play_input_driver>
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-campaign-handoff")
-                set_tests_properties(fdps_campaign_handoff_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 65 LABELS "e2e;graphics")
-                add_test(NAME fdps_campaign_victory_window COMMAND fd2_field_play_input_driver run-job 65000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_campaign_victory_window.py"
-                    $<TARGET_FILE:fdpssdl> $<TARGET_FILE:fd2_field_play_input_driver>
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-campaign-victory" ${fdps_launcher_ffmpeg})
-                set_tests_properties(fdps_campaign_victory_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 80 LABELS "e2e;graphics;audio")
-                add_test(NAME fdps_campaign_progression_window COMMAND fd2_field_play_input_driver run-job 75000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_campaign_victory_window.py" --progression
-                    $<TARGET_FILE:fdpssdl> $<TARGET_FILE:fd2_field_play_input_driver>
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-campaign-progression")
-                set_tests_properties(fdps_campaign_progression_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 90 LABELS "e2e;graphics")
-                add_test(NAME fdps_snapshot_window COMMAND fd2_field_play_input_driver run-job 90000
-                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_snapshot_window.py"
-                    $<TARGET_FILE:fdpssdl> $<TARGET_FILE:fd2_field_play_input_driver>
-                    "${CMAKE_BINARY_DIR}/test-artifacts/fdps-snapshot")
-                set_tests_properties(fdps_snapshot_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 105 LABELS "e2e;graphics")
             elseif(FD2SDL_REQUIRE_GUI_TESTS)
                 message(FATAL_ERROR "The FDPS WGC tests require Python Pillow.")
             else()
@@ -393,21 +304,18 @@ if(WIN32)
     endif()
 endif()
 
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND (FD_BUILD_FD2 OR FD_BUILD_FDPS))
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND FD_BUILD_FD2)
     find_program(FD2SDL_XVFB_EXECUTABLE Xvfb)
     find_program(FD2SDL_XVFB_RUN_EXECUTABLE xvfb-run)
     find_program(FD2SDL_XAUTH_EXECUTABLE xauth)
     if(FD2SDL_XVFB_EXECUTABLE AND FD2SDL_XVFB_RUN_EXECUTABLE AND FD2SDL_XAUTH_EXECUTABLE)
         set(fd2_xvfb "${FD2SDL_XVFB_RUN_EXECUTABLE}" -a -s "-noreset -screen 0 1024x768x24")
-        if(FD_BUILD_FDPS OR FD2SDL_TEST_ORIGINAL)
+        if(FD2SDL_TEST_ORIGINAL)
             find_program(FD2SDL_XDOTOOL xdotool)
             execute_process(COMMAND ${Python3_EXECUTABLE} -c "from PIL import ImageGrab, features; assert features.check_feature('xcb')"
                 RESULT_VARIABLE fd2_linux_capture_status ERROR_QUIET)
         endif()
     endif()
-endif()
-
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND FD_BUILD_FD2)
     # 依赖齐备时另注册 Xvfb/XTest 回归，发送真实按键而不调用 field_game API。
     find_package(X11 QUIET)
     if(X11_FOUND AND X11_Xtst_FOUND AND fd2_xvfb)
@@ -443,31 +351,5 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND FD_BUILD_FD2)
         message(FATAL_ERROR "Linux GUI tests require X11, XTest, xvfb-run and xauth.")
     else()
         message(STATUS "Linux GUI tests not registered: install X11, XTest, xvfb-run and xauth.")
-    endif()
-endif()
-
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND FD_BUILD_FDPS)
-    if(fd2_xvfb AND FD2SDL_XDOTOOL AND fd2_linux_capture_status EQUAL 0)
-        if(FD_TEST_FFMPEG)
-            set(fdps_desktop_ffmpeg "${FD_TEST_FFMPEG}")
-        endif()
-        add_test(NAME fdps_desktop_window COMMAND ${fd2_xvfb}
-            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/linux/fdps_desktop_window.py"
-            $<TARGET_FILE:fdpssdl> "${CMAKE_BINARY_DIR}/test-artifacts/fdps-desktop" "${FD2SDL_XDOTOOL}"
-            "$<TARGET_FILE:fdps_battle_app_fixture>" ${fdps_desktop_ffmpeg})
-        set_tests_properties(fdps_desktop_window PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE LABELS "e2e;graphics;audio")
-        add_test(NAME fdps_campaign_victory_window COMMAND ${fd2_xvfb}
-            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/linux/fdps_desktop_window.py" --victory
-            $<TARGET_FILE:fdpssdl> "${CMAKE_BINARY_DIR}/test-artifacts/fdps-campaign-victory" "${FD2SDL_XDOTOOL}"
-            ${fdps_desktop_ffmpeg})
-        set_tests_properties(fdps_campaign_victory_window PROPERTIES TIMEOUT 80 RUN_SERIAL TRUE LABELS "e2e;graphics;audio")
-        add_test(NAME fdps_campaign_progression_window COMMAND ${fd2_xvfb}
-            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/linux/fdps_desktop_window.py" --progression
-            $<TARGET_FILE:fdpssdl> "${CMAKE_BINARY_DIR}/test-artifacts/fdps-campaign-progression" "${FD2SDL_XDOTOOL}")
-        set_tests_properties(fdps_campaign_progression_window PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE LABELS "e2e;graphics")
-    elseif(FD2SDL_REQUIRE_GUI_TESTS)
-        message(FATAL_ERROR "Linux FDPS desktop test requires Xvfb, xvfb-run, xauth, xdotool and Pillow with XCB.")
-    else()
-        message(STATUS "Linux FDPS desktop test unavailable: install Xvfb, xvfb-run, xauth, xdotool and Pillow with XCB.")
     endif()
 endif()

@@ -151,8 +151,8 @@ jobs:
           name="fd2sdl-$tag-source"
           root="build/$name"
           mkdir -p "$root/vendor/SDL" "$root/vendor/zip.js" dist
-          git archive "$commit" CMakeLists.txt CMake/{Application,BuildOptions,SDL3,StaticData,Web}.cmake \
-            src data/static LICENSE THIRD_PARTY_NOTICES.md \
+          git archive "$commit" CMakeLists.txt CMake \
+            src data/static LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_NOTICES-fdps.md \
             tools/rebuild_release.sh tools/static_data/{generate,table_schema,setup_font}.py \
             .github/workflows/release.yml CHANGELOG.md README.md \
             docs/tools/portable-release.md docs/tools/platforms.md docs/user-guide.md | tar -xf - -C "$root"

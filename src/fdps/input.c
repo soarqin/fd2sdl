@@ -51,7 +51,7 @@ int fdps_input_translate(fdps_input *input, const SDL_Event *event, SDL_Event ou
             input->pad = fd_first_gamepad(event->gdevice.which);
             input->stick = -1;
             input->x = input->y = 0;
-            input->repeat_at = 0;
+            if (input->repeat_source >= SDL_SCANCODE_COUNT) input->repeat_at = 0;
             output[0] = *event; /* 等待确认键松开的窗口也要收到拔除通知。 */
             return 1;
         }

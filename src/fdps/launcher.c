@@ -447,8 +447,8 @@ typedef struct {
 typedef struct {
     uint8_t *font;
     fdps_text_dialogue text;
-    fdps_text_cursor cursor;
-    fdps_text_token next;
+    fdps_text_cursor cursor, page_cursor;
+    fdps_text_token next, page_first;
     uint16_t speaker;
     SDL_Texture *texture;
     scene_dialogue_kind kind;
@@ -524,8 +524,6 @@ typedef struct {
 
 static bool commit_original_duel(setup *ui, fdps_attack_animation *result, bool short_battle);
 static bool finish_duel_presentation(setup *ui, const fdps_attack_animation *result, Uint64 now, Uint64 started);
-static bool start_physical_encounter(setup *ui, const fdps_saved_unit *attacker, const fdps_saved_unit *defender,
-                                      Uint64 started);
 static bool original_field_key(setup *ui, SDL_Scancode key);
 static void advance_game_clock(setup *ui, Uint64 now_ns);
 static void field_round_error(setup *ui);
@@ -838,9 +836,7 @@ static void append_fmt(char *buf, size_t cap, size_t *len, const char *fmt, ...)
 }
 
 static bool init_game_view(setup *ui, fd_vga_core *view) {
-    if (fd_vga_core_init(view, ui->renderer, ui->shader, pixel_filter(ui->settings)) != 0) return false;
-    view->shader_borrowed = ui->shader != NULL;
-    return true;
+    return fd_vga_core_init(view, ui->renderer, ui->shader, pixel_filter(ui->settings)) == 0;
 }
 
 static bool menu_enabled(const setup *ui, int action) {
@@ -3411,13 +3407,11 @@ static bool load_duel_palette_and_bars(setup *ui, install_archive *misc) {
 static bool show_original_duel_palette(setup *ui) {
     scene_phase *phase = ui->phase;
     phase->duel->await_retrace = true;
+    SDL_memcpy(phase->pixels, ui->field.view.framebuffer, sizeof(phase->pixels));
 #ifdef FD2_DESKTOP_GLSL
-    if (ui->shader) {
-        SDL_memcpy(phase->pixels, ui->field.view.framebuffer, sizeof(phase->pixels));
-        return true;
-    }
+    if (ui->shader) return true;
 #endif
-    return upload_indexed_texture(phase->texture, ui->field.view.framebuffer, phase->colors, VGA_W, VGA_H);
+    return upload_indexed_texture(phase->texture, phase->pixels, phase->colors, VGA_W, VGA_H);
 }
 
 /* sub_2A140 @0x2a140 每次重读 VFS 目录和条目。以 DOSBox-X 20000 周期下的逐次读取估算耗时。 */
@@ -4062,6 +4056,8 @@ static bool upload_dialogue_page(scene_dialogue *dialogue) {
     }
     uint8_t colors[][4] = {{panel.r, panel.g, panel.b, 255}, {ink.r, ink.g, ink.b, 255}, {canvas.r, canvas.g, canvas.b, 255}};
     if (!upload_indexed_texture(dialogue->texture, pixels, colors, DIALOGUE_W, DIALOGUE_H)) return false;
+    dialogue->page_cursor = dialogue->cursor;
+    dialogue->page_first = dialogue->next;
     dialogue->cursor = cursor;
     dialogue->next = token;
     dialogue->speaker = speaker;
@@ -5339,8 +5335,9 @@ static bool confirm_scene_target(setup *ui) {
     const bool field_attack = ui->field.frame.mode == FDPS_FIELD_TARGET;
     if (field_attack && !resolve && !session->stat_attacks) {
         const fdps_saved_unit *attacker, *defender;
+        /* sub_15D00 @0x15d00 在 0x15fa7 直接播放玩家普攻的完整演出。 */
         if (!fdps_session_target_pair(session, &attacker, &defender) ||
-            !start_physical_encounter(ui, attacker, defender, SDL_GetTicksNS()))
+            !prepare_original_duel(ui, attacker, defender, SDL_GetTicksNS()))
             phase_error(ui, SCENE_PHASE_ATTACK);
         return true;
     }
@@ -6154,8 +6151,9 @@ static bool finish_duel_presentation(setup *ui, const fdps_attack_animation *res
     return false;
 }
 
-static bool start_physical_encounter(setup *ui, const fdps_saved_unit *attacker, const fdps_saved_unit *defender,
-                                      Uint64 started) {
+/* sub_12E50 @0x12e50 在 0x12ecc 检查存档开关，非零时在 0x12fd2 调用 sub_18D60。 */
+static bool start_ai_physical_encounter(setup *ui, const fdps_saved_unit *attacker, const fdps_saved_unit *defender,
+                                        Uint64 started) {
     if (ui->session.active.snapshot.header.battle_animations != 0)
         return prepare_original_duel(ui, attacker, defender, started);
     /* 简短演出仍按同一命中、反击、经验和掉落顺序提交。 */
@@ -6587,7 +6585,7 @@ next_action:
             return false;
         } else {
             round->action = FIELD_AI_IDLE;
-            if (!start_physical_encounter(ui, attacker, defender, world_raster_start(round->attack_ready_ns)))
+            if (!start_ai_physical_encounter(ui, attacker, defender, world_raster_start(round->attack_ready_ns)))
                 phase_error(ui, SCENE_PHASE_ATTACK);
         }
         return true;
@@ -9861,6 +9859,42 @@ static bool menu_event(setup *ui, const SDL_Event *event) {
     return true;
 }
 
+static bool reset_scene_textures(setup *ui) {
+    SDL_DestroyTexture(ui->font);
+    ui->font = fd_setup_font(ui->renderer);
+    if (!ui->font) return false;
+    SDL_DestroyTexture(ui->tile_preview);
+    ui->tile_preview = NULL;
+    SDL_DestroyTexture(ui->scene_grid);
+    ui->scene_grid = NULL;
+    if (ui->ending) {
+        SDL_DestroyTexture(ui->ending->texture);
+        ui->ending->texture = NULL;
+    }
+    fd_vga_core *views[] = {ui->title ? &ui->title->view : NULL, ui->opening ? &ui->opening->view : NULL,
+                            ui->village ? &ui->village->view : NULL, ui->field.scene ? &ui->field.view : NULL,
+                            ui->ending ? &ui->ending->view : NULL};
+    for (size_t i = 0; i < SDL_arraysize(views); ++i)
+        if (views[i] && views[i]->renderer && !fd_vga_core_reset_texture(views[i], pixel_filter(ui->settings)))
+            return false;
+    scene_phase *phase = ui->phase;
+    if (phase && phase->texture) {
+        SDL_DestroyTexture(phase->texture);
+        phase->texture = create_scene_texture(ui, SDL_TEXTUREACCESS_STREAMING, VGA_W, VGA_H);
+        if (!phase->texture || !upload_indexed_texture(phase->texture, phase->pixels, phase->colors, VGA_W, VGA_H))
+            return false;
+    }
+    scene_dialogue *dialogue = &ui->dialogue;
+    if (dialogue->texture) {
+        SDL_DestroyTexture(dialogue->texture);
+        dialogue->texture = create_scene_texture(ui, SDL_TEXTUREACCESS_STREAMING, DIALOGUE_W, DIALOGUE_H);
+        dialogue->cursor = dialogue->page_cursor;
+        dialogue->next = dialogue->page_first;
+        if (!dialogue->texture || !upload_dialogue_page(dialogue)) return false;
+    }
+    return true;
+}
+
 static bool handle_event(setup *ui, SDL_Event *event) {
     if (!fd_input_event_for_window(event, SDL_GetWindowID(ui->window))) return false;
     if (fd_input_window_close(event)) {
@@ -9875,19 +9909,7 @@ static bool handle_event(setup *ui, SDL_Event *event) {
         return false;
     }
     if (event->type == SDL_EVENT_RENDER_DEVICE_RESET) {
-        SDL_ScaleMode filter = pixel_filter(ui->settings);
-        if (ui->ending) {
-            SDL_DestroyTexture(ui->ending->texture);
-            ui->ending->texture = NULL;
-            if (ui->ending->view.renderer && !fd_vga_core_reset_texture(&ui->ending->view, filter)) {
-                ui->result = DESKTOP_ERROR;
-                ui->done = true;
-            }
-        }
-        if ((ui->title && ui->title->view.renderer && !fd_vga_core_reset_texture(&ui->title->view, filter)) ||
-            (ui->opening && ui->opening->view.renderer && !fd_vga_core_reset_texture(&ui->opening->view, filter)) ||
-            (ui->village && ui->village->view.renderer && !fd_vga_core_reset_texture(&ui->village->view, filter)) ||
-            (ui->field.scene && ui->field.view.renderer && !fd_vga_core_reset_texture(&ui->field.view, filter))) {
+        if (!reset_scene_textures(ui)) {
             ui->result = DESKTOP_ERROR;
             ui->done = true;
         }
@@ -10073,7 +10095,6 @@ static bool play_battle_saf(const fdps_saf *clips, size_t count, const uint8_t *
     if (fdps_saf_read_frame(clips, 0, &frame) != 0 ||
         !open_display(settings, ready_title, true, &window, &renderer, &shader) ||
         fd_vga_core_init(&view, renderer, shader, pixel_filter(settings)) != 0) goto done;
-    view.shader_borrowed = shader != NULL;
     if (fd2_bios_clock_init() != 0 || !(audio = open_preview_audio(policy, settings))) goto done;
     fd_vga_core_set_palette(&view, rgb);
     if (!SDL_ShowWindow(window) || !draw_battle_saf(&view, visible, &frame, palette)) goto done;
@@ -10179,10 +10200,12 @@ static bool preview_battle_saf(const fdps_settings *settings, char **names, size
         SDL_SetError("Missing or invalid FIGHT.PAL in MISC.VFS");
         goto done;
     }
-    const char *read_only[] = {disc.roots[1], disc.roots[2], archives[ACTIONS].root, archives[EFFECTS].root,
-                              archives[MISC].root};
+    const char *read_only[2 + BANKS] = {disc.roots[1], disc.roots[2]};
+    size_t root_count = 2;
+    for (unsigned bank = 0; bank < BANKS; ++bank)
+        if (archives[bank].file) read_only[root_count++] = archives[bank].root;
     const fd2_output_policy policy = fd_game_output_policy(&fdps_game_profile, disc.roots[0],
-                                                           read_only, SDL_arraysize(read_only));
+                                                           read_only, root_count);
     ok = play_battle_saf(clips, count, rgb, &palette, &policy, settings);
 
 done:
@@ -10485,7 +10508,6 @@ static fmv_window_result play_fmv(const fdps_disc *disc, const char *video_path,
     const char *title = automatic_title ? automatic_title : "AFM / WAV - Enter to play, Esc to close";
     if (!open_display(settings, title, true, &window, &renderer, &shader) ||
         fd_vga_core_init(&view, renderer, shader, pixel_filter(settings)) != 0) goto done;
-    view.shader_borrowed = shader != NULL;
     if (!boot_logo && !fdps_fmv_open(&fmv, &view, video, video_size, wave, wave_size)) goto done;
     if (fd2_bios_clock_init() != 0) goto done;
     const char *read_only[] = {disc->roots[1], disc->roots[2],

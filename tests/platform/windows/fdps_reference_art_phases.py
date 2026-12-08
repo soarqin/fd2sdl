@@ -225,6 +225,7 @@ def still_field_poses(install, stage, camera, cursor, actors, plane, foreground=
     misc = dict(archived_entries(data, "MISC.VFS", ".CEL"))
     dac = dict(archived_entries(data, "MISC.VFS", ".PAL"))["MISC.VFS/FDE.PAL"]
     mixed = shadow_blender(dac)
+    acted_color = shadow_blender(dac, 8)
     cursor_art = cel_frame(misc["MISC.VFS/CUSOR.CEL"], 0)
     cels = [misc["MISC.VFS/SHADOW.CEL"], (install / "ICON.CEL").read_bytes()]
     cel, tile_at = map_tiles(install, stage)
@@ -275,7 +276,7 @@ def still_field_poses(install, stage, camera, cursor, actors, plane, foreground=
             fixed = bool(flags & 128)
             locked = bool(record[0x26])
             unsupported = (step or translucent or any(record[0x22:0x26]) or record[0x27] or
-                           (locked and not clock_steps) or (kind == 1 and fixed))
+                           (locked and not clock_steps) or (kind == 1 and fixed and not locked))
             start = 12 * icon + 3 * facing if kind else 0
             # sub_2CDA0 @0x2cf2c fixes frame zero and adds the clock parity to X for action lock.
             art = [(frame(kind, start + (1 if fixed else 0 if locked and clock_steps else phase)),
@@ -285,6 +286,9 @@ def still_field_poses(install, stage, camera, cursor, actors, plane, foreground=
                 for sx in range(max(0, 4 - left), min(24 + (locked and clock_steps), 316 - left)):
                     indices = tuple(image.getpixel((sx - dx, sy)) if 0 <= sx - dx < 24 else -1
                                     for image, dx in art)
+                    if kind and fixed and not unsupported:
+                        # sub_57916 将已行动小像与色号 0 混合，行动限制仍可水平抖动一像素。
+                        indices = tuple(acted_color(index, 0) if index >= 0 else index for index in indices)
                     if max(indices) >= 0 and (foreground is None or not foreground(left + sx, top + sy)):
                         pixels.setdefault((top + sy) * 320 + left + sx, []).append((kind, indices, unsupported))
 
@@ -483,7 +487,7 @@ def confirmation_indices(raw, original, buttons, tiles=()):
     return dac, variants
 
 
-def observed_field(dac, variants, executable, stage, output, paths, kind, camera=None):
+def observed_field(dac, variants, executable, stage, output, paths, kind, camera=None, *, palette_steps=(), exact_dac=False):
     choice_clocks = {}
     if kind == "confirmation":
         choice_clocks = {int(copy): int(clock) for copy, clock in re.findall(
@@ -493,6 +497,8 @@ def observed_field(dac, variants, executable, stage, output, paths, kind, camera
     palettes = {}
     for label, terrain, x, y, indices, dac_crc, copy in FIELD_COPY.findall(output):
         if label != kind or (camera is not None and (int(x), int(y)) != camera):
+            continue
+        if palette_steps and int(terrain) not in palette_steps:
             continue
         crc = int(indices, 16)
         if crc not in variants:
@@ -509,6 +515,8 @@ def observed_field(dac, variants, executable, stage, output, paths, kind, camera
             expanded = bytes((value << 2) | (value >> 4) for value in colors)
             palettes[phase] = colors, phases, f"{crc32(expanded):08x}"
         colors, phases, reference_dac = palettes[phase]
+        if exact_dac and dac_crc != reference_dac:
+            continue
         if (crc, phase) not in expected:
             # The full WGC match verifies every visible DAC slot. A prior menu can leave other slots set.
             expected[crc, phase] = (indexed_frame(plane, colors),

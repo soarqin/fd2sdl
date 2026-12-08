@@ -21,6 +21,7 @@ from fdps_ending_page24_timing import DIALOGUE_PAGE, FIELD_TICK_NS, TITLE_TIMER,
 from fdps_window_support import capture_series, check_fmv_audio_source, skip_opening, wait_for_wgc_frame
 from fdps_reference_cd2_field_window import SIZE
 from fdps_reference_first_victory_window import compare_checkpoint, reference_frames, reference_rgb, verify_victory_wait
+from fdps_reference_palette import indexed_frame, original_vga_plane
 from fdps_reference_resume_window import check_music_source
 from original_resources import ASSET_SUFFIXES, verify
 from run_original_comparison import Capture, running
@@ -306,6 +307,19 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, *, complete):
         fixture = recording / "fixture.sav"
 
     sources = reference_sources(recording, (receipt, fixture, *frames.values(), *archived_movie)) + movie_sources
+    caption_frames = {}
+    if complete:
+        # 原版在最后一名演员字幕出现时连续保存两帧显存。WGC 拍到第一帧，下一帧已开始淡出背景。
+        name = "cast-12-line-visible"
+        samples = [recording / f"{name}-{i}.vga" for i in range(2)]
+        entries = reference_sources(recording, samples)
+        verify(entries)
+        sources.extend(entries)
+        first = reference_rgb(frames[name])
+        palette, _ = original_vga_plane(samples[0].read_bytes(), first)
+        following = samples[1].read_bytes()
+        assert len(following) == 768 + 320 * 200 and following[:768] == palette
+        caption_frames[name] = (first, indexed_frame(following[768:], palette))
     identity = json.loads((ROOT / "docs/fdps/reference-identity.json").read_bytes())
     program = identity["installation"]["FDPS.EXE"]
     assert any(item["unchanged"] and item["sha256"] == program["sha256"] for item in original["sources"])
@@ -401,7 +415,8 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, *, complete):
                 seen(after_enter, response_count, timeout=timeout)
             if after_log:
                 seen(after_log, response_count, timeout=timeout)
-            matches[name] = wait_for_wgc_frame(folder, images[name], seconds, after_ms=trigger)
+            matches[name] = wait_for_wgc_frame(folder, images[name], seconds, after_ms=trigger,
+                                               additional=caption_frames[name][1:] if name in caption_frames else ())
             if following_page:
                 # WGC 在最后一击前即就绪，收录胜利对白首次写入显存的画面。
                 seen("FDPS opening dialogue ", timeout=25)
@@ -556,7 +571,8 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, *, complete):
                              if first <= row["arrival_tick_ms"] < end]
                 reference = frames[name]
                 exact = compare_checkpoint(name, reference, reference_rgb(reference), work / f"{name}.png",
-                                           paths, report) and exact
+                                           paths, report, variants=caption_frames.get(name, ()),
+                                           phase_key="native_caption_sample") and exact
             if exact:
                 for row in rows:
                     (folder / row["file"]).unlink()

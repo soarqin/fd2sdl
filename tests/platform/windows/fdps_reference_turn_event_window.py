@@ -87,7 +87,7 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, event, only_turn=N
         arrow = dialogue_arrow(misc)
         if map02:
             map02_dac = dict(archived_entries(data, "MISC.VFS", ".PAL"))["MISC.VFS/FDE.PAL"]
-        if event in (31, 34, 36):
+        if event in (6, 31, 34, 36):
             buttons = confirmation_buttons(misc)
         if stage == 22:
             tiles = type_two_cells(install, stage, MAP22_CAMERA, ((10, 19), (11, 19), (12, 19)))
@@ -384,7 +384,7 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, event, only_turn=N
             original = reference_rgb(frames[name])
             camera = MAP02_DIALOGUE_CAMERA.get(name) if map02 else None
             if name not in indexed_pages and camera is None:
-                return original, ()
+                return original, dialogue_rgb_variants(original, map02_dac, arrow) if map02 else ()
             phases = re.findall(r"^FDPS opening dialogue 0x[0-9a-f]+ palette=(\d+)$",
                                 log.read_text(encoding="utf-8"), re.MULTILINE)
             assert len(phases) == number, phases
@@ -430,9 +430,9 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, event, only_turn=N
             if variants:
                 page_log = log.read_text(encoding="utf-8").split("FDPS opening dialogue ")[number]
                 if map02:
-                    camera = MAP02_DIALOGUE_CAMERA[name]
+                    camera = MAP02_DIALOGUE_CAMERA.get(name)
                     phases = {(int(used) // 3) & 3 for used, x, y, _ in DIALOGUE_COPY.findall(page_log)
-                              if (int(x), int(y)) == camera}
+                              if camera is None or (int(x), int(y)) == camera}
                     assert phases, camera
                     matched = match_phase_images(paths, [(pixels, art) for pixels, art in variants if art["arrow"] in phases])
                 else:
@@ -442,7 +442,7 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, event, only_turn=N
                     matched = observed_dialogue(paths, variants, page_log, camera)
                 if matched:
                     path, image, phases = matched
-                    page_palettes[name].update(phases)
+                    page_palettes.setdefault(name, {}).update(phases)
                     paths = [path]
             return name, image, paths
 

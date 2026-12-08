@@ -3196,19 +3196,29 @@ uint8_t fdps_session_field_spell_experience(const fdps_session *session) {
 
 /* sub_288F0 @0x288f0 在效果 SAF 后按目标槽位结算，再统一播放浮字。 */
 bool fdps_session_resolve_map_spell(fdps_session *session, fdps_map_spell_result results[FDPS_SAVE_ACTOR_CAPACITY]) {
-    if (!fdps_session_spell_on_map(session)) return SDL_SetError("A field spell must be prepared");
+    if (!results || !fdps_session_spell_on_map(session)) return SDL_SetError("A field spell and result buffer are required");
     field_damage_spell *cast = session->route->field_spell;
     if (!cast->charged || cast->resolved) return SDL_SetError("Original spell is not ready to resolve");
     const unsigned id = cast->choice.id;
+    /* 群体回复先核对所有目标，再依原顺序投随机数和累计经验。 */
+    const bool healing = id >= 14 && id <= 16;
+    if (healing) {
+        if (cast->choice.parameters.power < 0) return SDL_SetError("Invalid original healing spell %u", id);
+        for (unsigned i = 0; i < cast->choice.count; ++i) {
+            const fdps_saved_unit *unit = &session->active.snapshot.actors[cast->choice.targets[i]];
+            const unsigned maximum = fdps_save_unit_max_hp(unit);
+            if (!maximum || fdps_save_unit_hp(unit) > maximum)
+                return SDL_SetError("Invalid HP for healing target %u", (unsigned)cast->choice.targets[i]);
+        }
+    }
     for (unsigned i = 0; i < cast->choice.count; ++i) {
         const unsigned slot = cast->choice.targets[i];
         const fdps_saved_unit *unit = &session->active.snapshot.actors[slot];
         const unsigned before = fdps_save_unit_hp(unit), max_hp = fdps_save_unit_max_hp(unit);
         fdps_map_spell_result show = {0};
         cast->hp[i] = (uint16_t)before;
-        if (id >= 14 && id <= 16) {
+        if (healing) {
             const int power = cast->choice.parameters.power;
-            if (power < 0 || !max_hp) return SDL_SetError("Invalid original healing spell %u", id);
             /* sub_27070 @0x27070：浮字为投出的数值，经验只计算实际恢复量。 */
             const unsigned raw = (unsigned)(9 * power / 10) +
                                  (unsigned)power * (fdps_field_random(&session->field_random_state) % 100u) / 1000u;

@@ -116,12 +116,6 @@ bool fdps_paths_set_directory(fdps_paths *paths, int directory, const char *valu
     return fd_setting_assign(&items[directory], value);
 }
 
-static bool serialize_paths(const char *source, SDL_IOStream *out, void *data) {
-    fd_setting items[FDPS_PATH_COUNT];
-    path_settings(data, items);
-    return fd_settings_process(source, out, items, SDL_arraysize(items), NULL, NULL);
-}
-
 static bool serialize_settings(const char *source, SDL_IOStream *out, void *data) {
     fdps_settings *settings = data;
     fd_setting items[FDPS_SETTING_CAPACITY];
@@ -129,8 +123,8 @@ static bool serialize_settings(const char *source, SDL_IOStream *out, void *data
     return fd_settings_process(source, out, items, count, &settings->bindings, NULL);
 }
 
-static fd2_replace_result write_config(fd_config_file *file, fdps_paths *paths,
-                                       bool (*serialize)(const char *, SDL_IOStream *, void *), void *data) {
+fd2_replace_result fdps_settings_write(fd_config_file *file, fdps_settings *settings) {
+    const fdps_paths *paths = &settings->paths;
     if (!file->path || file->unreadable) {
         SDL_SetError("configuration is read-only");
         return FD2_REPLACE_FAILED;
@@ -152,19 +146,11 @@ static fd2_replace_result write_config(fd_config_file *file, fdps_paths *paths,
     if (!fd2_can_replace_file_with_policy(file->path, &before)) goto done;
     const char *selected_roots[] = {selected.roots[1], selected.roots[2]};
     const fd2_output_policy policy = {selected.roots[0], assets, SDL_arraysize(assets), selected_roots, 2};
-    result = fd_config_file_write(file, serialize, data, &policy);
+    result = fd_config_file_write(file, serialize_settings, settings, &policy);
 done:
     fdps_disc_close(&selected);
     fdps_disc_close(&old);
     return result;
-}
-
-fd2_replace_result fdps_paths_write(fd_config_file *file, fdps_paths *paths) {
-    return write_config(file, paths, serialize_paths, paths);
-}
-
-fd2_replace_result fdps_settings_write(fd_config_file *file, fdps_settings *settings) {
-    return write_config(file, &settings->paths, serialize_settings, settings);
 }
 
 const char *fdps_save_path(const fdps_paths *paths) {

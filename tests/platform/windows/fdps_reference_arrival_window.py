@@ -10,17 +10,33 @@ import time
 from zlib import crc32
 
 from launcher_windows_test import ROOT
+from fdps.index_inputs import archived_entries
 from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
 from fdps_window_support import capture_series, check_fmv_audio_source, skip_opening, wait_for_wgc_frame
-from fdps_reference_art_phases import observed_field, still_field_poses
+from fdps_reference_art_phases import (confirmation_buttons, confirmation_indices, dialogue_arrow, dialogue_variants,
+                                       observed_dialogue, observed_field, still_field_poses)
+from fdps_reference_cel import cel_frame
 from fdps_reference_cd2_field_window import SIZE
 from fdps_reference_defeat_window import reference_entries
 from fdps_reference_first_victory_window import compare_checkpoint, reference_frames, reference_rgb
 from fdps_reference_palette import original_vga_plane
 from original_resources import ASSET_SUFFIXES, verify
 from run_original_comparison import Capture, running
+
+
+def actor_planes(install, camera, cursor, actors, plane, bases, foreground=None, *, clock_steps=False):
+    offsets, poses, native = still_field_poses(install, 29, camera, cursor, actors, plane, foreground,
+                                               clock_steps=clock_steps)
+    variants = {}
+    for (shadow, sprite), values in poses:
+        for base, art in bases:
+            pixels = bytearray(base)
+            for offset, index in zip(offsets, values, strict=True):
+                pixels[offset] = index
+            variants.setdefault(crc32(pixels), (bytes(pixels), dict(art, shadow=shadow, sprite=sprite)))
+    return variants, native
 
 
 def run(app, driver, artifacts, install, cd1, cd2, reference):
@@ -45,7 +61,11 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
              "event47-focus-1", "event47-focus-2", "event47-page-1", "event47-page-2"]
     assert list(frames) == names and all(row["wgc"]["bad_pixels"] == 0 for row in native["checkpoints"] if row.get("name"))
     field_raw = reference / "event47-march-field-0.vga"
-    sources = reference_entries(reference, (receipt, fixture, tracks, field_raw, *frames.values()))
+    spawned = reference / "EVENT47-AFTER-ACTORS.BIN"
+    page_raw = {row["name"]: reference / f"{row['name']}-{row['guest_sample']}.vga"
+                for row in native["checkpoints"] if row.get("name") in names[-2:]}
+    sources = reference_entries(reference, (receipt, fixture, tracks, field_raw, spawned, *page_raw.values(),
+                                            *frames.values()))
     timing_paths = [timing_path, spawn_path]
     if panel_path.is_file():
         timing_paths.append(panel_path)
@@ -77,8 +97,7 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
     scanout = {}
     # sub_17990 @0x17bef 与 sub_2BEB0 @0x2bf32 的取证包含原版显存、DAC 和 WGC。
     # 使用对应存档和行军输入的逐拍记录核对两张完整画面。
-    for checkpoint, sample, kind in (("event47-march-confirm", "confirmation-10", "confirmation"),
-                                     ("event47-focus-1", "held-panorama", "event-focus")):
+    for checkpoint, sample in (("event47-march-confirm", "confirmation-10"), ("event47-focus-1", "held-panorama")):
         raw_entry, wgc_entry = (phase_frames["native_wgc_images"][f"{sample}{suffix}"]
                                 for suffix in (".vga", "-wgc.png"))
         raw, frame = (reference / entry["relative_to_arrival"] for entry in (raw_entry, wgc_entry))
@@ -87,10 +106,7 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
                    for path, entry in ((raw, raw_entry), (frame, wgc_entry))]
         verify(entries)
         sources.extend(entries)
-        indexed = raw.read_bytes()
-        assert len(indexed) == 768 + 320 * 200 and max(indexed[:768]) <= 63
-        dac = bytes((color << 2) | (color >> 4) for color in indexed[:768])
-        scanout[checkpoint] = (kind, crc32(indexed[768:]), crc32(dac))
+        scanout[checkpoint] = raw.read_bytes()
         frames[checkpoint] = frame
     native_focus = [(row["copy"]["palette"], row["copy"]["camera"]) for row in timing["world"]]
     assert len(native_focus) == 37
@@ -109,16 +125,32 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
     field_dac, field_plane = original_vga_plane(field_raw.read_bytes(), expected[names[1]])
     plain = decode_save(fixture)
     assert plain[0x30c4] == 19
-    offsets, field_poses, native_pose = still_field_poses(install, 29, (120, 72), (6, 6),
-                                                         plain[0x12a3:0x12a3 + 19 * 80], field_plane)
+    actors = plain[0x12a3:0x12a3 + 19 * 80]
+    field_variants, native_pose = actor_planes(install, (120, 72), (6, 6), actors, field_plane, [(field_plane, {})])
     assert native_pose == (0, 0)
-    field_variants = {}
-    for (shadow, sprite), values in field_poses:
-        plane = bytearray(field_plane)
-        for offset, index in zip(offsets, values, strict=True):
-            plane[offset] = index
-        field_variants[crc32(plane)] = (bytes(plane), dict(shadow=shadow, sprite=sprite))
     executable = (install / "FDPS.EXE").read_bytes()
+    misc = dict(archived_entries((install / "MISC.VFS").read_bytes(), "MISC.VFS", ".CEL"))
+    face = cel_frame((install / "FACE.CEL").read_bytes(), 0)
+
+    def question_overlay(x, y):
+        return (9 <= x < 311 and 120 <= y < 193 or 229 <= x < 279 and 103 <= y < 127 or
+                12 <= x < 12 + face.width and 90 <= y < 90 + face.height and face.getpixel((x - 12, y - 90)) >= 0)
+
+    # 行军画面隐藏光标。原版按钮、头像和文本覆盖地图，头像透明处仍可看到小像。
+    confirm_raw = scanout[names[2]]
+    confirm_dac, buttons = confirmation_indices(confirm_raw, expected[names[2]], confirmation_buttons(misc))
+    confirm, _ = actor_planes(install, (120, 72), None, actors, confirm_raw[768:], buttons.values(),
+                              question_overlay, clock_steps=True)
+    focus_dac, focus_plane = original_vga_plane(scanout[names[3]], expected[names[3]])
+    focus, _ = actor_planes(install, (72, 192), (4, 14), spawned.read_bytes(), focus_plane,
+                            [(focus_plane, {})], clock_steps=True)
+    held_frames = {names[2]: (confirm_dac, confirm, "confirmation", (120, 72), (10,)),
+                   names[3]: (focus_dac, focus, "event-focus", (72, 192), (26, 27))}
+    pages = {}
+    arrow = dialogue_arrow(misc)
+    for name, path in page_raw.items():
+        dac, plane = original_vga_plane(path.read_bytes(), expected[name])
+        pages[name] = dialogue_variants(plane, dac, arrow, ())
 
     artifacts.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="event47-", dir=artifacts)).resolve(strict=True)
@@ -147,6 +179,19 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
     def check(name, folder, record, start=0, end=None):
         paths = [folder / row["file"] for row in record["frames"] if row["arrival_tick_ms"] >= start
                  and (end is None or row["arrival_tick_ms"] < end)]
+        if name in held_frames or name in pages:
+            output = log.read_text(encoding="utf-8")
+            if name in pages:
+                page = int(name.rsplit("-", 1)[1])
+                matched = observed_dialogue(paths, pages[name], output.split("FDPS opening dialogue ")[page],
+                                            (192, 192))
+            else:
+                dac, variants, kind, camera, steps = held_frames[name]
+                matched = observed_field(dac, variants, executable, 29, output, paths, kind, camera,
+                                         palette_steps=steps, exact_dac=True)
+            assert matched, f"No matching original raster and WGC picture for {name}"
+            path, expected[name], record.setdefault("phases", {})[name] = matched
+            paths = [path]
         return compare_checkpoint(name, frames[name], expected[name], work / f"{name}.png", paths, report)
 
     def check_first_field(folder, record, before, text):
@@ -254,17 +299,16 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
                 seen(arrived)
                 seen("FDPS opening dialogue ")
                 # The map sprites and the page arrow can take more than 3 s to share the recorded pose.
-                wait_for_wgc_frame(folder, expected["event47-page-1"], 4.5, after_ms=answer_down)
+                wait_for_wgc_frame(folder, expected["event47-page-1"], 4.5, after_ms=answer_down,
+                                   additional=[image for image, _ in pages["event47-page-1"]])
                 controls.key("ENTER", fast=True)
                 next_page = report["keys"][-1]["delivery"]
                 assert int(next_page["hwnd"], 16) == int(record["ready"]["hwnd"], 16)
                 seen("FDPS opening dialogue ", count=2)
-                wait_for_wgc_frame(folder, expected["event47-page-2"], 4.5, after_ms=next_page["down_tick_ms"])
+                wait_for_wgc_frame(folder, expected["event47-page-2"], 4.5, after_ms=next_page["down_tick_ms"],
+                                   additional=[image for image, _ in pages["event47-page-2"]])
             controls.key("ENTER", fast=True)
             text = seen("FDPS field event dialogue finished")
-            for checkpoint, (kind, indices, colors) in scanout.items():
-                assert re.search(rf"^FDPS field scanout {kind} .* indices={indices:08x} colors={colors:08x} ",
-                                 text, re.MULTILINE), (checkpoint, f"{indices:08x}", f"{colors:08x}")
             report["system_menu"] = system_menu_copies(text)
             assert "FDPS field system menu opening palette=3\n" in text
             assert "FDPS field menu choice=1 palette=4\n" in text

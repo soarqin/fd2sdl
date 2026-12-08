@@ -464,7 +464,7 @@ fd2_glsl *fd2_glsl_open(SDL_Window **window, const char *title, const char *path
     SDL_free(source);
     if (ready) {
         SDL_GL_SetSwapInterval(0);
-        if (SDL_ShowWindow(shader->window)) {
+        if ((flags & SDL_WINDOW_HIDDEN) || SDL_ShowWindow(shader->window)) {
             SDL_GL_ResetAttributes();
             *window = shader->window;
             SDL_Log("GLSL shader loaded: %s%s", path, shader->second.program ? " (+ .pass1)" : "");

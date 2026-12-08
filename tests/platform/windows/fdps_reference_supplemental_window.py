@@ -58,9 +58,9 @@ def shop_roster_poses(pixels, entry, icons, members, selection, *, equipment=Fal
             yield field.tobytes(), {"portraits": (a, b)}
 
 
-def spell_field_poses(install, pixels, actors, foreground=None, *, ground_transform=None):
+def stage26_actor_poses(install, camera, pixels, actors, foreground=None, *, ground_transform=None):
     offsets, poses, native = still_field_poses(
-        install, 26, (96, 240), None, actors, pixels, foreground,
+        install, 26, camera, None, actors, pixels, foreground,
         clock_steps=True, ground_transform=ground_transform)
     seen = set()
     for pose, bits in poses:
@@ -72,6 +72,26 @@ def spell_field_poses(install, pixels, actors, foreground=None, *, ground_transf
         for offset, index in zip(offsets, bits, strict=True):
             plane[offset] = index
         yield bytes(plane), dict(original_actors=native, sdl_actors=pose)
+
+
+def win26_first_page_poses(install, fixture, pixels):
+    # WIN26.DAT @0x1c、0x21 放置槽 2 和 1，@0x63 向上走一格。首页下缘露出两人的小像。
+    script = next(data for name, data in iter_resources(install / "ICONANI.VFS", ".DAT")
+                  if name == "ICONANI.VFS/WIN26.DAT")
+    assert script[0x1c:0x26] == bytes((10, 2, 7, 13, 2, 10, 1, 9, 13, 2))
+    assert script[0x63:0x6b] == bytes((1, 1, 1, 8, 2, 2, 1, 2))
+    saved = decode_save(fixture)
+    actors = bytearray()
+    for slot, x in ((1, 9), (2, 7)):
+        offset = 0x12a3 + 80 * slot
+        actor = bytearray(saved[offset:offset + 80])
+        actor[:2] = bytes((x, 12))
+        actor[3:5] = bytes((2, 0))
+        actor[5] &= ~1
+        actor[0x22:0x28] = bytes(6)  # SHOW 清除能力修正和行动限制。
+        actors.extend(actor)
+    return stage26_actor_poses(install, (48, 96), pixels, actors,
+                               lambda x, y: 9 <= x < 311 and 120 <= y < 193)
 
 
 def healing_target_poses(install, executable, entry, pixels, actors):
@@ -101,7 +121,7 @@ def healing_target_poses(install, executable, entry, pixels, actors):
                 return cursor
         return tint(255, index) if abs(dx) + abs(dy) <= reach else index
 
-    return spell_field_poses(install, pixels, actors, ground_transform=terrain)
+    return stage26_actor_poses(install, (96, 240), pixels, actors, ground_transform=terrain)
 
 
 def spell_poses(install, asset, pixels, actors, target, frame_index):
@@ -132,7 +152,7 @@ def spell_poses(install, asset, pixels, actors, target, frame_index):
                     assert pixels[320 * py + px] == color, (frame_index, px, py)
                     foreground.add((px, py))
     assert foreground
-    for plane, phase in spell_field_poses(install, pixels, actors, lambda x, y: (x, y) in foreground):
+    for plane, phase in stage26_actor_poses(install, (96, 240), pixels, actors, lambda x, y: (x, y) in foreground):
         yield plane, dict(phase, saf=frame_index)
 
 
@@ -355,7 +375,8 @@ def run(case, app, driver, artifacts, install, cd1, cd2, recording):
                     phase = int(re.findall(r"FDPS opening dialogue 0x[0-9a-f]+ palette=(\d+)\n", output)[page - 1])
                     dac, pixels = planes[name]
                     dac, phases = terrain_palette(executable, dac, page_stages[name], phase)
-                    variants[name] = [(indexed_frame(pixels, dac), phases)]
+                    poses = win26_first_page_poses(install, fixture, pixels) if name == "win26-first-page" else [(pixels, {})]
+                    variants[name] = [(indexed_frame(plane, dac), {**phases, **pose}) for plane, pose in poses]
             deadline = time.monotonic() + seconds
             for checkpoint_name in (name, *following):
                 options = variants.get(checkpoint_name)

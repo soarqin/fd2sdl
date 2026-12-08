@@ -21,7 +21,6 @@ typedef struct {
     SDL_Renderer *renderer;
     SDL_Texture *texture;
     fd2_glsl *shader;
-    bool shader_borrowed;
     int output_error;
     uint64_t frame_deadline_ns, frame_interval_ns;
 } fd_vga_core;
@@ -38,7 +37,7 @@ SDL_RendererLogicalPresentation fd_display_scale_mode(int scale_mode);
 SDL_ScaleMode fd_display_pixel_filter(int filter);
 bool fd_display_shader_linear(int filter, const char *shader_path);
 
-/* 接管 shader 和流式纹理，借用 renderer。零值对象可用于离屏绘制。 */
+/* 借用窗口的 renderer 或 shader，自行管理流式纹理。零值对象可用于离屏绘制。 */
 int fd_vga_core_init(fd_vga_core *core, SDL_Renderer *renderer, fd2_glsl *shader, SDL_ScaleMode filter);
 bool fd_vga_core_reset_texture(fd_vga_core *core, SDL_ScaleMode filter);
 void fd_vga_core_close(fd_vga_core *core);

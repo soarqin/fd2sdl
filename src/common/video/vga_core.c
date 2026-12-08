@@ -56,10 +56,7 @@ bool fd_vga_core_reset_texture(fd_vga_core *core, SDL_ScaleMode filter) {
 void fd_vga_core_close(fd_vga_core *core) {
     if (core->texture) SDL_DestroyTexture(core->texture);
     core->texture = NULL;
-#ifdef FD2_DESKTOP_GLSL
-    if (!core->shader_borrowed) fd2_glsl_close(core->shader);
     core->shader = NULL;
-#endif
 }
 
 void fd_vga_core_clear(fd_vga_core *core, uint8_t fill) {

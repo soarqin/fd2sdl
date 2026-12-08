@@ -141,24 +141,12 @@ def run(app, driver, artifacts, install, cd1, recording, *, short=False):
                 controls.key("ENTER", fast=True)
                 assert int(controls.trace[-1]["delivery"]["hwnd"], 16) == int(record["ready"]["hwnd"], 16)
                 seen("FDPS field encounter finished")
-                if short:
-                    seen("FDPS field attack committed")
             # 原版连续采集中同时含入场前的战场，独立核对战斗场景的整帧像素。
             arena_frames = []
             for path in attack_frames:
                 with Image.open(path) as image:
                     if image.convert("RGB").getpixel((0, 124)) != (0, 0, 0):
                         arena_frames.append(path)
-            if short:
-                compare_series("attack", series, arena_frames, 0)
-                trace = log.read_text(encoding="utf-8")
-                assert arena_frames and not record["exact_pairs"] and len(record["frames"]) > 1
-                assert "FDPS duel " not in trace and "FDPS field collapse: 1 units" in trace
-                lead, enemy = original["exchange"]
-                assert f"FDPS field attack actor=0 target=3 HP={lead[1]}/{enemy[1]}->{lead[2]}/{enemy[2]}" in trace
-                check_save_lock(controls)
-                report["passed"] = True
-                return
             compare_series("attack", series, arena_frames, 2)
             trace = log.read_text(encoding="utf-8")
             menu_frames = re.findall(r"FDPS field (unit menu accepted|unit menu restored|target ready at \(16,15\))",

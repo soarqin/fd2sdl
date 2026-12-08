@@ -159,5 +159,8 @@ void fd2_vga_close(fd2_vga *vga) {
     fd2_input_close(&vga->input);
     fd2_field_page_destroy(vga->field_page);
     vga->field_page = NULL;
+#ifdef FD2_DESKTOP_GLSL
+    fd2_glsl_close(vga->video.shader);
+#endif
     fd_vga_core_close(&vga->video);
 }

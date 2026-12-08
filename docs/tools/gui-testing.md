@@ -2,6 +2,8 @@
 
 ## 判据和进程边界
 
+Windows 上的 FDPS 原版画面对照需要 Python 3.10 或更新版本和 Pillow。单独运行启动器窗口测试可使用 Python 3.9 和 Pillow。
+
 - 图形用例串行执行。只使用本轮拥有的窗口和子进程，先请求正常关闭并等待，必要时才强制结束。成功、失败、超时都须清理，不按进程名关闭其他窗口。
 - 原版资源和已有存档只读。DOSBox 挂载完整隔离副本；写入产物前解析实际 `original_game/` 目录（含符号链接或 junction），拒绝写进该目录及其子目录。
 - 分别记录输入投递、实际游戏响应、尺寸和内容、检查点、保存结果与进程清理。输入发送成功、空白截图、缺少检查点或仅退出码为 0 都不能代替行为判定。不要跨候选拼接端点并称为一轮新通过。
@@ -82,11 +84,11 @@ cmake -S . -B build/windows-fdps-reference -DFDPSSDL_TEST_ORIGINAL=ON `
 ctest --test-dir build/windows-fdps-reference -C Release -R '^fdps_physical_attack_window$' --output-on-failure --no-tests=error
 ```
 
-`fdps_physical_attack_window` 仅在配置了原版录制目录时注册。`fdps_physical_attack` 无窗口用例检查地形修正、随机取值顺序、结算失败后的重试、反击条件和存档读回。
+`fdps_physical_attack_window` 仅在配置了原版录制目录时注册。`fdps_short_attack_window` 将同一存档副本的战斗演出开关设为零，核对玩家主动普攻仍播放原版战斗画面和采样。`fdps_physical_attack` 无窗口用例检查地形修正、随机取值顺序、结算失败后的重试、反击条件和存档读回。
 
 #### 原版空档开局
 
-`fdps_original_opening_window` 使用原版安装和 CD1，从没有 `FDE.SAV` 的目录开始。按键跳过片头后，核对标题和序章第 1、10、50、85 页的 640×400 WGC 画面。用例确认全部 113 页并进入首战第 1 回合，再通过游戏菜单主动保存，核对首战画面、光标、镜头和 23 条单位记录中由原程序初始化的字段。音频检查 CD1 播放顺序和 22 次 SAF 采样来源。
+`fdps_original_opening_window` 使用原版安装和 CD1，从没有 `FDE.SAV` 的目录开始。按键跳过片头后，核对标题和序章第 1、10、50、85 页的 640×400 WGC 画面。用例确认全部 113 页并进入首战第 1 回合，再通过游戏菜单主动保存，核对首战画面、光标、镜头和 23 条单位记录中由原程序初始化的字段。首战状态栏按原盘图块、首个单位记录及其 HP 重建三帧小像，再逐像素比较整帧。音频检查 CD1 播放顺序和 22 次 SAF 采样来源。
 
 将 `FDPSSDL_ORIGINAL_OPENING_RECORDING` 指向本机 `build/test-artifacts/dosbox-reference/fdps/empty-new-game/`。用例按 `SHA256SUMS` 校验文件，再用原版调色板核对显存索引和对应的 WGC 截图。比较失败时保留该检查点的连续画面和取时记录。
 
@@ -157,7 +159,7 @@ ctest --test-dir build/windows-fdps-reference -C Release `
   -R '^fdps_original_ending_window$' --output-on-failure --no-tests=error
 ```
 
-通过 `FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING` 指定本机 `ending-complete` 取证目录，运行 `fdps_original_complete_ending_window`。该记录的 `report.json` 标识为 `stage29-native-last-strike`，范围为 `full-ending`。测试复用 `SHA256SUMS` 登记的原版存档和 WGC 截图，按键跳过启动片头，从最后一击运行到尾声结束并检查进程正常退出。它核对 90 页胜利对白、13 段角色展示、17 页尾声对白、对应的画面和播放源、影片结束后的 30 秒等待，以及存档字节。
+通过 `FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING` 指定本机 `ending-complete` 取证目录，运行 `fdps_original_complete_ending_window`。该记录的 `report.json` 标识为 `stage29-native-last-strike`，范围为 `full-ending`。测试复用 `SHA256SUMS` 登记的原版存档和 WGC 截图，按键跳过启动片头，从最后一击运行到尾声结束并检查进程正常退出。它核对 90 页胜利对白、13 段角色展示、17 页尾声对白、对应的画面和播放源、影片结束后的 30 秒等待，以及存档字节。最后一名演员的字幕出现时，原版连续保存了两帧显存，第一帧也与 DOSBox-X 的 WGC 截图一致。SDL 窗口须逐像素匹配其中一帧，报告记录匹配的帧号。
 
 完整结局和通关首屏用例均在最后一击前启动 WGC，用同一段采集核对攻击和胜利对白首屏。原版在选敌画面提交后读键，再提交最后一帧战场并等时钟。原版取证在随后进入攻防的调用点读取到地形色计数 13。用例在对应帧绘制期间送入按键，分别核对读键时和最后一帧提交后的换色计数。胜利首段对白沿用战场的换色计数。对照后续对白时，先等待采集就绪，再发送翻页确认。
 
@@ -212,7 +214,7 @@ ctest --test-dir build/windows-fdps-reference -C Release `
 
 ### FDPS 回合事件
 
-用 `FDPSSDL_ORIGINAL_FINAL_ARRIVAL_RECORDING` 指定 MAP29 事件 47 的本地取证目录 `arrival-event-47/`。`fdps_original_final_arrival` 从同一原版活动存档出发，核对行军落点、增援单位和对白后的状态。Windows 用例 `fdps_original_final_arrival_window` 另用 `paint-timing/` 记录核对 37 帧的镜头坐标、换色及相邻帧的重绘间隔，并用 `spawn-timing/` 记录核对增援耗时。用例预挂 CD2，按键跳过片头，按原版记录的换色相位确认行军。标题、战场、行军确认、两处增援镜头和两页对白共七个 WGC 检查点均须逐像素一致。片头及第 02、14 轨按实际播放来源核验。
+用 `FDPSSDL_ORIGINAL_FINAL_ARRIVAL_RECORDING` 指定 MAP29 事件 47 的本地取证目录 `arrival-event-47/`。`fdps_original_final_arrival` 从同一原版活动存档出发，核对行军落点、增援单位和对白后的状态。Windows 用例 `fdps_original_final_arrival_window` 另用 `paint-timing/` 记录核对 37 帧的镜头坐标、换色及相邻帧的重绘间隔，并用 `spawn-timing/` 记录核对增援耗时。用例预挂 CD2，按键跳过片头，按原版记录的换色相位确认行军。标题、战场、行军确认、两处增援镜头和两页对白共七个 WGC 检查点均须逐像素一致。片头及第 02、14 轨按实际播放来源核验。行军确认和第一处停镜头按原版镜头位置、换色计数及小像和按钮的动画帧核对整张显存索引图、全部 256 色和 WGC 画面。
 
 事件 47 的第一处停镜头在换色阶段 36 分两遍读取 23 个单位槽。`arrival-event-47/first-hold-actor-timing/` 保存经 WGC 核对的原版显存、调色板和 46 次取时。原版从第一个影子到第一个小像约用 1,341 微秒，跨过一次游戏时钟中断的记录约用 1,402 微秒。`fdps_original_final_arrival` 核对普通、半透明、已行动和带状态图标的小像取时间隔。配置时检测到该目录的 `SHA256SUMS`，用例还会用原版时钟重绘中断横跨影子绘制的帧，比较 64,000 个显存索引和全部 256 色。窗口用例继续使用原版 WGC 检查点。
 

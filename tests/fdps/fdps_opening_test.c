@@ -4637,6 +4637,33 @@ static bool match_player_spell(fdps_disc *disc, const char *file, const char *di
         goto done;
     }
     const fdps_saved_cell out_of_range = {UINT8_MAX, UINT8_MAX};
+    if (id >= 14 && id <= 16) {
+        /* 在实录目标之后加入一条损坏的记录，检查群体回复能在修正后整组重试。 */
+        if (count >= FDPS_SAVE_ACTOR_CAPACITY) goto done;
+        fdps_saved_unit *extra = &battle->actors[count];
+        battle->header.actor_count++;
+        *extra = battle->actors[target];
+        uint16_t staged_mp;
+        fdps_map_spell_result group[FDPS_SAVE_ACTOR_CAPACITY] = {{0}};
+        if (!fdps_session_begin_field_spell(&session, id, spells[id]) ||
+            !fdps_session_select_field_spell(&session, center) ||
+            fdps_session_field_spell(&session)->count != 2 ||
+            !fdps_session_charge_field_spell(&session, &staged_mp) || fdps_session_resolve_map_spell(&session, NULL))
+            goto done;
+        fdps_save_set_unit_hp(extra, 2);
+        for (unsigned maximum = 0; maximum <= 1; ++maximum) {
+            fdps_save_set_unit_max_hp(extra, (uint16_t)maximum);
+            if (fdps_session_resolve_map_spell(&session, group) || group[0].kind != FDPS_MAP_SPELL_NONE ||
+                session.field_random_state != before_cancel || fdps_session_field_spell_experience(&session) ||
+                fdps_session_commit_field_spell(&session)) goto done;
+        }
+        *extra = battle->actors[target];
+        if (!fdps_session_resolve_map_spell(&session, group) ||
+            group[0].kind != FDPS_MAP_SPELL_HEAL || group[1].kind != FDPS_MAP_SPELL_HEAL) goto done;
+        fdps_session_cancel_targets(&session);
+        *battle = saved;
+        session.field_random_state = before_cancel;
+    }
     if (!fdps_session_begin_field_spell(&session, id, spells[id]) ||
         fdps_session_select_field_spell(&session, out_of_range) ||
         !fdps_session_select_field_spell(&session, center)) goto done;

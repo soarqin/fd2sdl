@@ -41,26 +41,31 @@ def reference_rgb(reference):
         return source.convert("RGB").resize(SIZE, Image.Resampling.NEAREST)
 
 
-def compare_checkpoint(name, reference, expected, target, candidates, report):
+def compare_checkpoint(name, reference, expected, target, candidates, report, *, variants=(), phase_key="variant"):
     closest = None
     for path in candidates:
         with Image.open(path) as shot:
             assert shot.size == SIZE, path
             actual = shot.convert("RGB")
-        red, green, blue = ImageChops.difference(expected, actual).split()
-        delta = ImageChops.lighter(ImageChops.lighter(red, green), blue)
-        changed = SIZE[0] * SIZE[1] - delta.histogram()[0]
-        if closest is None or changed < closest[0]:
-            closest = (changed, delta.getbbox(), actual, path.name)
-        if not changed:
+        for phase, image in enumerate(variants or (expected,)):
+            red, green, blue = ImageChops.difference(image, actual).split()
+            delta = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+            changed = SIZE[0] * SIZE[1] - delta.histogram()[0]
+            if closest is None or changed < closest[0]:
+                closest = (changed, delta.getbbox(), actual, path.name, phase)
+            if not changed:
+                break
+        if closest[0] == 0:
             break
     assert closest is not None, name
-    changed, bounds, actual, frame = closest
+    changed, bounds, actual, frame, phase = closest
     actual.save(target)
     report["checkpoints"].append({"name": name, "reference": reference.name, "candidate": target.name,
                                   "wgc_frame": frame, "different_pixels": changed, "bounds": bounds})
+    if variants:
+        report["checkpoints"][-1][phase_key] = phase
     if changed:
-        expected.save(target.with_name(f"{name}-expected.png"))
+        (variants[phase] if variants else expected).save(target.with_name(f"{name}-expected.png"))
         print(f"{name}: {changed} differing pixels, bounds={bounds}", flush=True)
     return changed == 0
 
@@ -77,31 +82,26 @@ def verify_victory_wait(log, victory):
     return {"presented_tick": presented, "completed_tick": resumed, "waited_for_tick": waits}
 
 
-def strike_hud_options(install, snapshot, frames):
+def unit_hud_frames(install, stage, unit, original):
     # sub_2DCF0 @0x2deaf reads the terrain HUD icon clock after the field has been drawn.
     misc = install / "MISC.VFS"
     palette = next(data for name, data in iter_resources(misc, ".PAL") if name.upper() == "MISC.VFS/FDE.PAL")
     palette_rgb = bytes((index << 2) | (index >> 4) for index in palette)
     number = next(data for name, data in iter_resources(misc, ".CEL") if name.upper() == "MISC.VFS/NUMBER.CEL")
     icons = (install / "ICON.CEL").read_bytes()
-    terrain, tile_at = map_tiles(install, 0)
-    options = {}
-    for name, slot in (("last-strike-field", 0), ("last-strike-target", 3)):
-        offset = 0x12a3 + 80 * slot
-        unit = snapshot[offset:offset + 80]
-        hp, max_hp = struct.unpack_from("<2H", unit, 64)
-        assert hp < 10000
-        base = cel_frame(terrain, tile_at(*unit[:2]))
-        original = reference_rgb(frames[name])
-        variants = options[name] = []
-        for panel in icon_panel_frames(base, icons, unit[7], number=number, hp=hp, color=0 if hp == max_hp else 3):
-            colors = Image.frombytes("P", panel.size, panel.convert("L").tobytes())
-            colors.putpalette(palette_rgb)
-            expected = original.copy()
-            expected.paste(colors.convert("RGB").resize((48, 48), Image.Resampling.NEAREST), (28, 310))
-            variants.append(expected)
-        assert any(image.tobytes() == original.tobytes() for image in variants), name
-    return options
+    terrain, tile_at = map_tiles(install, stage)
+    hp, max_hp = struct.unpack_from("<2H", unit, 64)
+    assert hp < 10000
+    base = cel_frame(terrain, tile_at(*unit[:2]))
+    variants = []
+    for panel in icon_panel_frames(base, icons, unit[7], number=number, hp=hp, color=0 if hp == max_hp else 3):
+        colors = Image.frombytes("P", panel.size, panel.convert("L").tobytes())
+        colors.putpalette(palette_rgb)
+        expected = original.copy()
+        expected.paste(colors.convert("RGB").resize((48, 48), Image.Resampling.NEAREST), (28, 310))
+        variants.append(expected)
+    assert any(image.tobytes() == original.tobytes() for image in variants)
+    return variants
 
 
 def run(app, driver, artifacts, install, cd1, cd2, recording):
@@ -141,8 +141,10 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
     music = {track: cd1 / "audio" / f"track{track:02d}.ogg" for track in tracks}
     sources.extend((path, fact(path)) for path in (app, driver, *music.values(), cd1 / "FD1.VID", cd1 / "FD1.AUD"))
     verify(sources)
-    hud_options = strike_hud_options(install, plain, frames)
-    matched_hud = {}
+    hud_options = {}
+    for name, slot in (("last-strike-field", 0), ("last-strike-target", 3)):
+        offset = 0x12a3 + 80 * slot
+        hud_options[name] = unit_hud_frames(install, 0, plain[offset:offset + 80], reference_rgb(frames[name]))
 
     artifacts.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="first-victory-", dir=artifacts)).resolve(strict=True)
@@ -197,10 +199,6 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
                     seen(response)
             options = hud_options.get(name, ())
             match = wait_for_wgc_frame(folder, expected, seconds, after_ms=after_ms, additional=options)
-            if match and options:
-                with Image.open(folder / match["file"]) as actual:
-                    rgb = actual.convert("RGB").tobytes()
-                matched_hud[name] = next(phase for phase, image in enumerate(options) if image.tobytes() == rgb)
         captures.append((name, folder, record, after_ms, match))
 
     try:
@@ -278,14 +276,11 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
         for name, folder, record, after_ms, match in captures:
             paths = [folder / match["file"]] if match else [
                 folder / row["file"] for row in record["frames"] if row["arrival_tick_ms"] >= after_ms]
-            hud_phase = matched_hud.get(name)
-            expected = reference_rgb(frames[name]) if hud_phase is None else hud_options[name][hud_phase]
-            if compare_checkpoint(name, frames[name], expected, work / f"{name}.png", paths, report):
+            if compare_checkpoint(name, frames[name], reference_rgb(frames[name]), work / f"{name}.png", paths, report,
+                                  variants=hud_options.get(name, ()), phase_key="hud_phase"):
                 passed_series[folder] = record["frames"]
             else:
                 failed_series.add(folder)
-            if hud_phase is not None:
-                report["checkpoints"][-1]["hud_phase"] = hud_phase
         for folder, rows in passed_series.items():
             if folder not in failed_series:
                 for row in rows:

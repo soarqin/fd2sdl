@@ -16,7 +16,7 @@ from fd2_windows_job import owned_job_required
 from fdps_window_support import capture_series, expect_desktop, skip_opening, wait_for_wgc_frame
 from fdps_reference_cd2_field_window import SIZE
 from fdps_reference_defeat_window import reference_entries
-from fdps_reference_first_victory_window import compare_checkpoint, reference_rgb
+from fdps_reference_first_victory_window import compare_checkpoint, reference_rgb, unit_hud_frames
 from original_resources import ASSET_SUFFIXES, iter_resources, verify
 from run_original_comparison import Capture, running
 
@@ -161,6 +161,11 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
             def picture(name, page_number=None):
                 reference = recording / original["checkpoints"][name]["wgc"]
                 expected = reference_rgb(reference)
+                hud = ()
+                if name == FIELD:
+                    unit = (recording / "first-field-actors.bin").read_bytes()[:80]
+                    assert list(unit[:2]) == original["new_game"]["cursor"]
+                    hud = unit_hud_frames(install, 0, unit, expected)
                 record = report["series"][name] = {}
                 with capture_series(controls, name, record, size=SIZE,
                                     interval_ms=8, max_ms=16000) as directory:
@@ -173,10 +178,11 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
                         page(page_number)
                     # sub_203D0 @0x203d0 的箭头与 sub_2CDA0 @0x2cda0 的步态有各自的相位，
                     # 短采集可能漏掉两者在原版参照帧中的组合。
-                    wait_for_wgc_frame(directory, expected, 2.5, after_ms=after_ms)
-                candidates = [directory / row["file"] for row in record["frames"]
-                              if row["arrival_tick_ms"] >= after_ms]
-                if compare_checkpoint(name, reference, expected, work / f"{name}.png", candidates, report):
+                    match = wait_for_wgc_frame(directory, expected, 2.5, after_ms=after_ms, additional=hud)
+                candidates = [directory / match["file"]] if match else [
+                    directory / row["file"] for row in record["frames"] if row["arrival_tick_ms"] >= after_ms]
+                if compare_checkpoint(name, reference, expected, work / f"{name}.png", candidates, report,
+                                      variants=hud, phase_key="hud_phase"):
                     for row in record["frames"]:
                         path = directory / row["file"]
                         assert path.resolve(strict=True).parent == directory

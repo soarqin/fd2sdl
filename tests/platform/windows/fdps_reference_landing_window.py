@@ -13,13 +13,14 @@ from PIL import Image, ImageChops
 from launcher_windows_test import ROOT
 from fdps.index_inputs import archived_entries
 from fd2_app_mix_capture import fact
+from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
 from fdps_window_support import capture_series, check_fmv_audio_source, skip_opening, wait_for_wgc_frame
 from fdps_reference_art_phases import (arrival41_shadow, dialogue_arrow, dialogue_variants, observed_dialogue,
                                        observed_field, phase_planes)
 from fdps_reference_cd2_field_window import SIZE
 from fdps_reference_defeat_window import reference_entries
-from fdps_reference_first_victory_window import compare_checkpoint, reference_frames
+from fdps_reference_first_victory_window import compare_checkpoint, reference_frames, unit_hud_frames
 from fdps_reference_palette import indexed_frame, original_vga_plane, terrain_palette_frame
 from original_resources import ASSET_SUFFIXES, verify
 from run_original_comparison import Capture, running
@@ -58,7 +59,7 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
                for row in original["checkpoints"] if stage == 22 and "guest_sample" in row and
                (row["name"].endswith(("-field", "-wait")) or "-page-" in row["name"])}
     arrow_pages = {row["name"]: reference / f"{row['name']}-{row['guest_sample']}.vga"
-                   for row in original["checkpoints"] if code == 41 and row.get("name") in pages and
+                   for row in original["checkpoints"] if code in (38, 41) and row.get("name") in pages and
                    "-page-" in row["name"]}
     field_name = f"{tag}-field"
     shadow_field = next((reference / f"{field_name}-{row['guest_sample']}.vga" for row in original["checkpoints"]
@@ -89,10 +90,16 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
     if arrow_pages:
         misc = dict(archived_entries((install / "MISC.VFS").read_bytes(), "MISC.VFS", ".CEL"))
         arrow = dialogue_arrow(misc)
+    if shadow_field:
         dac, plane = original_vga_plane(shadow_field.read_bytes(), expected[field_name])
         patches = arrival41_shadow(install, misc, dac, plane, original["states"]["loaded-field"]["units"][0], camera)
         shadows = {crc32(pixels): (pixels, {"shadow": pose}) for pose, pixels in phase_planes(plane, patches)}
     phase_frames = {}
+    hud_unit = None
+    if code in (22, 35):
+        offset = 0x12a3 + 80 * case["mover"]
+        hud_unit = decode_save(fixture)[offset:offset + 80]
+        assert list(hud_unit[:2]) == case["cursor"]
 
     artifacts.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f"{tag}-", dir=artifacts)).resolve(strict=True)
@@ -134,6 +141,8 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
             image, phases = terrain_palette_frame(executable, indexed[name].read_bytes(), image, stage, terrain, highlight)
             phase_frames[name] = (image, phases)
         alternatives = tuple(variant for variant, _ in arrow_variants(name)) if name in arrow_pages else ()
+        if name == field_name and hud_unit:
+            alternatives = unit_hud_frames(install, stage, hud_unit, image)
         if name == field_name and shadows:
             alternatives = tuple(indexed_frame(pixels, dac) for pixels, _ in shadows.values())
         wait_for_wgc_frame(folder, image, wait, after_ms=start["down_tick_ms"] if start else 0,
@@ -150,21 +159,19 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
             ranges = []
             with (controls.pulse_session(),
                   capture_series(controls, "landing", record, size=SIZE, interval_ms=8,
-                                 max_ms=min(120000, 24000 + 2600 * len(pages)), frame_limit=3600) as folder):
+                                 max_ms=min(120000, 24000 + (5000 if arrow_pages else 2600) * len(pages)),
+                                 frame_limit=3600) as folder):
                 sample("title", None)
                 down = key("DOWN")
                 ranges.append(("title", 0, down["down_qpc"]))
                 key("DOWN")
                 loaded = key("ENTER")
                 seen("FDPS first field ready")
-                if field_name in indexed or shadows:
-                    first_copy = seen("FDPS first field copy ")
-                    phase, field_counter = map(int, re.search(
-                        r"FDPS first field copy palette=(\d+) .* counter=(\d+)", first_copy).groups())
-                    report["first_field_counter"] = field_counter
-                    start = sample(field_name, loaded, terrain=phase)
-                else:
-                    start = sample(field_name, loaded)
+                first_copy = seen("FDPS first field copy ")
+                phase, field_counter = map(int, re.search(
+                    r"FDPS first field copy palette=(\d+) .* counter=(\d+)", first_copy).groups())
+                report["first_field_counter"] = field_counter
+                start = sample(field_name, loaded, terrain=phase)
                 opened = key("ENTER")
                 ranges.append((field_name, start, opened["down_qpc"]))
                 if case["mode"]:
@@ -215,7 +222,7 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
                     # 覆盖共同的 48 拍周期，仍要求该页有整帧逐像素匹配。
                     terrain = int(re.findall(r"FDPS opening dialogue 0x[0-9a-f]+ palette=(\d+)",
                                              output)[page_index - 1]) if page in indexed else None
-                    start = sample(page, accepted, 2.05, terrain=terrain)
+                    start = sample(page, accepted, 4.5 if page in arrow_pages else 2.05, terrain=terrain)
                     # sub_17990 @0x17c24 accepts Space and Delete.
                     accepted = key(("DELETE" if refused else "SPACE") if choice else "ENTER")
                     ranges.append((page, start, accepted["down_qpc"]))
@@ -266,7 +273,7 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
             terrain_prefix = output.split("FDPS field movement ready", 1)[0]
             page_logs = output.split("FDPS opening dialogue ") if arrow_pages else ()
             for name, start, end in ranges:
-                if name == field_name and (name in indexed or shadows):
+                if name == field_name:
                     # 只比较载入后已经提交光标的战场，阵营横幅的底图属于前一个状态。
                     start = max(start, field_counter)
                     candidates = [folder / row["file"] for row in record["frames"]
@@ -285,7 +292,11 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
                     variants = {}
                     for ground, highlight in dict.fromkeys(observed):
                         variant, colors = terrain_palette_frame(executable, raw, expected[name], stage, ground * 4, highlight)
-                        variants[variant.tobytes()] = variant, colors
+                        if name == field_name and hud_unit:
+                            for pose, frame in enumerate(unit_hud_frames(install, stage, hud_unit, variant)):
+                                variants[frame.tobytes()] = frame, dict(colors, hud=pose)
+                        else:
+                            variants[variant.tobytes()] = variant, colors
                     for path in candidates:
                         with Image.open(path) as shot:
                             match = variants.get(shot.convert("RGB").tobytes())
@@ -306,7 +317,8 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
                         path, image, arrow_phase = matched
                         candidates = [path]
                 target = work / f"{name}.png"
-                compare_checkpoint(name, names[name], image, target, candidates, report)
+                hud = unit_hud_frames(install, stage, hud_unit, image) if name == field_name and hud_unit and not phases else ()
+                compare_checkpoint(name, names[name], image, target, candidates, report, variants=hud, phase_key="hud_phase")
                 if arrow_phase:
                     report["checkpoints"][-1]["arrow_phase"] = arrow_phase
                 if phases:
@@ -326,7 +338,7 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
     finally:
         if save.is_file() and save.read_bytes() == initial:
             save.unlink()
-        if len(report["checkpoints"]) == len(names):
+        if report["passed"]:
             assert folder.resolve(strict=True).parent == work
             for row in record["frames"]:
                 (folder / row["file"]).unlink()

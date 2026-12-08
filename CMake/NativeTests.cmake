@@ -58,6 +58,9 @@ if(WIN32)
                     "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" "${fdps_reference_cd2}")
                 set_tests_properties(fdps_launcher_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 130
                     LABELS "e2e;graphics;original-resources")
+            endif()
+            # 原版窗口对照用 zip(strict=True) 核对记录长度。
+            if(fd2_pillow_status EQUAL 0 AND Python3_VERSION VERSION_GREATER_EQUAL "3.10")
                 if(FDPSSDL_ORIGINAL_OPENING_RECORDING)
                     add_test(NAME fdps_original_opening_window COMMAND fd2_field_play_input_driver run-job 390000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_opening_window.py"
@@ -286,9 +289,9 @@ if(WIN32)
                         LABELS "e2e;graphics;original-resources")
                 endif()
             elseif(FD2SDL_REQUIRE_GUI_TESTS)
-                message(FATAL_ERROR "The FDPS WGC tests require Python Pillow.")
+                message(FATAL_ERROR "FDPS original-game WGC comparisons require Python 3.10 or newer with Pillow.")
             else()
-                message(STATUS "FDPS WGC tests unavailable: missing Pillow")
+                message(STATUS "FDPS original-game WGC comparisons unavailable: Python 3.10 or newer with Pillow is required")
             endif()
         endif()
         if(FD_BUILD_FD2 AND FD2SDL_TEST_ORIGINAL)

@@ -37,7 +37,6 @@ extern const char *const fdps_hdd_assets[FDPS_HDD_ASSET_COUNT];
 
 bool fdps_paths_read(fdps_paths *paths, const char *source);
 bool fdps_paths_set_directory(fdps_paths *paths, int directory, const char *value);
-fd2_replace_result fdps_paths_write(fd_config_file *file, fdps_paths *paths);
 const char *fdps_save_path(const fdps_paths *paths);
 
 #endif

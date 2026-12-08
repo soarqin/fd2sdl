@@ -63,6 +63,14 @@ int main(void) {
           !mapped[0].key.down && mapped[1].key.scancode == SDL_SCANCODE_LEFT && mapped[1].key.down);
     event.gaxis.value = 0;
     CHECK(fdps_input_translate(&input, &event, mapped) == 1 && mapped[0].type == SDL_EVENT_KEY_UP && !input.repeat_at);
+    event = (SDL_Event){.key = {.type = SDL_EVENT_KEY_DOWN, .windowID = input.window, .scancode = SDL_SCANCODE_J}};
+    CHECK(fdps_input_translate(&input, &event, mapped) == 1 && input.repeat_at);
+    const Uint64 keyboard_repeat = input.repeat_at;
+    CHECK(SDL_DetachVirtualJoystick(pad));
+    event = (SDL_Event){.gdevice = {.type = SDL_EVENT_GAMEPAD_REMOVED, .which = pad}};
+    pad = 0;
+    CHECK(fdps_input_translate(&input, &event, mapped) == 1 && mapped[0].type == SDL_EVENT_GAMEPAD_REMOVED &&
+          input.repeat_at == keyboard_repeat);
     status = 0;
 done:
     fdps_input_close(&input);

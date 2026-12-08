@@ -65,7 +65,7 @@ def run(app, driver, artifacts, install, cd1, cd2, reference):
     state = reference / ("EVENT-BEFORE-ACTORS.BIN" if pages else "EVENT-ACTED-ACTORS.BIN")
     sources = reference_entries(reference, (*evidence, tracks, state, *frames.values()))
     confirmation_plane = None
-    if code in (4, 45):
+    if code in (4, 45, 46):
         sample = next(row["guest_sample"] for row in native["checkpoints"] if row.get("name") == "arrival-confirm")
         confirmation_plane = reference / f"arrival-confirm-{sample}.vga"
         sources.extend(reference_entries(reference, (confirmation_plane,)))

@@ -5,6 +5,11 @@ target_link_libraries(fdps_input_test PRIVATE fdps_media)
 add_test(NAME fdps_input COMMAND fdps_input_test)
 set_tests_properties(fdps_input PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy" TIMEOUT 15)
 
+add_executable(fdps_render_reset_test tests/fdps/render_reset_test.c)
+target_link_libraries(fdps_render_reset_test PRIVATE fdps_app)
+add_test(NAME fdps_render_reset COMMAND fdps_render_reset_test)
+set_tests_properties(fdps_render_reset PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy" TIMEOUT 15)
+
 target_link_libraries(fdps_disc_test PRIVATE fdps_wav)
 add_test(NAME fdps_disc COMMAND ${Python3_EXECUTABLE} -B
     "${PROJECT_SOURCE_DIR}/tests/fdps/disc_fixture.py"

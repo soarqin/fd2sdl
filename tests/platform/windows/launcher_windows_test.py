@@ -139,17 +139,22 @@ def run(game, driver, artifacts):
         target = work / (name + ".bmp")
         # WGC starts after the owned window is visible. Retain the first valid checkpoint.
         deadline = time.monotonic() + 8
+        handoff = size == (960, 600)
         while True:
             try:
                 driver_call(driver, "capture", p, target)
-                break
+                with Image.open(target) as source:
+                    image = source.convert("RGB")
+                # The outgoing setup HWND can still be visible during the handoff.
+                if not (handoff and image.size == (800, 540) and time.monotonic() < deadline):
+                    break
             except RuntimeError as error:
-                if time.monotonic() >= deadline or not any(x in str(error) for x in
-                        ("no visible window", "blank or nearly uniform", "geometry changed")):
+                transient = ("no visible window", "blank or nearly uniform", "geometry changed")
+                if handoff:
+                    transient += ("window closed during capture",)
+                if p.poll() is not None or time.monotonic() >= deadline or not any(x in str(error) for x in transient):
                     raise
-                time.sleep(0.15)
-        with Image.open(target) as source:
-            image = source.convert("RGB")
+            time.sleep(0.15)
         assert image.size == size, (name, image.size)
         assert len(image.getcolors(image.width * image.height)) > 5, name
         report["checkpoints"].append({"frame": target.name, "size": size})

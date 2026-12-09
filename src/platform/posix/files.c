@@ -1,5 +1,10 @@
 /* 宿主文件边界。配置与 FD2.SAV 共用 UTF-8 路径及同目录原子替换。 */
+#if defined(__APPLE__)
+/* Darwin 的严格 X/Open 模式会隐藏 O_NOFOLLOW 和 BSD flock。 */
+#define _DARWIN_C_SOURCE
+#else
 #define _XOPEN_SOURCE 700
+#endif
 #include "common/fs/host_files.h"
 #include "platform/host.h"
 #include "sync.h"

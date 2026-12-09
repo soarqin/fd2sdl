@@ -2927,6 +2927,11 @@ static bool draw(setup *ui, Uint64 now) {
     const bool native_size = title_page || ui->page == DESKTOP_OPENING || ui->village ||
                              (ui->ending && ui->ending->original) ||
                              field_page || duel_page || ui->disc_prompt;
+#ifdef SDL_PLATFORM_IOS
+    /* 原版画面使用虚拟按键，带按钮的状态页沿用 SDL 的点按坐标。 */
+    if (ui->input.touch_keys != native_size) ui->input.touching = false;
+    ui->input.touch_keys = native_size;
+#endif
     if (ui->title && ui->title->sized != native_size) {
         int width = native_size ? VGA_W : WIDTH;
         int height = native_size ? logical_height(ui->settings) : HEIGHT;
@@ -10000,6 +10005,20 @@ static bool dispatch_event(setup *ui, SDL_Event *event, bool opens_another_windo
 static bool dispatch_input(setup *ui, const SDL_Event *event, bool menu) {
     SDL_Event mapped[2];
     const int count = fdps_input_translate(&ui->input, event, mapped);
+    if (ui->page == DESKTOP_TITLE && count == 2 && event->type == SDL_EVENT_FINGER_UP) {
+        if (mapped[0].key.scancode == SDL_SCANCODE_RETURN) {
+            SDL_Event tap = *event;
+            if (ui->title->fading || !SDL_ConvertEventToRenderCoordinates(ui->renderer, &tap)) return false;
+            const float y = tap.tfinger.y * VGA_H / logical_height(ui->settings);
+            if (tap.tfinger.x < TITLE_X || tap.tfinger.x >= TITLE_X + ui->title->choices.info.width ||
+                y < TITLE_Y || y >= TITLE_Y + TITLE_ROWS * TITLE_STEP) return false;
+            unsigned row = (unsigned)(y - TITLE_Y) / TITLE_STEP;
+            if (!ui->title->saved && (row == TITLE_LOAD || row == TITLE_CONTINUE)) return false;
+            ui->title->loop->selected = row;
+        } else if (mapped[0].key.scancode == SDL_SCANCODE_ESCAPE) {
+            mapped[0].key.scancode = mapped[1].key.scancode = SDL_SCANCODE_F5;
+        }
+    }
     bool redraw = false;
     for (int i = 0; i < count && !ui->done; ++i) redraw |= dispatch_event(ui, &mapped[i], menu);
     return redraw;

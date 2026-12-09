@@ -3,6 +3,9 @@
 
 void fdps_input_open(fdps_input *input, SDL_Window *window, const fdps_settings *settings) {
     *input = (fdps_input){.settings = settings, .window = SDL_GetWindowID(window), .stick = -1};
+#ifdef SDL_PLATFORM_IOS
+    input->touch_keys = true;
+#endif
     input->gamepad_ready = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     if (input->gamepad_ready) input->pad = fd_first_gamepad(0);
 }
@@ -39,9 +42,54 @@ static int pad_key(fdps_input *input, int source, bool down, SDL_Event *event) {
     return 1;
 }
 
+/* 在松指时只提交一次完整按键，避免跳过影片的手指又确认下一页。 */
+static int touch_event(fdps_input *input, const SDL_TouchFingerEvent *finger, SDL_Event output[2]) {
+    if (finger->touchID == SDL_MOUSE_TOUCHID) return 0;
+    if (finger->type == SDL_EVENT_FINGER_DOWN) {
+        if (!input->touching) {
+            input->touching = true;
+            input->touch = finger->touchID;
+            input->finger = finger->fingerID;
+            input->start_x = finger->x;
+            input->start_y = finger->y;
+            input->touch_started = finger->timestamp;
+        }
+        return 0;
+    }
+    if (!input->touching || input->touch != finger->touchID || input->finger != finger->fingerID) return 0;
+    input->touching = false;
+    if (finger->type == SDL_EVENT_FINGER_CANCELED) return 0;
+
+    int w, h;
+    if (!SDL_GetWindowSize(SDL_GetWindowFromID(input->window), &w, &h) || w <= 0 || h <= 0) return 0;
+    float dx = (finger->x - input->start_x) * w, dy = (finger->y - input->start_y) * h;
+    SDL_Scancode key = SDL_SCANCODE_RETURN;
+    if (SDL_max(SDL_fabsf(dx), SDL_fabsf(dy)) >= 0.06f * SDL_min(w, h)) {
+        if (SDL_fabsf(dx) > SDL_fabsf(dy)) key = dx < 0 ? SDL_SCANCODE_LEFT : SDL_SCANCODE_RIGHT;
+        else key = dy < 0 ? SDL_SCANCODE_UP : SDL_SCANCODE_DOWN;
+    } else if (finger->timestamp - input->touch_started >= SDL_MS_TO_NS(500)) {
+        key = SDL_SCANCODE_ESCAPE;
+    }
+    output[0] = (SDL_Event){.key = {.type = SDL_EVENT_KEY_DOWN, .timestamp = finger->timestamp,
+                                    .windowID = input->window, .scancode = key, .down = true}};
+    output[1] = output[0];
+    output[1].key.type = SDL_EVENT_KEY_UP;
+    output[1].key.down = false;
+    return 2;
+}
+
 int fdps_input_translate(fdps_input *input, const SDL_Event *event, SDL_Event output[2]) {
     if (!fd_input_event_for_window(event, input->window)) return 0;
     switch (event->type) {
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED:
+        if (input->touch_keys) return touch_event(input, &event->tfinger, output);
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (input->touch_keys && event->button.which == SDL_TOUCH_MOUSEID) return 0;
+        break;
     case SDL_EVENT_GAMEPAD_ADDED:
         if (!input->pad) input->pad = fd_first_gamepad(0);
         return 0;
@@ -85,6 +133,8 @@ int fdps_input_translate(fdps_input *input, const SDL_Event *event, SDL_Event ou
         return 1;
     }
     case SDL_EVENT_WINDOW_FOCUS_LOST:
+    case SDL_EVENT_WILL_ENTER_BACKGROUND:
+        input->touching = false;
         input->repeat_at = 0;
         break;
     default:

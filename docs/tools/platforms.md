@@ -1,6 +1,6 @@
 # 跨平台构建与命令约定
 
-项目提供 Windows、Linux、macOS、Android、iOS 和 Web（WebAssembly）构建入口。除非另有说明，工作目录均为项目根目录。FDPSSDL 的 iOS 构建入口待设备验证。两款游戏的构建入口见[构建指南](../build.md)，测试入口见[工具速查](README.md)，成品下载与重建见[跨平台发布](portable-release.md)。
+项目提供 Windows、Linux、macOS、Android、iOS 和 Web（WebAssembly）构建入口。除非另有说明，工作目录均为项目根目录。两款游戏的构建入口见[构建指南](../build.md)，测试入口见[工具速查](README.md)，成品下载与重建见[跨平台发布](portable-release.md)。
 
 ## 解释器与构建目录
 
@@ -100,7 +100,9 @@ build/macos-xcode/Debug/fd2sdl.app/Contents/MacOS/fd2sdl --setup
 
 Finder 和终端各启动一次。在「路径」页选择原版文件夹，验证取消、保存和启动到标题。若要随 CTest 运行依赖本地原版文件的用例，将原版目录放在仓库的 `original_game/`，并在配置时加 `-DFD2SDL_TEST_ORIGINAL=ON`。
 
-构建 FDPSSDL 时在下面的 iOS 配置命令中加上 `-DFD_BUILD_FD2=OFF -DFD_BUILD_FDPS=ON`，构建目标改为 `fdpssdl`。
+构建 FDPSSDL 时使用独立的构建目录，在配置命令中加上 `-DFD_BUILD_FD2=OFF -DFD_BUILD_FDPS=ON`。构建目标和应用包分别为 `fdpssdl` 和 `fdpssdl.app`，模拟器启动标识为 `org.fdpssdl.game`。在「路径」页选择自备的双盘 ZIP，待安装文件齐全且两张盘均已验证后，点「启动游戏」。[从双盘镜像生成 ZIP](../fdps/cd-and-audio.md#从双盘镜像准备资源)
+
+FDPSSDL 的 iOS 标题支持直接点按菜单项，长按标题打开设置。序章和战场中，点按确认或翻页，向上、下、左、右滑动选择方向，长按返回。存档页可直接点按按钮。
 
 **iOS** 需要完整 Xcode 和 iOS SDK，默认最低部署版本为 iOS 15.0。先用 `xcodebuild -version` 核对工具链。运行模拟器还需要对应的运行时，可用 `xcrun simctl list runtimes` 查看，缺少时用 `xcodebuild -downloadPlatform iOS` 安装。
 
@@ -121,7 +123,9 @@ cmake -S . -B build/iphoneos -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROO
 cmake --build build/iphoneos --config Debug --target fd2sdl -- CODE_SIGNING_ALLOWED=NO
 ```
 
-真机安装需要在 Xcode 为 `fd2sdl` 目标选择开发团队、签名和设备，重新构建并运行。请分别记录 macOS、模拟器、iPhoneOS 编译和真机运行结果。
+真机安装需要在 Xcode 为相应的游戏目标选择开发团队、签名和设备，再重新构建并运行。
+
+FDPSSDL 已在 Apple Silicon 的 macOS 27.2.1 和 iOS 27.2 的 iPhone 17 Pro 模拟器上从新游戏进入首战。两端在同一位置保存后，活动存档逐字节一致。iPhoneOS 的 arm64 Release 构建已通过，真机运行仍待验证。
 
 ## Web 构建与本地预览
 

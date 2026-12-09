@@ -11,6 +11,11 @@ typedef struct {
     unsigned repeat_source;
     SDL_Event repeated;
     Uint64 repeat_at;
+    bool touch_keys, touching;
+    SDL_TouchID touch;
+    SDL_FingerID finger;
+    float start_x, start_y;
+    Uint64 touch_started;
 } fdps_input;
 
 void fdps_input_open(fdps_input *input, SDL_Window *window, const fdps_settings *settings);

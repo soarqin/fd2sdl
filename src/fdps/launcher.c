@@ -10015,6 +10015,10 @@ static bool open_display(const fdps_settings *settings, const char *title, bool 
     if (!ensure_video()) return false;
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN |
                             (settings->fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
+#ifdef SDL_PLATFORM_ANDROID
+    /* 横屏 Surface 的尺寸由系统管理，切换到原版分辨率只调整逻辑画面。 */
+    flags |= SDL_WINDOW_FULLSCREEN;
+#endif
     int height = logical_height(settings);
     SDL_RendererLogicalPresentation mode = scale_mode(settings);
 #ifdef FD2_DESKTOP_GLSL
@@ -11093,6 +11097,7 @@ int fdps_run(int argc, char **argv, const fdps_battle_rules *rules) {
     fd_config_file config;
     int result = 2;
     static const char usage[] = "Usage: fdpssdl [--config FILE | --no-config] [--setup | --cd-audio | --intro] [GAME_DIR]\n"
+                                "       fdpssdl --version\n"
                                 "       fdpssdl [--config FILE | --no-config] --insert-disc {1|2} [GAME_DIR]\n"
                                 "       fdpssdl [--config FILE | --no-config] --fmv VIDEO AUDIO\n"
                                 "       fdpssdl [--config FILE | --no-config] --cd-fmv {1|2} {FD1|FD2|END}\n"
@@ -11103,10 +11108,13 @@ int fdps_run(int argc, char **argv, const fdps_battle_rules *rules) {
                                 "       fdpssdl [--config FILE] --check-campaign [GAME_DIR]\n"
                                 "       fdpssdl [--config FILE | --no-config] --merge-save BASE SOURCE ENTRY OUTPUT\n"
                                 "       fdpssdl [--config FILE | --no-config] --update-save SOURCE ENTRY [FILE]";
-    SDL_SetAppMetadata("FDPS-SDL", NULL, "org.fdpssdl.game");
+    SDL_SetAppMetadata("FDPS-SDL", FDPSSDL_VERSION, "org.fdpssdl.game");
     if (!fd_config_file_open(&config, &fdps_game_profile, &argc, argv))
         fprintf(stderr, "%s\n", SDL_GetError());
-    else if (argc == 2 && !SDL_strcmp(argv[1], "--help")) {
+    else if (argc == 2 && !SDL_strcmp(argv[1], "--version")) {
+        puts("fdpssdl " FDPSSDL_VERSION);
+        result = 0;
+    } else if (argc == 2 && !SDL_strcmp(argv[1], "--help")) {
         puts(usage);
         result = 0;
     } else if (argc >= 2 && (!SDL_strcmp(argv[1], "--check-save") || !SDL_strcmp(argv[1], "--check-resume"))) {

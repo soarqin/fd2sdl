@@ -3,10 +3,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 platform=${1:-}
+game=${2:-fd2sdl}
 configure=(cmake)
 flags=(-G Ninja -DCMAKE_BUILD_TYPE=Release)
 sdl_flags=(-DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_EXAMPLES=OFF)
-app_flags=(-DFD_BUILD_FDPS=OFF -DBUILD_TESTING=OFF -DFD2SDL_USE_SYSTEM_SDL3=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON)
+app_flags=(-DBUILD_TESTING=OFF -DFD2SDL_USE_SYSTEM_SDL3=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON)
+case "$game" in
+    fd2sdl) app_flags+=(-DFD_BUILD_FD2=ON -DFD_BUILD_FDPS=OFF) ;;
+    fdpssdl) app_flags+=(-DFD_BUILD_FD2=OFF -DFD_BUILD_FDPS=ON) ;;
+    *) echo "Unknown game: $game" >&2; exit 2 ;;
+esac
 case "$platform" in
     linux)
         sdl_flags+=(-DSDL_X11_XTEST=OFF)
@@ -14,10 +20,11 @@ case "$platform" in
         ;;
     macos) flags+=('-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0) ;;
     web)
+        if [[ "$game" != fd2sdl ]]; then echo "Web builds require fd2sdl" >&2; exit 2; fi
         configure=(emcmake cmake)
         app_flags+=("-DFETCHCONTENT_SOURCE_DIR_FD2_ZIPJS=$PWD/vendor/zip.js")
         ;;
-    *) echo "Usage: bash tools/rebuild_release.sh {linux|macos|web}" >&2; exit 2 ;;
+    *) echo "Usage: bash tools/rebuild_release.sh {linux|macos|web} [fd2sdl|fdpssdl]" >&2; exit 2 ;;
 esac
 
 sdk="$PWD/build/sdk-$platform"
@@ -34,4 +41,4 @@ fi
 
 "${configure[@]}" -S . -B "build/$platform" "${flags[@]}" "${app_flags[@]}" \
     "-DSDL3_DIR=$(dirname "$sdl_config")"
-cmake --build "build/$platform" --target fd2sdl --parallel
+cmake --build "build/$platform" --target "$game" --parallel

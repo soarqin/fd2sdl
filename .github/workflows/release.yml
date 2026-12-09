@@ -1,341 +1,41 @@
-name: Release
+name: Release fd2sdl
 
 on:
   push:
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'fd2sdl-v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-env:
-  SDL_COMMIT: f00dc919ca35b9756316e86c4777392de442f9b2 # release-3.4.20, see CMake/SDL3.cmake
-
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-fd2sdl-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  package:
-    runs-on: windows-2025-vs2026
-    timeout-minutes: 30
-    outputs:
-      commit: ${{ steps.build.outputs.commit }}
-    steps:
-      - name: Check out fd2sdl
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Check out the SDL SDK source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          repository: libsdl-org/SDL
-          ref: ${{ env.SDL_COMMIT }}
-          path: build/windows-release/sdl-source
-          persist-credentials: false
-      - name: Test the release tools
-        run: python -B -m unittest discover -s tools/tests -p '*windows_release.py'
-      - name: Build and package Windows x64
-        id: build
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $source = (Get-Location).Path
-          $work = Join-Path $source 'build/windows-release'
-          $sdlSource = Join-Path $work 'sdl-source'
-          $sdlBuild = Join-Path $work 'sdl-build'
-          $sdk = Join-Path $work 'sdk'
-          $app = Join-Path $work 'app'
-          $generator = 'Visual Studio 18 2026'
-
-          cmake -S $sdlSource -B $sdlBuild -G $generator -A x64 -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_EXAMPLES=OFF -DSDL_INSTALL=ON
-          cmake --build $sdlBuild --config Release --parallel 4 -- /nodeReuse:false
-          cmake --install $sdlBuild --config Release --prefix $sdk
-
-          $sdkConfig = @(Get-ChildItem -LiteralPath $sdk -Recurse -File -Filter SDL3Config.cmake)
-          if ($sdkConfig.Count -ne 1) { throw 'Expected one installed SDL3 CMake package' }
-          python -B tools/record_windows_release.py snapshot --source-root $source --output "$work/source-before.json"
-          cmake -S . -B $app -G $generator -A x64 -DBUILD_TESTING=OFF -DFETCHCONTENT_FULLY_DISCONNECTED=ON "-DSDL3_DIR=$($sdkConfig[0].DirectoryName)"
-          cmake --build $app --config Release --target fd2sdl --parallel 4 -- /nodeReuse:false
-
-          $targetPath = Join-Path $app 'release-target-Release.json'
-          $target = Get-Content -LiteralPath $targetPath -Raw | ConvertFrom-Json
-          $dumpbin = Join-Path (Split-Path -Parent $target.compiler) 'dumpbin.exe'
-          cmake "-DFD2_RELEASE_EXE=$($target.executable)" "-DFD2_DUMPBIN=$dumpbin" "-DFD2_RELEASE_OUTPUT=$work/runtime.json" "-DFD2_DEPENDENCY_DIRECTORIES=$(Split-Path -Parent $target.sdl_target_file)" -P tools/inspect_windows_release.cmake
-          python -B tools/record_windows_release.py inputs --snapshot "$work/source-before.json" --target $targetPath --sdk-root $sdk --dependencies "$work/runtime.json" --forbidden-prefix $sdlSource --forbidden-prefix $sdlBuild --output "$work/inputs.json"
-
-          $banner = & $target.executable --no-config --version
-          if ($banner -notmatch '^fd2sdl ([0-9]+\.[0-9]+\.[0-9]+)$') { throw "Invalid version: $banner" }
-          $version = $Matches[1]
-          $tag = "v$version"
-          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne $tag) {
-              throw "Tag $env:GITHUB_REF_NAME does not match $banner"
-          }
-          $changelog = Get-Content -LiteralPath CHANGELOG.md -Raw -Encoding utf8
-          $entry = [regex]::Match($changelog, "(?ms)^## \[$([regex]::Escape($version))\] - \d{4}-\d{2}-\d{2}\r?\n(.*?)(?=^## |^\[[^\]\r\n]+\]: |\z)")
-          if (!$entry.Success -or !$entry.Groups[1].Value.Trim()) { throw "Missing CHANGELOG.md entry for $version" }
-
-          $name = "fd2sdl-$tag-windows-x64"
-          python -B tools/package_windows_release.py --source-root $source --inputs "$work/inputs.json" --output "$work/$name"
-          $dist = (New-Item -ItemType Directory -Path "$work/dist").FullName
-          $archive = "$name.zip"
-          Push-Location -LiteralPath $work
-          try {
-              cmake -E tar cf "$dist/$archive" --format=zip -- $name
-          } finally {
-              Pop-Location
-          }
-
-          Expand-Archive -LiteralPath "$dist/$archive" -DestinationPath "$work/verify"
-          $kit = Join-Path $work "verify/$name"
-          $manifest = Get-Content -LiteralPath "$kit/PACKAGE-MANIFEST.json" -Raw | ConvertFrom-Json
-          $files = @(Get-ChildItem -LiteralPath $kit -Recurse -File -Force)
-          if ($files.Count -ne $manifest.files.Count + 1) { throw 'Unexpected files in the release archive' }
-          foreach ($file in $manifest.files) {
-              $hash = (Get-FileHash -LiteralPath "$kit/$($file.path)" -Algorithm SHA256).Hash
-              if ($hash -ine $file.sha256) { throw "Release archive integrity check failed: $($file.path)" }
-          }
-          if ((& "$kit/play.cmd" --no-config --version) -cne $banner) { throw 'Packaged launcher version mismatch' }
-          & "$kit/rebuild.ps1"
-          if ($LASTEXITCODE -ne 0) { throw 'Offline rebuild failed' }
-          if ((& "$kit/rebuild/Release/fd2sdl.exe" --no-config --version) -cne $banner) {
-              throw 'Rebuilt executable version mismatch'
-          }
-          $rebuilt = Get-Content -LiteralPath "$kit/rebuild/release-target-Release.json" -Raw | ConvertFrom-Json
-          $sdkPrefix = $kit.Replace('\', '/') + '/sdk/sdl/'
-          if (!$rebuilt.sdl_link_file.StartsWith($sdkPrefix, [StringComparison]::OrdinalIgnoreCase) -or
-              (Get-FileHash -LiteralPath $rebuilt.sdl_link_file).Hash -ine $manifest.inputs.sdl.link_file.sha256) {
-              throw 'Offline rebuild did not use the packaged SDL SDK'
-          }
-
-          $hash = (Get-FileHash -LiteralPath "$dist/$archive" -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$dist/$archive.sha256", "$hash  $archive" + [char]10)
-          [IO.File]::WriteAllText("$dist/release-notes.md", $entry.Groups[1].Value.Trim() + [char]10)
-          "commit=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
-      - name: Upload verified release files
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: release-windows-x64
-          path: build/windows-release/dist/*
-          if-no-files-found: error
-          compression-level: 0
-
-  source:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      tag: ${{ steps.archive.outputs.tag }}
-      commit: ${{ steps.archive.outputs.commit }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          repository: libsdl-org/SDL
-          ref: ${{ env.SDL_COMMIT }}
-          path: build/sdl-source
-          persist-credentials: false
-      - name: Archive the application and matching dependencies
-        id: archive
-        shell: bash
-        run: |
-          version=$(sed -nE 's/^project\(fd2sdl VERSION ([0-9]+\.[0-9]+\.[0-9]+) .*$/\1/p' CMakeLists.txt)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          tag="v$version"
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$tag" ]]; then
-            echo "Tag $GITHUB_REF_NAME does not match CMake project version $version" >&2
-            exit 1
-          fi
-          commit=$(git rev-parse HEAD)
-          name="fd2sdl-$tag-source"
-          root="build/$name"
-          mkdir -p "$root/vendor/SDL" "$root/vendor/zip.js" dist
-          git archive "$commit" CMakeLists.txt CMake \
-            src data/static LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_NOTICES-fdps.md \
-            tools/rebuild_release.sh tools/static_data/{generate,table_schema,setup_font}.py \
-            .github/workflows/release.yml CHANGELOG.md README.md \
-            docs/tools/portable-release.md docs/tools/platforms.md docs/user-guide.md | tar -xf - -C "$root"
-          git -C build/sdl-source archive "$SDL_COMMIT" -- . ':!test' ':!src/test' ':!examples' |
-            tar -xf - -C "$root/vendor/SDL"
-
-          # Same zip.js package and digest as CMake/Web.cmake.
-          curl -fsSL --retry 3 'https://registry.npmjs.org/@zip.js/zip.js/-/zip.js-2.25.0.tgz' -o build/zip-js.tgz
-          echo 'ef2e62d9c6f2fda0c2443d4b5e35beb47aa183c460737aa79eeb841bc9286a79  build/zip-js.tgz' | sha256sum --check
-          tar -xzf build/zip-js.tgz --strip-components=1 -C "$root/vendor/zip.js"
-          python -B "$root/src/platform/android/prepare_sdl.py"
-          printf 'fd2sdl %s\nSDL %s\n' "$commit" "$SDL_COMMIT" > "$root/SOURCE-REVISIONS.txt"
-
-          tar -czf "dist/$name.tar.gz" -C build "$name"
-          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
-          printf 'tag=%s\ncommit=%s\n' "$tag" "$commit" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: release-source
-          path: dist/*
-          if-no-files-found: error
-          compression-level: 0
-
   desktop:
-    needs: source
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux
-            package: linux-x64
-            runner: ubuntu-24.04
-          - platform: macos
-            package: macos-universal
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    env:
-      TAG: ${{ needs.source.outputs.tag }}
-      PLATFORM: ${{ matrix.platform }}
-      PACKAGE: ${{ matrix.package }}
-    steps:
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          name: release-source
-          path: dist
-      - name: Install Linux build dependencies
-        if: matrix.platform == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libpulse-dev libudev-dev \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
-            libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libgl-dev libgles-dev
-      - name: Build and verify the desktop package
-        shell: bash
-        run: |
-          source="fd2sdl-$TAG-source"
-          (cd dist && sha256sum --check "$source.tar.gz.sha256")
-          tar -xzf "dist/$source.tar.gz"
-          cd "$source"
-          bash tools/rebuild_release.sh "$PLATFORM"
-
-          name="fd2sdl-$TAG-$PACKAGE"
-          mkdir -p "../artifacts" "$name/src/third_party/"{midiseq,miniz}
-          cp LICENSE THIRD_PARTY_NOTICES.md "$name/"
-          cp src/third_party/LICENSE.* "$name/src/third_party/"
-          cp src/third_party/midiseq/LICENSE.* "$name/src/third_party/midiseq/"
-          cp src/third_party/miniz/LICENSE "$name/src/third_party/miniz/"
-          if [[ "$PLATFORM" == linux ]]; then
-            cp build/linux/fd2sdl "$name/"
-            archive="$name.tar.gz"
-            tar -czf "../artifacts/$archive" "$name"
-            mkdir verify
-            tar -xzf "../artifacts/$archive" -C verify
-            executable="verify/$name/fd2sdl"
-            ldd "$executable" | tee build/linux/runtime-dependencies.txt
-            if grep -Eq 'not found|libXtst\.so' build/linux/runtime-dependencies.txt; then
-              exit 1
-            fi
-          else
-            ditto build/macos/fd2sdl.app "$name/fd2sdl.app"
-            codesign --force --sign - "$name/fd2sdl.app"
-            archive="$name.zip"
-            ditto -c -k --norsrc --keepParent "$name" "../artifacts/$archive"
-            ditto -x -k "../artifacts/$archive" verify
-            codesign --verify --strict "verify/$name/fd2sdl.app"
-            executable="verify/$name/fd2sdl.app/Contents/MacOS/fd2sdl"
-            lipo "$executable" -verify_arch x86_64 arm64
-          fi
-          [[ "$("$executable" --no-config --version)" == "fd2sdl ${TAG#v}" ]]
-          (cd ../artifacts && shasum -a 256 "$archive" > "$archive.sha256")
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: release-${{ matrix.package }}
-          path: artifacts/*
-          if-no-files-found: error
-          compression-level: 0
+    uses: ./.github/workflows/desktop-release.yml
+    with:
+      game: fd2sdl
 
   android:
-    needs: source
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    env:
-      TAG: ${{ needs.source.outputs.tag }}
-    steps:
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          name: release-source
-          path: dist
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Install Android build dependencies
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'cmake;3.31.6'
-      - name: Build the release APK
-        shell: bash
-        run: |
-          source="fd2sdl-$TAG-source"
-          (cd dist && sha256sum --check "$source.tar.gz.sha256")
-          tar -xzf "dist/$source.tar.gz"
-          cd "$source"
-          android=src/platform/android
-          python -B "$android/prepare_sdl.py"
-          "$android/gradlew" -p "$android" :app:assembleRelease --no-daemon
-          apk="$android/app/build/outputs/apk/release/app-release-unsigned.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/fd2sdl-aligned.apk"
-      - name: Sign with the fd2sdl Android release key
-        shell: bash
-        env:
-          FD2_ANDROID_KEYSTORE_BASE64: ${{ secrets.FD2_ANDROID_KEYSTORE_BASE64 }}
-          FD2_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.FD2_ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          : "${FD2_ANDROID_KEYSTORE_BASE64:?Missing Android release keystore}"
-          : "${FD2_ANDROID_KEYSTORE_PASSWORD:?Missing Android release keystore password}"
-          umask 077
-          keystore=$(mktemp "$RUNNER_TEMP/fd2sdl.XXXXXX")
-          trap 'rm -f -- "$keystore"' EXIT
-          printf '%s' "$FD2_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
-          mkdir -p artifacts
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$keystore" --ks-type PKCS12 \
-            --ks-key-alias fd2sdl --ks-pass env:FD2_ANDROID_KEYSTORE_PASSWORD \
-            --out "artifacts/fd2sdl-$TAG-android.apk" "$RUNNER_TEMP/fd2sdl-aligned.apk"
-      - name: Verify the APK identity, signature and contents
-        shell: bash
-        env:
-          RELEASE_CERT_SHA256: 358432dd73592342b15b89a17764b60b07c18298d2a606a27584453dc17bde2e
-        run: |
-          cd artifacts
-          apk="fd2sdl-$TAG-android.apk"
-          tools="$ANDROID_HOME/build-tools/35.0.0"
-          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
-          fingerprint=$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs.txt")
-          [[ "$fingerprint" == "$RELEASE_CERT_SHA256" ]]
-          "$tools/zipalign" -c -P 16 4 "$apk"
-          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
-          grep -F "package: name='org.fd2sdl.game'" "$RUNNER_TEMP/apk-badging.txt" | grep -F "versionName='${TAG#v}'"
-          unzip -Z1 "$apk" > "$RUNNER_TEMP/apk-files.txt"
-          for abi in arm64-v8a x86_64; do
-            for library in libmain.so libSDL3.so libc++_shared.so; do
-              grep -Fx "lib/$abi/$library" "$RUNNER_TEMP/apk-files.txt"
-            done
-          done
-          grep -Fx 'assets/licenses/src/third_party/LICENSE.nukedopl3' "$RUNNER_TEMP/apk-files.txt"
-          sha256sum "$apk" > "$apk.sha256"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: release-android
-          path: |
-            artifacts/*.apk
-            artifacts/*.apk.sha256
-          if-no-files-found: error
-          compression-level: 0
+    needs: desktop
+    uses: ./.github/workflows/android-release.yml
+    with:
+      game: fd2sdl
+      tag: ${{ needs.desktop.outputs.tag }}
+    secrets:
+      FD2_ANDROID_KEYSTORE_BASE64: ${{ secrets.FD2_ANDROID_KEYSTORE_BASE64 }}
+      FD2_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.FD2_ANDROID_KEYSTORE_PASSWORD }}
 
   web:
-    needs: source
+    needs: desktop
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      TAG: ${{ needs.source.outputs.tag }}
-      BUILD_COMMIT: ${{ needs.source.outputs.commit }}
+      TAG: ${{ needs.desktop.outputs.tag }}
+      BUILD_COMMIT: ${{ needs.desktop.outputs.commit }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -394,7 +94,7 @@ jobs:
 
   deploy:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [package, desktop, android, web]
+    needs: [desktop, android, web]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
@@ -413,37 +113,11 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [source, package, deploy]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    needs: [desktop, deploy]
     permissions:
       contents: write
-    steps:
-      - name: Download verified release files
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          pattern: release-*
-          merge-multiple: true
-          path: dist
-      - name: Publish the GitHub Release
-        working-directory: dist
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
-          WINDOWS_COMMIT: ${{ needs.package.outputs.commit }}
-        shell: bash
-        run: |
-          tag_commit="$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)"
-          if [[ "$tag_commit" != "$SOURCE_COMMIT" || "$tag_commit" != "$WINDOWS_COMMIT" ]]; then
-            echo "Release packages and tag refer to different commits: $GITHUB_REF_NAME" >&2
-            exit 1
-          fi
-          assets=()
-          for package in windows-x64.zip linux-x64.tar.gz macos-universal.zip android.apk web.zip source.tar.gz; do
-            file="fd2sdl-$GITHUB_REF_NAME-$package"
-            sha256sum --check "$file.sha256"
-            assets+=("$file" "$file.sha256")
-          done
-          gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
-            --verify-tag --title "$GITHUB_REF_NAME" --notes-file release-notes.md
+    uses: ./.github/workflows/publish-release.yml
+    with:
+      game: fd2sdl
+      tag: ${{ needs.desktop.outputs.tag }}
+      commit: ${{ needs.desktop.outputs.commit }}

@@ -282,6 +282,14 @@ class ReleasePackageTest(unittest.TestCase):
                       "data/static/tables/fdps_village.json"):
             self.assertIn(table, release.FDPS_REQUIRED_SOURCE)
 
+    def test_each_game_packages_its_own_changelog(self):
+        for name in release.FDPS_REQUIRED_SOURCE - release.REQUIRED_SOURCE:
+            self.put(self.source / name, b"FDPS source fixture\n")
+        for target, expected in (("fd2sdl", "CHANGELOG.md"), ("fdpssdl", "CHANGELOG-fdps.md")):
+            with self.subTest(target=target):
+                files = release.source_inventory(self.source, target)
+                self.assertEqual([f["path"] for f in files if f["path"].startswith("CHANGELOG")], [expected])
+
 
 if __name__ == "__main__":
     unittest.main()

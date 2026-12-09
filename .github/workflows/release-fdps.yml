@@ -1,0 +1,41 @@
+name: Release fdpssdl
+
+on:
+  push:
+    tags:
+      - 'fdpssdl-v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-fdpssdl-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  desktop:
+    uses: ./.github/workflows/desktop-release.yml
+    with:
+      game: fdpssdl
+
+  android:
+    needs: desktop
+    uses: ./.github/workflows/android-release.yml
+    with:
+      game: fdpssdl
+      tag: ${{ needs.desktop.outputs.tag }}
+    secrets:
+      FD2_ANDROID_KEYSTORE_BASE64: ${{ secrets.FD2_ANDROID_KEYSTORE_BASE64 }}
+      FD2_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.FD2_ANDROID_KEYSTORE_PASSWORD }}
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [desktop, android]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-release.yml
+    with:
+      game: fdpssdl
+      tag: ${{ needs.desktop.outputs.tag }}
+      commit: ${{ needs.desktop.outputs.commit }}

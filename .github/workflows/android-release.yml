@@ -1,0 +1,108 @@
+name: Build and sign Android release APK
+
+on:
+  workflow_call:
+    inputs:
+      game:
+        required: true
+        type: string
+      tag:
+        required: true
+        type: string
+    secrets:
+      FD2_ANDROID_KEYSTORE_BASE64:
+        required: true
+      FD2_ANDROID_KEYSTORE_PASSWORD:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GAME: ${{ inputs.game }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-source
+          path: dist
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build dependencies
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'cmake;3.31.6'
+      - name: Build the release APK
+        shell: bash
+        run: |
+          case "$GAME" in
+            fd2sdl) module=app ;;
+            fdpssdl) module=fdps ;;
+            *) exit 1 ;;
+          esac
+          source="$GAME-$TAG-source"
+          (cd dist && sha256sum --check "$source.tar.gz.sha256")
+          tar -xzf "dist/$source.tar.gz"
+          cd "$source"
+          android=src/platform/android
+          python -B "$android/prepare_sdl.py"
+          "$android/gradlew" -p "$android" ":$module:assembleRelease" --no-daemon
+          apk="$android/$module/build/outputs/apk/release/$module-release-unsigned.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+      - name: Sign with the fd2sdl Android release key
+        shell: bash
+        env:
+          FD2_ANDROID_KEYSTORE_BASE64: ${{ secrets.FD2_ANDROID_KEYSTORE_BASE64 }}
+          FD2_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.FD2_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          : "${FD2_ANDROID_KEYSTORE_BASE64:?Missing Android release keystore}"
+          : "${FD2_ANDROID_KEYSTORE_PASSWORD:?Missing Android release keystore password}"
+          umask 077
+          keystore=$(mktemp "$RUNNER_TEMP/fd2sdl.XXXXXX")
+          trap 'rm -f -- "$keystore"' EXIT
+          printf '%s' "$FD2_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          mkdir -p artifacts
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$keystore" --ks-type PKCS12 \
+            --ks-key-alias fd2sdl --ks-pass env:FD2_ANDROID_KEYSTORE_PASSWORD \
+            --out "artifacts/$GAME-$TAG-android.apk" "$RUNNER_TEMP/aligned.apk"
+      - name: Verify the APK identity, signature and contents
+        shell: bash
+        env:
+          RELEASE_CERT_SHA256: 358432dd73592342b15b89a17764b60b07c18298d2a606a27584453dc17bde2e
+        run: |
+          cd artifacts
+          apk="$GAME-$TAG-android.apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
+          fingerprint=$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs.txt")
+          [[ "$fingerprint" == "$RELEASE_CERT_SHA256" ]]
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "package: name='org.$GAME.game'" "$RUNNER_TEMP/apk-badging.txt" | grep -F "versionName='${TAG#v}'"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/apk-files.txt"
+          for abi in arm64-v8a x86_64; do
+            for library in libmain.so libSDL3.so libc++_shared.so; do
+              grep -Fx "lib/$abi/$library" "$RUNNER_TEMP/apk-files.txt"
+            done
+          done
+          case "$GAME" in
+            fd2sdl) notice=THIRD_PARTY_NOTICES.md; license=LICENSE.nukedopl3 ;;
+            fdpssdl) notice=THIRD_PARTY_NOTICES-fdps.md; license=stb/LICENSE.stb ;;
+          esac
+          grep -Fx "assets/licenses/$notice" "$RUNNER_TEMP/apk-files.txt"
+          grep -Fx "assets/licenses/src/third_party/$license" "$RUNNER_TEMP/apk-files.txt"
+          sha256sum "$apk" > "$apk.sha256"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-android
+          path: |
+            artifacts/*.apk
+            artifacts/*.apk.sha256
+          if-no-files-found: error
+          compression-level: 0

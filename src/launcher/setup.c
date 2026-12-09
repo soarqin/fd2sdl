@@ -11,7 +11,6 @@
 #endif
 #include "common/input/events.h"
 #include "launcher/setup_font.h"
-#include "version.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -83,7 +82,7 @@ static const char *game_dir(const setup *ui) {
     return setting(ui, "game_dir")->value;
 }
 static void window_title(const setup *ui, char title[128]) {
-    SDL_snprintf(title, 128, "%s " FD2_VERSION " %s", ui->profile->title, tr(ui, "启动设置", "啟動設定"));
+    SDL_snprintf(title, 128, "%s %s %s", ui->profile->title, ui->profile->version, tr(ui, "启动设置", "啟動設定"));
 }
 static void toggle_language(setup *ui) {
     ui->traditional = !ui->traditional;
@@ -155,7 +154,7 @@ static void open_page(setup *ui, enum page page) {
         }
 #endif
         if (!strcmp(key, "shader")) {
-#if defined(FD2_FOLDER_PICKER) && !defined(FD2_MOBILE)
+#if defined(FD2_FOLDER_PICKER) && !defined(FD2_MOBILE) && !defined(SDL_PLATFORM_ANDROID)
             if (page == VIDEO) {
                 append_row(ui, (row){SHADER_FILE, &settings[i], NULL});
                 append_row(ui, (row){.kind = SHADER_OFF});
@@ -163,6 +162,9 @@ static void open_page(setup *ui, enum page page) {
 #endif
             continue;
         }
+#ifdef SDL_PLATFORM_ANDROID
+        if (!strcmp(key, "window_scale") || !strcmp(key, "fullscreen")) continue;
+#endif
 #if defined(FD2_MOBILE) || defined(SDL_PLATFORM_EMSCRIPTEN)
         if (!strcmp(key, "save_path") || !strcmp(key, "show_on_start") ||
             !strcmp(key, "renderer") || !strcmp(key, "device") ||
@@ -315,7 +317,7 @@ static void draw(setup *ui) {
     const char *heading = tr(ui, "启动设置", "啟動設定");
     fd_setup_text(ui->renderer, ui->font, 22, 20, 176, 2, ink, heading);
     char version[64];
-    SDL_snprintf(version, sizeof(version), "%s  /  v" FD2_VERSION, ui->profile->title);
+    SDL_snprintf(version, sizeof(version), "%s  /  v%s", ui->profile->title, ui->profile->version);
     text(ui, 202, 27, 200, muted, version);
     bool default_gameplay = fd_settings_gameplay_is_default(ui->profile->items, ui->profile->count);
     text(ui, 465, 27, 194, default_gameplay ? mint : alert, default_gameplay ?

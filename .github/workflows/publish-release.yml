@@ -1,0 +1,57 @@
+name: Publish verified release assets
+
+on:
+  workflow_call:
+    inputs:
+      game:
+        required: true
+        type: string
+      tag:
+        required: true
+        type: string
+      commit:
+        required: true
+        type: string
+
+jobs:
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified release files
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+      - name: Publish the GitHub Release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GAME: ${{ inputs.game }}
+          TAG: ${{ inputs.tag }}
+          BUILD_COMMIT: ${{ inputs.commit }}
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_NAME" == "$GAME-$TAG" ]]
+          tag_commit=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)
+          [[ "$tag_commit" == "$BUILD_COMMIT" ]]
+          packages=(windows-x64.zip linux-x64.tar.gz macos-universal.zip android.apk source.tar.gz)
+          options=()
+          case "$GAME" in
+            fd2sdl) packages+=(web.zip) ;;
+            fdpssdl) options+=(--latest=false) ;;
+            *) exit 1 ;;
+          esac
+          assets=()
+          for package in "${packages[@]}"; do
+            file="$GITHUB_REF_NAME-$package"
+            sha256sum --check "$file.sha256"
+            assets+=("$file" "$file.sha256")
+          done
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" "${options[@]}" \
+            --verify-tag --title "$GAME $TAG" --notes-file release-notes.md

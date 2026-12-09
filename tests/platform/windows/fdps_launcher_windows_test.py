@@ -3,6 +3,7 @@ import configparser
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
@@ -81,9 +82,13 @@ void main() { pixel = vec4(1, texture(Texture, uv).gb, 1); }
             controls.key(name, fast=True)
 
     try:
+        name, version = subprocess.check_output([app, "--no-config", "--version"], cwd=work,
+                                                env=env, text=True, timeout=10).split()
+        assert name == "fdpssdl"
         with launch("first.log", str(install)) as process:
             controls = controls_for(process)
-            frame(process, "paths", (206, 93, "路径"), (214, 135, "选择安装目录"))
+            frame(process, "paths", (202, 27, f"FDPS-SDL  /  v{version}"),
+                  (206, 93, "路径"), (214, 135, "选择安装目录"))
             keys(controls, "ENTER", "DOWN", "ENTER")
             select_path(process, report["picker"], cd1)
             frame(process, "cd1", (206, 380, "CD1 PACK.VFS 已验证"))

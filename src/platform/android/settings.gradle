@@ -1,9 +1,11 @@
 pluginManagement {
     repositories { google(); mavenCentral(); gradlePluginPortal() }
+    plugins { id 'com.android.application' version '8.9.1' }
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories { google(); mavenCentral() }
 }
 rootProject.name = 'fd2sdl'
-include ':app'
+if (file('../../../CMake/FD2.cmake').isFile()) include ':app'
+if (file('../../../CMake/FDPS.cmake').isFile()) include ':fdps'

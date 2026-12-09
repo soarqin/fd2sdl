@@ -1,14 +1,12 @@
 # Windows x64 发布与离线重建
 
-项目自有代码使用 MIT。SDL、Nuked OPL3 和 OPL AIL model 等组件保留各自许可与通知，见根目录的 [第三方声明](../../THIRD_PARTY_NOTICES.md)。
+项目自有代码使用 MIT。SDL、Nuked OPL3 和 OPL AIL model 等组件保留各自许可与通知，见各游戏的第三方声明。[FD2SDL](../../THIRD_PARTY_NOTICES.md) · [FDPSSDL](../../THIRD_PARTY_NOTICES-fdps.md)
 
 ## GitHub 发布
 
-1. 在根 `CMakeLists.txt` 更新版本号，并在 [CHANGELOG.md](../../CHANGELOG.md) 增加对应的带日期版本条目。
-2. 在 GitHub Actions 手动运行 [Release](../../.github/workflows/release.yml) 验证候选。Windows 任务构建 Windows x64 程序和匹配的 SDL SDK，检查 ZIP 的文件摘要，并从解包后的源码和 SDK 离线重建。通过后可从该次运行下载测试包。
-3. 按[跨平台发布流程](portable-release.md#发布流程)推送版本标签。检查该次工作流及 Release 页面上的 Windows ZIP 和 SHA-256 文件。
+从对应游戏的 GitHub Actions 入口手动构建候选包。两套入口共用 Windows x64 构建、ZIP 摘要验证和离线重建步骤。确认游戏功能完整后，按该作的版本、更新日志和专属标签发布。[两款游戏的发布流程](portable-release.md#发布流程)
 
-Windows x64 预编译包自带匹配的 SDL 开发 SDK。更新 SDL 版本时，同时更新工作流中固定的 SDL 源码提交。
+Windows x64 预编译包自带匹配的 SDL 开发 SDK。更新 SDL 版本时，同时更新桌面打包工作流中固定的 SDL 源码提交。
 
 ## 本地打包
 
@@ -23,8 +21,8 @@ App 构建需要 Python 3.9+ 标准库。`data/static/` 中的 JSON、`tools/sta
 | 路径 | 内容 |
 |---|---|
 | `bin/` | 实际 Windows x64 Release 主程序；使用 shared SDL 时另带其已核身份的 SDL DLL |
-| `play.cmd` | 临时切到包根，运行 `bin/fd2sdl.exe`，传递参数、保留退出码并恢复原工作目录 |
-| `source/` | 完整 App 构建源码、CMake、Nuked／其他所需第三方源码和许可；不包含测试或原版数据 |
+| `play.cmd` | 临时切到包根，运行本包的 `bin/fd2sdl.exe` 或 `bin/fdpssdl.exe`，传递参数、保留退出码并恢复原工作目录 |
+| `source/` | 本作的更新日志、构建源码、CMake 模块、第三方源码和许可 |
 | `sdk/sdl/` | 与实际链接文件 SHA256 相同的 installed SDL 开发 SDK，包括 headers、lib、CMake config 和通知 |
 | `LICENSE`、`THIRD_PARTY_NOTICES.md` | 自有代码 MIT 文本和原第三方通知 |
 | `rebuild.ps1`、`README-REBUILD.md` | 使用随包源码／SDK、关闭测试后的重建命令与边界 |
@@ -34,7 +32,7 @@ App 构建需要 Python 3.9+ 标准库。`data/static/` 中的 JSON、`tools/sta
 
 当前 runtime 白名单限实际 typed SDL：静态目标不带 DLL，动态目标只接受其实际 target_file 同名／同 SHA256 的一个 SDL DLL；其它非系统 DLL 即使被扫描到也先拒绝，须另行明确支持，不能顺手混入。包根通知只把相对 `src/third_party/` 链接改为 `source/src/third_party/`，`source/` 内的原通知保持逐字不变。
 
-将原版数据放在 `play.cmd` 同一层或包根的 `original_game/` 目录。也可在首次启动的「路径」页指定数据目录或 ZIP。`play.cmd --setup` 可重开设置。包内说明列出实际所需的 12 个文件。普通运行需要 Windows 和 VC++ 运行库。重建还需要编译器、Windows SDK、CMake 和 Python，随包脚本关闭依赖下载与测试构建。
+FD2SDL 可将原版数据放在 `play.cmd` 同一层或包根的 `original_game/` 目录。也可在首次启动的「路径」页指定数据目录或 ZIP。`play.cmd --setup` 可重开设置。FD2SDL 的包内说明列出所需的 12 个文件。FDPSSDL 的「路径」页分别选择安装目录、CD1 和 CD2。普通运行需要 Windows 和 VC++ 运行库。重建还需要编译器、Windows SDK、CMake 和 Python，随包脚本关闭依赖下载与测试构建。
 
 完整 App 源码和准确 SDL SDK 是静态 Nuked 的可替换重建材料，不是仅附 LGPL 文本或以后提供源码的承诺。最终接受这条路线前，必须从包的独立副本实际离线重建；打包成功本身不能记为重链接验证通过。项目许可证、通知与外部分发条件另经 R1 审核。
 
@@ -80,7 +78,7 @@ $sdk = Join-Path $source 'build/sdk'
 $facts = Join-Path $source 'build/release-facts-c1'
 $sdlSource = 'C:/path/to/pinned-SDL-source'
 $sdlBuild = 'C:/path/to/actual-SDL-Release-build'
-$package = 'C:/fd2sdl-windows-x64-release-new'
+$package = Join-Path $source 'build/fd2sdl-windows-x64-release-new'
 $sdlConfig = @(Get-ChildItem -LiteralPath $sdk -Filter SDL3Config.cmake -File -Recurse)
 if ($sdlConfig.Count -ne 1) { throw '需要唯一 installed SDL3Config.cmake' }
 $dumpbin = (Get-Command dumpbin.exe -ErrorAction Stop).Source
@@ -88,7 +86,7 @@ New-Item -ItemType Directory -Path $facts | Out-Null
 
 python tools/record_windows_release.py snapshot --source-root "$source" --output "$facts/source-before.json"
 if ($LASTEXITCODE) { throw '源码快照失败' }
-cmake -S . -B "$build" -G 'Visual Studio 18 2026' -A x64 -DBUILD_TESTING=OFF -DFD_BUILD_FD2=ON -DFD_BUILD_FDPS=OFF -DFD2SDL_USE_SYSTEM_SDL3=ON "-DSDL3_DIR=$($sdlConfig[0].DirectoryName)"
+cmake -S . -B "$build" -G 'Visual Studio 18 2026' -A x64 -DBUILD_TESTING=OFF -DFD_BUILD_FD2=ON -DFD_BUILD_FDPS=OFF -DFD2SDL_USE_SYSTEM_SDL3=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON "-DSDL3_DIR=$($sdlConfig[0].DirectoryName)"
 if ($LASTEXITCODE) { throw 'Release 配置失败' }
 cmake --build "$build" --config Release --target fd2sdl --parallel 4 -- /nodeReuse:false
 if ($LASTEXITCODE) { throw 'Release 构建失败' }
@@ -133,7 +131,7 @@ $target = Get-Content -LiteralPath $targetPath -Raw | ConvertFrom-Json
 
 打包器核对源码快照、CMake 记录和程序文件的目标。生成的 `play.cmd` 运行 `bin/fdpssdl.exe`。`rebuild.ps1` 使用包内源码和 SDK 构建同一目标。FDPS 白名单包含共用运行层、FDPS 源码和 Vorbis 解码器。包内启动说明指导配置安装目录和两张光盘。[FDPS 第三方声明](../../THIRD_PARTY_NOTICES-fdps.md)
 
-FDPS 的离线重建使用 `data/static/tables/attack.json`、清单和生成器生成地形攻防百分比。白名单收录这些构建输入。
+FDPS 离线重建的白名单收录 `data/static/manifest.json`、生成器，以及 `attack.json`、`fdps_turn_events.json` 和 `fdps_village.json` 三张表。
 
 FDPS 的实际 PE 通过 `api-ms-win-crt-utility-l1-1-0.dll` 导入 `qsort`。Windows SDK 的转发记录和 `System32/ucrtbase.dll` 的导出均通过核对。该合约计入 FDPS 所需的系统运行库。
 
@@ -146,7 +144,7 @@ FDPS 的实际 PE 通过 `api-ms-win-crt-utility-l1-1-0.dll` 导入 `qsort`。Wi
 ## 必须另留的实际验收
 
 - 包内 App 与实际 Release 输出一致；runtime 只包含已解析的必要非系统依赖，系统／VC++ 前置明确。
-- 在另一个独立目录解开／复制本地包，在禁止外部下载的条件下运行 `rebuild.ps1`。确认使用随包 SDK 和 `BUILD_TESTING=OFF`，新程序输出到 `rebuild/Release/fd2sdl.exe`。保留实际命令、退出码、源码／SDK／输出 SHA256。
+- 在另一个独立目录解开／复制本地包，在禁止外部下载的条件下运行 `rebuild.ps1`。确认使用随包 SDK 和 `BUILD_TESTING=OFF`，新程序输出到 `rebuild/Release/` 下的同名可执行文件。保留实际命令、退出码、源码／SDK／输出 SHA256。
 - 确认可修改并替换随包 Nuked 源码后再次构建／重链接。不得添加限制调试修改库的条款；完整源码与许可持续随包提供。
 - 缺少用户自有资源、非法资源位置、无音频等正式入口，按 R1 的实际原生路径单独验收；这些输入不由本工具伪造。未执行的平台、物理设备和完整音画范围继续如实登记。
 - 对修改过的启动、安装和运行路径补定向验证，不用历史 GUI 结果代替当次执行。

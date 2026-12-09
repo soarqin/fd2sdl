@@ -1,42 +1,51 @@
 # 跨平台发布与重建
 
-## 下载与使用
+## 发行包
 
-从同一版本的 [GitHub Release](https://github.com/soarqin/fd2sdl/releases) 下载发行包及同名的 `.sha256` 文件。游戏需要用户自备[原版数据](../user-guide.md#游戏资源和启动模式)。
+两款游戏独立编号。新发行包以 `fd2sdl-vX.Y.Z` 或 `fdpssdl-vX.Y.Z` 开头，同名的 `.sha256` 文件可用于核对下载内容。FD2SDL 的历史版本保留原有 `v0.2.1` 和 `v0.3.0` 标签。FDPSSDL 尚未首次发布。[发行记录](https://github.com/soarqin/fd2sdl/releases) · [原版数据与使用方法](../../README.md#使用方法)
 
-| 发行包后缀 | 平台与启动方式 |
-|---|---|
-| `windows-x64.zip` | Windows x64。解压后运行 `play.cmd`，需要 Microsoft Visual C++ x64 运行库。 |
-| `linux-x64.tar.gz` | Linux x64，在 Ubuntu 24.04 上构建。解包后从图形会话运行 `./fd2sdl`。 |
-| `macos-universal.zip` | macOS 11 或更新版本，包含 Apple 芯片和 Intel 架构。解压后打开 `fd2sdl.app`。使用临时签名（ad hoc），未经 Apple 公证。 |
-| `android.apk` | Android 5.0 或更新版本，包含 `arm64-v8a` 和 `x86_64`。安装后在启动设置中导入资源。 |
-| `web.zip` | 解压后由 HTTP 或 HTTPS 服务提供所有文件，也可直接打开[在线版](https://soarqin.github.io/fd2sdl/)。 |
-| `source.tar.gz` | Linux、macOS、Android 和 WebAssembly 的对应源码及重建材料。 |
+| 发行包后缀 | 游戏 | 使用方法 |
+|---|---|---|
+| `windows-x64.zip` | 两款 | 解压后运行 `play.cmd`。需要 Microsoft Visual C++ x64 运行库。 |
+| `linux-x64.tar.gz` | 两款 | 在 Ubuntu 24.04 上构建。解包后从图形会话运行 `./fd2sdl` 或 `./fdpssdl`。 |
+| `macos-universal.zip` | 两款 | macOS 11 或更新版本。打开对应的 `.app`。包含 Intel 和 Apple 芯片版本，使用临时签名，未经 Apple 公证。 |
+| `android.apk` | 两款 | Android 5.0 或更新版本，包含 `arm64-v8a` 和 `x86_64`。两款 APK 独立安装和更新。 |
+| `web.zip` | FD2SDL | 通过 HTTP 或 HTTPS 提供解压后的文件，或打开[在线版](https://soarqin.github.io/fd2sdl/)。 |
+| `source.tar.gz` | 两款 | 与该游戏版本匹配的源码和重建材料。FDPSSDL 的源码包还包含双盘 CUE/BIN 转储工具。 |
 
 Android 会拒绝以不同签名覆盖同包名的调试 APK。如需迁移既有调试安装，先备份配置与存档。正式版之间使用同一发布签名和递增的 Android `versionCode`。
 
 ## 重建
 
-Windows 的 ZIP 包内含自己的源码、SDL SDK 和 `rebuild.ps1`。其余发行包使用同版本的 `source.tar.gz`，内含应用构建源码、匹配的 SDL 源码与 AAR 以及 zip.js。`SOURCE-REVISIONS.txt` 记录应用和 SDL 的提交。可编辑 `src/third_party/nukedopl3.c` 再构建和链接。
+Windows ZIP 中包含源码、匹配的 SDL SDK 和 `rebuild.ps1`。其余平台从同一游戏、同一版本的 `source.tar.gz` 重建。`SOURCE-REVISIONS.txt` 记录应用和 SDL 的提交。两款源码包均含 Android 的 SDL AAR。FD2SDL 源码包另含 Web 版的 zip.js，可修改 `src/third_party/nukedopl3.c` 后重新链接。[Windows 离线重建](windows-release.md)
 
-先核对源码归档的 SHA-256，再解包并切到归档根目录。需要 CMake 3.21+、Python 3.9+、Ninja 和对应平台的编译器。
+核对归档的 SHA-256，解包后在源码包根目录执行对应命令。需要 CMake 3.21+、Python 3.9+、Ninja 和目标平台的编译器。
 
-| 目标 | 命令 | 输出 |
-|---|---|---|
-| Linux | `bash tools/rebuild_release.sh linux` | `build/linux/fd2sdl` |
-| macOS | `bash tools/rebuild_release.sh macos` | `build/macos/fd2sdl.app` |
-| Web | `bash tools/rebuild_release.sh web` | `build/web/web/` |
+| 游戏 | 目标 | 命令 | 输出 |
+|---|---|---|---|
+| FD2SDL | Linux | `bash tools/rebuild_release.sh linux` | `build/linux/fd2sdl` |
+| FDPSSDL | Linux | `bash tools/rebuild_release.sh linux fdpssdl` | `build/linux/fdpssdl` |
+| FD2SDL | macOS | `bash tools/rebuild_release.sh macos` | `build/macos/fd2sdl.app` |
+| FDPSSDL | macOS | `bash tools/rebuild_release.sh macos fdpssdl` | `build/macos/fdpssdl.app` |
+| FD2SDL | Android | `src/platform/android/gradlew -p src/platform/android :app:assembleRelease` | `src/platform/android/app/build/outputs/apk/release/app-release-unsigned.apk` |
+| FDPSSDL | Android | `src/platform/android/gradlew -p src/platform/android :fdps:assembleRelease` | `src/platform/android/fdps/build/outputs/apk/release/fdps-release-unsigned.apk` |
+| FD2SDL | Web | `bash tools/rebuild_release.sh web` | `build/web/web/` |
 
-Linux 发布构建关闭 SDL 的 XTest 扩展。SDL 图形与音频开发包见[发布工作流](../../.github/workflows/release.yml)的 `Install Linux build dependencies` 步骤。构建 macOS 版需要 Xcode Command Line Tools。构建 Web 版前，激活 Emscripten SDK 7.0.1，并将 `emcmake` 加入 `PATH`。
+Linux 发布构建关闭 SDL 的 XTest 扩展，所需开发包列在桌面工作流的 `Install Linux build dependencies` 步骤中。macOS 需要 Xcode Command Line Tools。Web 需要激活 Emscripten SDK 7.0.1。[桌面打包工作流](../../.github/workflows/desktop-release.yml)
 
-Android 使用[指定版本的 SDK、NDK、CMake 与 JDK](platforms.md#android)。在 Bash 中运行 `src/platform/android/gradlew -p src/platform/android :app:assembleRelease`，在 Windows PowerShell 中改用 `./src/platform/android/gradlew.bat`。构建输出为 `src/platform/android/app/build/outputs/apk/release/app-release-unsigned.apk`。本地安装重建包时，用自己的签名密钥签署 APK。
+Android 使用项目指定的 SDK、NDK、CMake 与 JDK。Windows PowerShell 将表中的 `gradlew` 换为 `gradlew.bat`。本地安装时使用自己的密钥签名。FD2SDL 的 iOS 版使用 Xcode 构建。[Android 工具链](platforms.md#android) · [Apple 构建步骤](platforms.md#macos-与-ios)
 
 ## 发布流程
 
-1. 在根 `CMakeLists.txt`、Android `app/build.gradle` 和 [CHANGELOG.md](../../CHANGELOG.md) 同步版本，并递增 Android 的 `versionCode`。
-2. 在 GitHub Actions 手动运行 [Release](../../.github/workflows/release.yml)。工作流构建各平台发行包并核对版本、校验和及 APK 签名。
-3. 验收后推送同版本的 `vX.Y.Z` 标签。标签构建完成后先部署 GitHub Pages，再发布 GitHub Release。检查[在线版](https://soarqin.github.io/fd2sdl/)和 [Release 附件](https://github.com/soarqin/fd2sdl/releases)。
+| 游戏 | 版本来源 | 更新日志 | GitHub Actions 入口 | 发布标签 |
+|---|---|---|---|---|
+| FD2SDL | 根 `CMakeLists.txt` 的 `project` 版本 | [CHANGELOG.md](../../CHANGELOG.md) | [Release fd2sdl](../../.github/workflows/release.yml) | `fd2sdl-vX.Y.Z` |
+| FDPSSDL | `CMake/FDPS.cmake` 的 `FDPSSDL_VERSION` | [CHANGELOG-fdps.md](../../CHANGELOG-fdps.md) | [Release fdpssdl](../../.github/workflows/release-fdps.yml) | `fdpssdl-vX.Y.Z` |
 
-仓库的 Pages 发布来源为 GitHub Actions。`github-pages` 环境允许 `v*.*.*` 标签部署。手动运行工作流只生成候选产物。iOS 保留[源码构建入口](platforms.md#macos-与-ios)。
+1. 准备期间，在对应工作流手动运行 `Run workflow`。手动运行只生成候选附件，可以在功能验收前检查打包流程。Windows 包须通过全部文件的 SHA-256、解包启动和随包 SDK 离线重建检查。Linux 与 macOS 用同一源码包重建，并从发行包运行 `--version`。
+2. 确认该游戏功能完整后，设置其正式版本，在对应更新日志中增加 `## [X.Y.Z] - YYYY-MM-DD` 条目。在本作的 Android 模块中同步 `versionName`，并为后续更新递增本作的 `versionCode`。FDPSSDL 首次发布前用 `0.0.0` 标识开发构建。
+3. 验收通过后，才向已验收的提交推送该游戏的版本标签。工作流核对标签、程序版本、带日期的更新日志和提交，并只上传本作列出的附件及 SHA-256。旧式 `vX.Y.Z` 标签不触发新工作流。
 
-Android 签名使用 `fd2sdl` 别名的 PKCS#12 密钥库。GitHub Actions Secrets `FD2_ANDROID_KEYSTORE_BASE64` 和 `FD2_ANDROID_KEYSTORE_PASSWORD` 分别保存密钥库的 Base64 和密码。工作流校验 APK 中的证书 SHA-256。维护者须在私有位置备份原密钥库及解密凭据，以便继续签署正式更新。
+两款游戏都从各自的源码包构建并校验 Android APK。FD2SDL 在发布前更新 GitHub Pages，仓库的 `github-pages` 环境需允许 `fd2sdl-v*.*.*` 部署。FDPSSDL 发布桌面包、Android APK 和源码包，保留仓库现有的 Latest 指向。
+
+两款 Android 应用共用 FD2SDL 原有的 PKCS#12 签名密钥，别名为 `fd2sdl`。GitHub Actions Secrets `FD2_ANDROID_KEYSTORE_BASE64` 和 `FD2_ANDROID_KEYSTORE_PASSWORD` 分别保存密钥库的 Base64 和密码。工作流核对包名、版本、签名证书 SHA-256、两种 ABI 的运行库和本作许可。维护者须在私有位置备份原密钥库及解密凭据，以便继续签署正式更新。[Android 打包与验签工作流](../../.github/workflows/android-release.yml)

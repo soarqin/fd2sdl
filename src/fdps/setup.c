@@ -80,7 +80,7 @@ int fdps_setup_run(fd_config_file *config, fdps_settings *settings) {
     setup_data data = {.staged = *settings, .saved = settings};
     fd_setting items[FDPS_SETTING_CAPACITY];
     const fd_setup_profile profile = {
-        .game = &fdps_game_profile, .title = "FDPS-SDL", .items = items,
+        .game = &fdps_game_profile, .title = "FDPS-SDL", .version = FDPSSDL_VERSION, .items = items,
         .count = fdps_settings_table(&data.staged, items), .bindings = &data.staged.bindings,
         .data = &data, .keep_sdl = true, .reset = reset, .write = write_settings, .inspect = inspect, .describe = describe
     };

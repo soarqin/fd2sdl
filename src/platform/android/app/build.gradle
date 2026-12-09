@@ -1,44 +1,12 @@
 plugins {
-    id 'com.android.application' version '8.9.1'
+    id 'com.android.application'
 }
 
-def licenseAssets = layout.buildDirectory.dir('generated/licenseAssets')
-def stageLicenses = tasks.register('stageLicenses', Sync) {
-    from(file('../../../..')) {
-        include 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'src/third_party/LICENSE.*',
-                'src/third_party/midiseq/LICENSE.*', 'src/third_party/miniz/LICENSE'
-        into 'licenses'
-    }
-    into licenseAssets
-}
+apply from: rootProject.file('game.gradle')
 
 android {
-    namespace 'org.fd2sdl.game'
-    compileSdk 35
-    ndkVersion '28.2.13676358'
     defaultConfig {
-        applicationId 'org.fd2sdl.game'
-        minSdk 21
-        targetSdk 35
         versionCode 2
         versionName '0.3.0'
-        ndk { abiFilters 'arm64-v8a', 'x86_64' }
-        externalNativeBuild.cmake {
-            targets 'fd2sdl'
-            arguments '-DBUILD_TESTING=OFF', '-DANDROID_STL=c++_shared'
-        }
     }
-    buildFeatures { prefab true }
-    sourceSets.main.assets.srcDir licenseAssets
-    externalNativeBuild.cmake {
-        path file('../../../../CMakeLists.txt')
-        version '3.31.6'
-        buildStagingDirectory rootProject.file('../../../build/android-native')
-    }
-}
-
-tasks.named('preBuild') { dependsOn stageLicenses }
-
-dependencies {
-    implementation files('libs/SDL3-3.4.20.aar')
 }

@@ -1,6 +1,6 @@
 # 跨平台构建与命令约定
 
-项目提供 Windows、Linux、macOS、Android、iOS 和 Web（WebAssembly）构建入口。除非另有说明，工作目录均为项目根目录。构建入口见[项目 README](../../README.md)，测试入口见[工具速查](README.md)，成品下载与重建见[跨平台发布](portable-release.md)。
+项目提供 Windows、Linux、macOS、Android、iOS 和 Web（WebAssembly）构建入口。除非另有说明，工作目录均为项目根目录。FD2SDL 支持上述平台，FDPSSDL 支持桌面平台和 Android。两款游戏的构建入口见[构建指南](../build.md)，测试入口见[工具速查](README.md)，成品下载与重建见[跨平台发布](portable-release.md)。
 
 ## 解释器与构建目录
 
@@ -57,7 +57,18 @@ adb -s $device install -r src/platform/android/app/build/outputs/apk/debug/app-d
 adb -s $device shell am start -n org.fd2sdl.game/.GameActivity
 ```
 
-macOS／Linux 使用 `./src/platform/android/gradlew`。准备脚本取得固定版本的 SDL 官方 AAR 并校验 SHA-256。APK 包含 `arm64-v8a` 和 `x86_64`。模拟器可使用 API 35 的 x86-64 镜像。将自备原版文件放在设备的 `Documents` 子目录，在设置页选择该目录。先试缺件、取消，再成功导入、保存并彻底关闭重开。进入标题后切回主屏幕再返回，标题和原有存档应保留。
+macOS／Linux 使用 `./src/platform/android/gradlew`。准备脚本取得固定版本的 SDL 官方 AAR 并校验 SHA-256。两款 APK 均包含 `arm64-v8a` 和 `x86_64`，可并排安装。模拟器可使用 API 35 的 x86-64 镜像。
+
+FD2SDL 从系统选择器导入资源。将自备原版文件放在设备的 `Documents` 子目录，在设置页选择该目录。先试缺件、取消，再成功导入、保存并彻底关闭重开。进入标题后切回主屏幕再返回，标题和原有存档应保留。
+
+FDPSSDL 从应用专属外部目录读取安装文件和双盘，配置和默认存档写入私有目录。以下示例中的 `game-data` 包含原版安装文件以及已整理的 `cd1/`、`cd2/`。首次打开应用后再传文件。回到「路径」页重新检查资源，应显示安装文件齐全且两张盘均已验证。[双盘目录结构](../fdps/cd-and-audio.md#从双盘镜像准备资源)
+
+```powershell
+./src/platform/android/gradlew.bat -p src/platform/android :fdps:assembleDebug
+adb -s $device install -r src/platform/android/fdps/build/outputs/apk/debug/fdps-debug.apk
+adb -s $device shell am start -n org.fdpssdl.game/.GameActivity
+adb -s $device push game-data/. /sdcard/Android/data/org.fdpssdl.game/files/
+```
 
 ## macOS 与 iOS
 

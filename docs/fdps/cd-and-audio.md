@@ -26,7 +26,7 @@ Windows x64 上将两份合成 CUE/BIN 编码为 4 首 Ogg，再用 FFmpeg 解�
 
 ## 从双盘镜像准备资源
 
-双盘模式加 `--extract-data` 会把首轨的数据文件与音轨整理为 `cd1/` 和 `cd2/`。`--game-dir` 指向可写的游戏目录，安装版的 10 个必需文件仍需放在该目录中。两张盘的固定布局见[三目录配置](../plans/fdpssdl.md#4-三目录配置固定布局与双-cd-切换设计)。
+双盘模式加 `--extract-data` 会把首轨的数据文件与音轨整理为 `cd1/` 和 `cd2/`。`--game-dir` 指向可写的游戏目录，安装版的 10 个必需文件仍需放在该目录中。安装文件为 `BACKGRND.VFS`、`FIELD.VFS`、`FIELD1.VFS`、`FIELD2.VFS`、`FIGACT.VFS`、`FIGHT.VFS`、`ICONANI.VFS`、`MISC.VFS`、`FACE.CEL` 和 `ICON.CEL`。启动时可分别指定安装目录和两张光盘目录。[桌面启动设置](data-formats.md#桌面启动设置)
 
 ```text
 python tools/fdps/dump_cd_audio.py --cd1-cue media/first.cue --cd2-cue media/second.cue --game-dir build/game-data --protect-root media --extract-data --manifest
@@ -56,7 +56,7 @@ Windows x64 离线回归使用两张含 FFmpeg 合成音轨的盘片，验证 48
 
 音效试听的 WGC 回归覆盖无盘时的安装音效与停止、鼠标触发光盘音效、错盘重试和坏样本提示。三组不同的合成样本用于核对 48 kHz 双声道应用混音，确认换盘后旧盘音效可与新盘音效叠播，停止后恢复静音。离线重建的 Windows x64 Release 也用本机安装归档和两张参照盘通过了 6 个窗口检查点。三份归档的 SHA-256 前后一致。
 
-早期 WSL Ubuntu 的窗口回归在 Xvfb 中驱动试听窗口，复用了相同的合成样本和混音判据。检查点覆盖安装音效、两盘音效的切换与叠播、停止后的静音。[FDPS 历史实施记录](../plans/fdpssdl.md#2026-12-02-实施记录)
+早期 WSL Ubuntu 的窗口回归在 Xvfb 中驱动试听窗口，复用了相同的合成样本和混音判据。检查点覆盖安装音效、两盘音效的切换与叠播、停止后的静音。[历史实施记录](../history.md#风之纹章)
 
 ## 启动菜单音轨
 

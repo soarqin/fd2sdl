@@ -1,12 +1,11 @@
 # 文档索引
 
-- [项目首页](../README.md)：构建和启动。
+- [项目首页](../README.md)介绍两款游戏及启动方法。[从源码构建](build.md)列出各平台命令。
 - [使用指南](user-guide.md)：启动设置、配置文件、键盘和手柄、资源、存档和兼容范围。
 - [测试与工具](tools/README.md)：跨平台回归、原版对照和数据工具。
 - [C 阶段计划](plans/c-config-input-launcher.md)：运行时配置、键位、手柄和启动引导。
 - [跨平台启动器实施计划](plans/cross-platform-launcher.md)覆盖 Linux、macOS、Android、iOS 和 WebAssembly 的启动方式、源码布局与验收分工。
-- [风之纹章支持计划](plans/fdpssdl.md)：`fdpssdl` 目标规划、目录重组、三目录与双 CD 切换、CD 音轨转储和 `stb_vorbis` 播放方案。
-- [FDPS 构建与运行](../README.md#fdps-本地资源与存档)涵盖独立构建、双盘目录设置、活动快照和自定义战役。
+- [风之纹章启动和介质设置](fdps/data-formats.md#桌面启动设置) · [自定义战役预设](fdps/data-formats.md#独立战役预设)。
 - [风之纹章参照与容器核验](fdps/data-formats.md)、[CD 音轨工具](fdps/cd-and-audio.md)记录已核实的文件结构和工具用法。
 - [历史证据索引](history.md)：已完成阶段、原版差异和历史验证记录。
 - [Agent 开发规则](../AGENTS.md)：实施、逆向和验证约束。

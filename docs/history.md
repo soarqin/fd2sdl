@@ -8,3 +8,7 @@
 - [F6 Windows SDL 统一回归记录](https://github.com/soarqin/fd2sdl/blob/373e5c0bd21454793a20fc62ecb8addb18055dba/docs/plans/f6-sdl-regression.md)
 
 原版、SDL、自测、局部机器码差分与离线重判各自有效，不相互代替。历史 Windows 结果不视作本次构建或 Linux 已验证。当前测试入口见[工具速查](tools/README.md)，原版来源规范见[格式与逆向文档](README.md)。
+
+## 风之纹章
+
+FDPS 早期 P1 至 P6 的实施记录保留在提交 `c226fe8` 中，可按当时的候选、夹具与平台查阅。后续原版流程的变更另见 FDPSSDL 更新日志。完整功能验收仍是首次发布的前提。[历史计划与实施记录](https://github.com/soarqin/fd2sdl/blob/c226fe85549c14629318e4e477f8ffd54bbc1269/docs/plans/fdpssdl.md) · [FDPSSDL 更新日志](../CHANGELOG-fdps.md)

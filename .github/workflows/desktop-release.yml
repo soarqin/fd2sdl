@@ -1,0 +1,290 @@
+name: Build desktop release packages
+
+on:
+  workflow_call:
+    inputs:
+      game:
+        required: true
+        type: string
+    outputs:
+      tag:
+        description: Version with the v prefix, used in asset names
+        value: ${{ jobs.package.outputs.tag }}
+      commit:
+        description: Commit verified for the Windows kit and portable source
+        value: ${{ jobs.source.outputs.commit }}
+
+permissions:
+  contents: read
+
+env:
+  GAME: ${{ inputs.game }}
+  SDL_COMMIT: f00dc919ca35b9756316e86c4777392de442f9b2 # release-3.4.20, see CMake/SDL3.cmake
+
+jobs:
+  package:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.build.outputs.tag }}
+      commit: ${{ steps.build.outputs.commit }}
+    steps:
+      - name: Check out the game source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check out the SDL SDK source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: libsdl-org/SDL
+          ref: ${{ env.SDL_COMMIT }}
+          path: build/windows-release/sdl-source
+          persist-credentials: false
+      - name: Test the release tools
+        run: python -B -m unittest discover -s tools/tests -p 'test_*release*.py'
+      - name: Build and package Windows x64
+        id: build
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $source = (Get-Location).Path
+          $work = Join-Path $source 'build/windows-release'
+          $sdlSource = Join-Path $work 'sdl-source'
+          $sdlBuild = Join-Path $work 'sdl-build'
+          $sdk = Join-Path $work 'sdk'
+          $app = Join-Path $work 'app'
+          $generator = 'Visual Studio 18 2026'
+          $game = $env:GAME
+          switch -CaseSensitive ($game) {
+              fd2sdl {
+                  $flags = '-DFD_BUILD_FD2=ON', '-DFD_BUILD_FDPS=OFF'
+                  $record = 'release-target-Release.json'
+              }
+              fdpssdl {
+                  $flags = '-DFD_BUILD_FD2=OFF', '-DFD_BUILD_FDPS=ON'
+                  $record = 'release-target-fdpssdl-Release.json'
+              }
+              default { throw "Unknown release target: $game" }
+          }
+
+          cmake -S $sdlSource -B $sdlBuild -G $generator -A x64 -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_EXAMPLES=OFF -DSDL_INSTALL=ON
+          cmake --build $sdlBuild --config Release --parallel 4 -- /nodeReuse:false
+          cmake --install $sdlBuild --config Release --prefix $sdk
+
+          $sdkConfig = @(Get-ChildItem -LiteralPath $sdk -Recurse -File -Filter SDL3Config.cmake)
+          if ($sdkConfig.Count -ne 1) { throw 'Expected one installed SDL3 CMake package' }
+          python -B tools/record_windows_release.py snapshot --source-root $source --target $game --output "$work/source-before.json"
+          cmake -S . -B $app -G $generator -A x64 @flags -DBUILD_TESTING=OFF -DFETCHCONTENT_FULLY_DISCONNECTED=ON "-DSDL3_DIR=$($sdkConfig[0].DirectoryName)"
+          cmake --build $app --config Release --target $game --parallel 4 -- /nodeReuse:false
+
+          $targetPath = Join-Path $app $record
+          $target = Get-Content -LiteralPath $targetPath -Raw | ConvertFrom-Json
+          $dumpbin = Join-Path (Split-Path -Parent $target.compiler) 'dumpbin.exe'
+          cmake "-DFD2_RELEASE_EXE=$($target.executable)" "-DFD2_DUMPBIN=$dumpbin" "-DFD2_RELEASE_OUTPUT=$work/runtime.json" "-DFD2_DEPENDENCY_DIRECTORIES=$(Split-Path -Parent $target.sdl_target_file)" -P tools/inspect_windows_release.cmake
+          python -B tools/record_windows_release.py inputs --snapshot "$work/source-before.json" --target $targetPath --sdk-root $sdk --dependencies "$work/runtime.json" --forbidden-prefix $sdlSource --forbidden-prefix $sdlBuild --output "$work/inputs.json"
+
+          $banner = & $target.executable --no-config --version
+          if ($banner -cnotmatch "^$game ([0-9]+\.[0-9]+\.[0-9]+)$") { throw "Invalid version: $banner" }
+          $version = $Matches[1]
+          $tag = "v$version"
+          $prefix = "$game-$tag"
+          $tagArgs = @()
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+              if ($env:GITHUB_REF_TYPE -cne 'tag') { throw 'Expected a release tag' }
+              $tagArgs = '--tag', $env:GITHUB_REF_NAME
+          }
+          $dist = (New-Item -ItemType Directory -Path "$work/dist").FullName
+          python -B tools/release_notes.py $game $version @tagArgs --output "$dist/release-notes.md"
+
+          $name = "$prefix-windows-x64"
+          python -B tools/package_windows_release.py --source-root $source --inputs "$work/inputs.json" --output "$work/$name"
+          $archive = "$name.zip"
+          Push-Location -LiteralPath $work
+          try {
+              cmake -E tar cf "$dist/$archive" --format=zip -- $name
+          } finally {
+              Pop-Location
+          }
+
+          Expand-Archive -LiteralPath "$dist/$archive" -DestinationPath "$work/verify"
+          $kit = Join-Path $work "verify/$name"
+          $manifest = Get-Content -LiteralPath "$kit/PACKAGE-MANIFEST.json" -Raw | ConvertFrom-Json
+          $files = @(Get-ChildItem -LiteralPath $kit -Recurse -File -Force)
+          if ($files.Count -ne $manifest.files.Count + 1) { throw 'Unexpected files in the release archive' }
+          foreach ($file in $manifest.files) {
+              $hash = (Get-FileHash -LiteralPath "$kit/$($file.path)" -Algorithm SHA256).Hash
+              if ($hash -ine $file.sha256) { throw "Release archive integrity check failed: $($file.path)" }
+          }
+          if ((& "$kit/play.cmd" --no-config --version) -cne $banner) { throw 'Packaged launcher version mismatch' }
+          & "$kit/rebuild.ps1"
+          if ($LASTEXITCODE -ne 0) { throw 'Offline rebuild failed' }
+          if ((& "$kit/rebuild/Release/$game.exe" --no-config --version) -cne $banner) {
+              throw 'Rebuilt executable version mismatch'
+          }
+          $rebuilt = Get-Content -LiteralPath "$kit/rebuild/$record" -Raw | ConvertFrom-Json
+          $sdkPrefix = $kit.Replace('\', '/') + '/sdk/sdl/'
+          if (!$rebuilt.sdl_link_file.StartsWith($sdkPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+              (Get-FileHash -LiteralPath $rebuilt.sdl_link_file).Hash -ine $manifest.inputs.sdl.link_file.sha256) {
+              throw 'Offline rebuild did not use the packaged SDL SDK'
+          }
+
+          $hash = (Get-FileHash -LiteralPath "$dist/$archive" -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$dist/$archive.sha256", "$hash  $archive" + [char]10)
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "commit=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+      - name: Upload verified release files
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-windows-x64
+          path: build/windows-release/dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  source:
+    needs: package
+    env:
+      TAG: ${{ needs.package.outputs.tag }}
+      WINDOWS_COMMIT: ${{ needs.package.outputs.commit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.archive.outputs.commit }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: libsdl-org/SDL
+          ref: ${{ env.SDL_COMMIT }}
+          path: build/sdl-source
+          persist-credentials: false
+      - name: Archive the application and matching dependencies
+        id: archive
+        shell: bash
+        run: |
+          commit=$(git rev-parse HEAD)
+          [[ "$commit" == "$WINDOWS_COMMIT" ]]
+          name="$GAME-$TAG-source"
+          root="build/$name"
+          mkdir -p "$root/vendor/SDL" dist
+
+          # Start with the game's source allowlist, then add its portable platform files.
+          python -B tools/record_windows_release.py snapshot --source-root "$PWD" --target "$GAME" --output build/source.json
+          jq -r '.source_files[].path' build/source.json > build/source-paths.txt
+          mapfile -t paths < build/source-paths.txt
+          paths+=(tools/rebuild_release.sh docs/build.md docs/tools/portable-release.md docs/tools/platforms.md
+            .github/workflows/{android-release,desktop-release,publish-release}.yml
+            src/platform/android/{AndroidManifest.xml,game.gradle,settings.gradle,gradle,gradlew,gradlew.bat,prepare_sdl.py})
+          if [[ "$GAME" == fd2sdl ]]; then
+            paths+=(CMake/Web.cmake src/platform/{ios,linux,macos,mobile,posix,web} src/platform/android/{app,folder.c,main.c}
+              docs/user-guide.md .github/workflows/release.yml)
+          else
+            paths+=(.github/workflows/release-fdps.yml src/platform/android/fdps src/platform/posix/{files.c,sync.c,sync.h,user_directory.h}
+              tools/fdps/dump_cd_audio.py docs/fdps/{cd-and-audio,data-formats}.md)
+          fi
+          git archive "$commit" -- "${paths[@]}" | tar -xf - -C "$root"
+          git -C build/sdl-source archive "$SDL_COMMIT" -- . ':!test' ':!src/test' ':!examples' |
+            tar -xf - -C "$root/vendor/SDL"
+
+          if [[ "$GAME" == fd2sdl ]]; then
+            # Same zip.js package and digest as CMake/Web.cmake.
+            mkdir "$root/vendor/zip.js"
+            curl -fsSL --retry 3 'https://registry.npmjs.org/@zip.js/zip.js/-/zip.js-2.25.0.tgz' -o build/zip-js.tgz
+            echo 'ef2e62d9c6f2fda0c2443d4b5e35beb47aa183c460737aa79eeb841bc9286a79  build/zip-js.tgz' | sha256sum --check
+            tar -xzf build/zip-js.tgz --strip-components=1 -C "$root/vendor/zip.js"
+          fi
+          python -B "$root/src/platform/android/prepare_sdl.py"
+          printf '%s %s\nSDL %s\n' "$GAME" "$commit" "$SDL_COMMIT" > "$root/SOURCE-REVISIONS.txt"
+
+          tar -czf "dist/$name.tar.gz" -C build "$name"
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-source
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  desktop:
+    needs: [package, source]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            package: linux-x64
+            runner: ubuntu-24.04
+          - platform: macos
+            package: macos-universal
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      TAG: ${{ needs.package.outputs.tag }}
+      PLATFORM: ${{ matrix.platform }}
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-source
+          path: dist
+      - name: Install Linux build dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libpulse-dev libudev-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
+            libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libgl-dev libgles-dev
+      - name: Build and verify the desktop package
+        shell: bash
+        run: |
+          source="$GAME-$TAG-source"
+          (cd dist && shasum -a 256 -c "$source.tar.gz.sha256")
+          tar -xzf "dist/$source.tar.gz"
+          cd "$source"
+          bash tools/rebuild_release.sh "$PLATFORM" "$GAME"
+
+          name="$GAME-$TAG-$PACKAGE"
+          mkdir -p ../artifacts "$name/src/third_party/miniz"
+          cp LICENSE "$name/"
+          cp src/third_party/LICENSE.* "$name/src/third_party/"
+          cp src/third_party/miniz/LICENSE "$name/src/third_party/miniz/"
+          if [[ "$GAME" == fd2sdl ]]; then
+            cp THIRD_PARTY_NOTICES.md CHANGELOG.md "$name/"
+            mkdir "$name/src/third_party/midiseq"
+            cp src/third_party/midiseq/LICENSE.* "$name/src/third_party/midiseq/"
+          else
+            cp THIRD_PARTY_NOTICES-fdps.md CHANGELOG-fdps.md "$name/"
+            mkdir "$name/src/third_party/stb"
+            cp src/third_party/stb/LICENSE.stb "$name/src/third_party/stb/"
+          fi
+          if [[ "$PLATFORM" == linux ]]; then
+            cp "build/linux/$GAME" "$name/"
+            archive="$name.tar.gz"
+            tar -czf "../artifacts/$archive" "$name"
+            mkdir verify
+            tar -xzf "../artifacts/$archive" -C verify
+            executable="verify/$name/$GAME"
+            ldd "$executable" | tee build/linux/runtime-dependencies.txt
+            if grep -Eq 'not found|libXtst\.so' build/linux/runtime-dependencies.txt; then
+              exit 1
+            fi
+          else
+            ditto "build/macos/$GAME.app" "$name/$GAME.app"
+            codesign --force --sign - "$name/$GAME.app"
+            archive="$name.zip"
+            ditto -c -k --norsrc --keepParent "$name" "../artifacts/$archive"
+            ditto -x -k "../artifacts/$archive" verify
+            codesign --verify --strict "verify/$name/$GAME.app"
+            executable="verify/$name/$GAME.app/Contents/MacOS/$GAME"
+            lipo "$executable" -verify_arch x86_64 arm64
+          fi
+          [[ "$("$executable" --no-config --version)" == "$GAME ${TAG#v}" ]]
+          (cd ../artifacts && shasum -a 256 "$archive" > "$archive.sha256")
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-${{ matrix.package }}
+          path: artifacts/*
+          if-no-files-found: error
+          compression-level: 0

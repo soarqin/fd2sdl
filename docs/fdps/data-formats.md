@@ -1417,11 +1417,7 @@ Windows x64 离线重建的 Release 还用原版关卡 0 和 26 的存档副本�
 
 首次正常启动进入设置。可用 `--setup` 或标题画面的 `F5` 重开，也可启用「每次启动时显示设置」。键盘用 `Tab` 切换区域，`PgUp`／`PgDn` 翻页，`Enter` 确认。鼠标可点击或滚动，手柄可用十字键选择、A 确认、B 返回、LB／RB 翻页。按 `F2` 或点击右上角可切换简繁中文。
 
-```powershell
-cmake -S . -B build/windows-test -A x64 -DBUILD_TESTING=ON
-cmake --build build/windows-test --config Debug --target fdpssdl
-& build/windows-test/Debug/fdpssdl.exe --config 'fdpssdl.cfg' --setup
-```
+从源码运行时，构建 `fdpssdl` 后用 `--config fdpssdl.cfg --setup` 打开指定配置。[桌面版构建步骤](../build.md#windowslinux-和-macos)
 
 - 「路径」选择安装目录、CD1、CD2 和存档路径。默认从安装目录的 `cd1/` 和 `cd2/` 读取光盘。「恢复 CD1 默认路径」和「恢复 CD2 默认路径」分别清除覆盖。「重新检查资源」刷新安装文件、盘号、影片和音轨的检查结果。启动时检查安装文件和 CD1，游戏请求换盘时也可再选 CD2。缺少的音轨静音播放。
 - 「画面」调整窗口倍数、桌面全屏、缩放方式、像素滤镜、4:3 校正、渲染驱动和 GLSL 滤镜。默认以 2 倍等比窗口显示 320×200 的游戏画面。GLSL 文件无法加载时回退 SDL 渲染。[GLSL 用法](../user-guide.md#glsl-缩放滤镜)
@@ -1496,7 +1492,7 @@ Windows x64 上 525 个安装 SAF 的全部 246,148 条记录通过验证，8 �
 
 调用方用当前场景的 6 位 RGB 基色调用 `fdps_saf_palette_init`，再把准备好的查表传给 `fdps_saf_blit_frame`。可以为同一调色板重复使用查表。帧含模式 1 且缺少查表时，函数返回 `FDPS_SAF_BLIT_NEEDS_PALETTE`，保留整个画布。
 
-本机安装版从 `FIGHT.PAL` 生成 `FMER1.TMP` 和 `FMER2.TMP`，从 `FDE.PAL` 生成 `MER1.TMP` 和 `MER2.TMP`。局部机器码执行对照使用这两份调色板和一份合成调色板，对生成表和 17 级混色逐项核对。四个安装缓存的字节与原指令生成值一致。战斗中选择调色板的时机及 DOSBox 画面对照待验。[实施记录](../plans/fdpssdl.md#2026-12-02-实施记录)
+本机安装版从 `FIGHT.PAL` 生成 `FMER1.TMP` 和 `FMER2.TMP`，从 `FDE.PAL` 生成 `MER1.TMP` 和 `MER2.TMP`。局部机器码执行对照使用这两份调色板和一份合成调色板，对生成表和 17 级混色逐项核对。四个安装缓存的字节与原指令生成值一致。战斗中选择调色板的时机及 DOSBox 画面对照待验。[历史实施记录](../history.md#风之纹章)
 
 ### 战斗 SAF 连续预览
 

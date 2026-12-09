@@ -1,3 +1,4 @@
+set(FDPSSDL_VERSION 0.0.0) # 首次正式发布前的开发版本。
 include(CMake/FDPSMedia.cmake)
 include(CMake/CDDA.cmake)
 add_library(fdps_cd_audio STATIC src/fdps/cd_audio.c)
@@ -29,10 +30,25 @@ target_link_libraries(fdps_save PUBLIC fdps_media PRIVATE fdps_map fdps_text fdp
 
 add_library(fdps_app STATIC src/fdps/launcher.c src/fdps/input.c src/fdps/setup.c src/launcher/setup.c
     src/fdps/battle_config.c src/fdps/opening_scene.c src/common/font/glyph16.c)
-target_link_libraries(fdps_app PUBLIC fdps_save PRIVATE fdps_cd_audio fdps_fmv fdps_text fd_desktop_picker fd_host_input)
-target_compile_definitions(fdps_app PRIVATE FD2_FOLDER_PICKER)
+target_link_libraries(fdps_app PUBLIC fdps_save PRIVATE fdps_cd_audio fdps_fmv fdps_text fd_host_input)
+target_compile_definitions(fdps_app PUBLIC FDPSSDL_VERSION="${FDPSSDL_VERSION}" PRIVATE FD2_FOLDER_PICKER)
 target_include_directories(fdps_app PRIVATE "${PROJECT_BINARY_DIR}/generated")
 fd_setup_font(fdps_app src/launcher/setup.c src/common/settings/options.h src/fdps/setup.c
     src/fdps/launcher.c src/fdps/profile.c src/common/settings/settings_core.c)
-add_executable(fdpssdl src/fdps/main.c)
+if(ANDROID)
+    target_sources(fdps_app PRIVATE src/launcher/folder.c src/platform/android/fdps/folder.c)
+    add_library(fdpssdl SHARED src/fdps/main.c)
+    set_target_properties(fdpssdl PROPERTIES OUTPUT_NAME main)
+else()
+    target_link_libraries(fdps_app PRIVATE fd_desktop_picker)
+    add_executable(fdpssdl src/fdps/main.c)
+endif()
+if(APPLE)
+    set_target_properties(fdpssdl PROPERTIES MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_GUI_IDENTIFIER org.fdpssdl.game
+        MACOSX_BUNDLE_BUNDLE_NAME FDPS-SDL
+        MACOSX_BUNDLE_BUNDLE_VERSION ${FDPSSDL_VERSION}
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${FDPSSDL_VERSION}
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER org.fdpssdl.game)
+endif()
 target_link_libraries(fdpssdl PRIVATE fdps_app)

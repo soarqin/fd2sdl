@@ -4,7 +4,7 @@
 
 typedef struct {
     const fd_game_profile *game;
-    const char *title;
+    const char *title, *version;
     const fd_setting *items;
     size_t count;
     fd_bindings *bindings;

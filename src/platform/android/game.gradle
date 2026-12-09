@@ -1,0 +1,48 @@
+def fdps = project.name == 'fdps'
+def game = fdps ? 'fdpssdl' : 'fd2sdl'
+def licenseAssets = layout.buildDirectory.dir('generated/licenseAssets')
+def stageLicenses = tasks.register('stageLicenses', Sync) {
+    from(rootProject.file('../../..')) {
+        include 'LICENSE', 'src/third_party/LICENSE.SDL3*', 'src/third_party/LICENSE.Apache-2.0',
+                'src/third_party/LICENSE.unifont', 'src/third_party/miniz/LICENSE'
+        if (fdps) {
+            include 'THIRD_PARTY_NOTICES-fdps.md', 'src/third_party/stb/LICENSE.stb'
+        } else {
+            include 'THIRD_PARTY_NOTICES.md', 'src/third_party/LICENSE.*', 'src/third_party/midiseq/LICENSE.*'
+        }
+        into 'licenses'
+    }
+    into licenseAssets
+}
+
+android {
+    namespace "org.${game}.game"
+    compileSdk 35
+    ndkVersion '28.2.13676358'
+    defaultConfig {
+        applicationId "org.${game}.game"
+        manifestPlaceholders = [gameLabel: fdps ? 'FDPS-SDL' : 'FD2-SDL']
+        minSdk 21
+        targetSdk 35
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+        externalNativeBuild.cmake {
+            targets game
+            arguments '-DBUILD_TESTING=OFF', '-DANDROID_STL=c++_shared',
+                    "-DFD_BUILD_FD2=${fdps ? 'OFF' : 'ON'}", "-DFD_BUILD_FDPS=${fdps ? 'ON' : 'OFF'}"
+        }
+    }
+    buildFeatures { prefab true }
+    sourceSets.main.manifest.srcFile rootProject.file('AndroidManifest.xml')
+    sourceSets.main.assets.srcDir licenseAssets
+    externalNativeBuild.cmake {
+        path rootProject.file('../../../CMakeLists.txt')
+        version '3.31.6'
+        buildStagingDirectory rootProject.file(fdps ? '../../../build/android-native-fdps' : '../../../build/android-native')
+    }
+}
+
+tasks.named('preBuild') { dependsOn stageLicenses }
+
+dependencies {
+    implementation files(rootProject.file('app/libs/SDL3-3.4.20.aar'))
+}

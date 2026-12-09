@@ -21,9 +21,15 @@ const fd_game_profile fdps_game_profile = {
 };
 
 static void path_settings(fdps_paths *paths, fd_setting items[FDPS_PATH_COUNT]) {
+    const char *game_dir = ".";
+#ifdef SDL_PLATFORM_ANDROID
+    /* 原版双盘放在应用专属外部目录，配置和存档仍使用私有工作目录。 */
+    const char *external = SDL_GetAndroidExternalStoragePath();
+    if (external) game_dir = external;
+#endif
 #define PATH(field, def, sc, tc) {"paths", #field, sc, tc, 'H', 0, 0, NULL, def, paths->field, sizeof(paths->field)}
     const fd_setting fields[] = {
-        PATH(game_dir, ".", "选择安装目录", "選擇安裝目錄"),
+        PATH(game_dir, game_dir, "选择安装目录", "選擇安裝目錄"),
         PATH(cd1_dir, "", "选择 CD1 目录", "選擇 CD1 目錄"),
         PATH(cd2_dir, "", "选择 CD2 目录", "選擇 CD2 目錄"),
         PATH(save_path, fdps_game_profile.save_filename, "存档路径", "存檔路徑")

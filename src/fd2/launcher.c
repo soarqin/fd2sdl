@@ -3,6 +3,7 @@
 #include "input.h"
 #include "profile.h"
 #include "launcher/setup.h"
+#include "version.h"
 
 bool fd2_setup_requested(const fd2_config_file *config, bool development_mode) {
 #ifdef SDL_PLATFORM_EMSCRIPTEN
@@ -34,7 +35,8 @@ static fd_setup_profile fd2_setup_profile(void) {
     size_t count;
     const fd2_setting *items = fd2_settings_table(&count);
     return (fd_setup_profile){
-        .game = &fd2_game_profile, .title = "FD2-SDL", .items = items, .count = count, .bindings = &fd2_bindings,
+        .game = &fd2_game_profile, .title = "FD2-SDL", .version = FD2_VERSION,
+        .items = items, .count = count, .bindings = &fd2_bindings,
 #ifdef FD2_FOLDER_PICKER
         .zip = true,
 #endif

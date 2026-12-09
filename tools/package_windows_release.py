@@ -47,7 +47,7 @@ COMMON_SOURCE = {"LICENSE", "README.md", "CMakeLists.txt", "src/version.h.in",
                    "CMake/SDL3.cmake", "CMake/Setup.cmake", "src/third_party/LICENSE.unifont",
                    "src/third_party/miniz/miniz.c", "src/third_party/miniz/miniz.h", "src/third_party/miniz/LICENSE",
                    "src/third_party/setup-glyphs.hex", "tools/static_data/setup_font.py"}
-REQUIRED_SOURCE = COMMON_SOURCE | {"src/fd2/main.c", "src/fd2/launcher.c", "src/fd2/launcher.h",
+REQUIRED_SOURCE = COMMON_SOURCE | {"CHANGELOG.md", "src/fd2/main.c", "src/fd2/launcher.c", "src/fd2/launcher.h",
                    "src/fd2/profile.c", "src/fd2/profile.h",
                    "src/fd2/input.c", "src/fd2/input.h", "src/fd2/bindings.c", "src/fd2/bindings.h",
                    "src/fd2/audio.c", "src/fd2/audio.h", "src/fd2/audio_pcm_capture.h",
@@ -58,7 +58,7 @@ REQUIRED_SOURCE = COMMON_SOURCE | {"src/fd2/main.c", "src/fd2/launcher.c", "src/
                    "src/third_party/LICENSE.nukedopl3"}
 FDPS_NOTICES = "THIRD_PARTY_NOTICES-fdps.md"
 FDPS_REQUIRED_SOURCE = COMMON_SOURCE | {
-    FDPS_NOTICES, "CMake/FDPS.cmake", "CMake/FDPSMedia.cmake", "CMake/CDDA.cmake",
+    FDPS_NOTICES, "CHANGELOG-fdps.md", "CMake/FDPS.cmake", "CMake/FDPSMedia.cmake", "CMake/CDDA.cmake",
     "src/fdps/launcher.c", "src/fdps/launcher.h", "src/fdps/main.c", "src/fdps/session.c", "src/fdps/session.h",
     "src/fdps/input.c", "src/fdps/input.h", "src/fdps/setup.c", "src/fdps/setup.h",
     "src/common/audio/cdda_vorbis.c", "src/common/audio/cdda_vorbis.h",
@@ -181,7 +181,8 @@ def source_inventory(root: Path | str, target: str = "fd2sdl") -> list[dict]:
     notices = {FDPS_NOTICES} if fdps else {"THIRD_PARTY_NOTICES", "THIRD_PARTY_NOTICES.md"}
     required = FDPS_REQUIRED_SOURCE if fdps else REQUIRED_SOURCE
     root = Path(root).resolve(strict=True)
-    paths = [root / name for name in ("CMakeLists.txt", "LICENSE", "README.md", ".gitattributes", *notices)
+    changelog = "CHANGELOG-fdps.md" if fdps else "CHANGELOG.md"
+    paths = [root / name for name in ("CMakeLists.txt", "LICENSE", "README.md", ".gitattributes", changelog, *notices)
              if (root / name).is_file()]
     src = root / "src"
     platform = src / "platform"
@@ -285,9 +286,9 @@ def _player_readme(target: str) -> bytes:
         return ("# FDPS-SDL Windows 启动与重建\n\n"
                 "运行需要 Windows x64 和 [Microsoft Visual C++ x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。\n\n"
                 "用 `./play.cmd --setup` 选择安装目录、CD1 和 CD2。默认在安装目录下查找 `cd1` 和 `cd2`。"
-                "两张光盘各有独立的 `PACK.VFS`，音轨从各自的 `audio/` 读取。用 `./play.cmd` 打开桌面菜单。"
+                "两张光盘各有独立的 `PACK.VFS`，音轨从各自的 `audio/` 读取。用 `./play.cmd` 启动游戏。"
                 "默认存档是包根的 `FDE.SAV`，也可在 `fdpssdl.cfg` 的 `[paths]` 中设置 `save_path`。"
-                "运行资源和存档由使用者另行准备。\n\n"
+                "游戏资源由玩家自备。从标题选择「新游戏」即可开始序章，无需起始存档。\n\n"
                 "安装清单记录的 Visual Studio C/C++ 工具链、Windows SDK、CMake 和 Python 3.9+ 后，"
                 "执行 `./rebuild.ps1`。脚本使用 `source/` 和 `sdk/sdl/`，关闭测试与依赖下载。"
                 "第三方许可见 [第三方声明](THIRD_PARTY_NOTICES.md)。\n").encode("utf-8")
@@ -308,8 +309,7 @@ def _player_readme(target: str) -> bytes:
             "请安装清单记录的 Visual Studio C/C++ 工具链、Windows SDK、CMake 和 Python 3.9+。"
             "使用 Visual Studio 2026 时，CMake 需要 4.2 或更新版本。"
             "可以修改 Nuked 源码后执行 `./rebuild.ps1`，构建使用随包提供的 SDK。\n\n"
-            "source/README.md保留仓库原文，但本包是App-only构建材料；必须使用BUILD_TESTING=OFF，"
-            "不能照仓库默认测试命令构建未随包提供的tests。rebuild.ps1已设置该选项。\n\n"
+            "随包源码只包含运行程序所需的构建材料。rebuild.ps1 已设置 BUILD_TESTING=OFF。\n\n"
             "包内清单记录文件摘要、构建输入及实际运行依赖。\n").encode("utf-8")
 
 

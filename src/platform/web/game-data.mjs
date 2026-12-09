@@ -9,7 +9,7 @@ function defaultLimit(gameId = defaultGameId()) {
     return gameId === "fdpssdl" ? 512 : 128;
 }
 
-async function accessGameData(mode, operation, gameId = defaultGameId()) {
+async function accessGameData(mode, operation, gameId) {
     const db = await new Promise((resolve, reject) => {
         const request = indexedDB.open(`${gameId}-game-data`, 1);
         request.onupgradeneeded = () => request.result.createObjectStore("uploads");
@@ -38,17 +38,24 @@ export async function restoreGameData(requiredNames, limitMiB, gameId = defaultG
     }
     let total = 0;
     for (const required of requiredNames) {
-        const bytes = files.get(required);
-        if (!(bytes instanceof Uint8Array) || !bytes.length) throw new Error("已保存的游戏数据不完整。");
-        total += bytes.length;
+        const file = files.get(required);
+        const size = file instanceof Blob ? file.size : file instanceof Uint8Array ? file.byteLength : 0;
+        if (!size) throw new Error("已保存的游戏数据不完整。");
+        total += size;
     }
     if (total > limit * 1024 * 1024) throw new Error(`已保存的游戏数据超过 ${limit} MiB。`);
+    // 旧版记录已是 Uint8Array，新版按文件读取 Blob。
+    for (const [key, file] of files) {
+        if (file instanceof Blob) files.set(key, new Uint8Array(await file.arrayBuffer()));
+    }
     return saved;
 }
 
 export function rememberGameData(name, files, gameId = defaultGameId()) {
-    // 一次事务替换整套资源，只保存必需文件。
-    return accessGameData("readwrite", store => store.put({ name, files }, currentUpload), gameId);
+    // Blob 内容由浏览器单独存储，双盘数据不会挤进一条序列化记录。整套资源仍一次提交。
+    const blobs = new Map();
+    for (const [key, bytes] of files) blobs.set(key, new Blob([bytes]));
+    return accessGameData("readwrite", store => store.put({ name, files: blobs }, currentUpload), gameId);
 }
 
 function assetName(name) {

@@ -38,6 +38,21 @@ async page => {
         await page.mouse.click(box.x + box.width * x / 800, box.y + box.height * y / 540);
     }
     await expectStatus(page, "请选择游戏数据");
+    await page.evaluate(names => new Promise((resolve, reject) => {
+        const request = indexedDB.open("fd2sdl-game-data", 1);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+            const db = request.result;
+            const tx = db.transaction("uploads", "readwrite");
+            const bytes = new TextEncoder().encode("legacy");
+            tx.objectStore("uploads").put({name: "旧版目录", files: new Map(names.map(key => [key, bytes]))}, "current");
+            tx.oncomplete = () => { db.close(); resolve(); };
+            tx.onabort = () => { db.close(); reject(tx.error); };
+        };
+    }), REQUIRED_NAMES);
+    await page.reload();
+    await expectStatus(page, "已读取游戏数据：旧版目录");
+    await expectSavedBytes("legacy");
     await choose(page, "zip", PROBE_ZIP_PATH);
     await expectStatus(page, "已保存游戏数据");
     const first = await page.locator("#status").textContent();

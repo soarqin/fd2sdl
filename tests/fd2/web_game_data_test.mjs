@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const web = resolve(process.argv[2]);
+const html = await readFile(join(web, "index.html"), "utf8");
+const game = /<html\b[^>]*\bdata-game="(fd2sdl|fdpssdl)"/.exec(html)?.[1];
+assert.ok(game);
+if (process.argv[3]) assert.equal(game, process.argv[3]);
+globalThis.document = { documentElement: { dataset: { game } } };
+const limit = game === "fdpssdl" ? 512 : 128;
 const zipModule = await import(pathToFileURL(join(web, "zip-core.min.js")));
 const zip = zipModule.default ?? globalThis.zip;
 const { readGameData, readGameDirectory } = await import(pathToFileURL(join(web, "game-data.mjs")));
@@ -32,7 +39,8 @@ assert.equal(new TextDecoder().decode(files.get("FDFIELD.DAT")), "map data");
 
 const compressed = await makeZip([["ANI.DAT", "a".repeat(2048)], ["FDFIELD.DAT", "b".repeat(2048)]], {});
 assert.equal((await read(compressed)).get("ANI.DAT").length, 2048);
-await assert.rejects(readGameData({ size: 128 * 1024 * 1024 + 1 }, required, zip), /ZIP 超过 128 MiB/);
+await assert.rejects(readGameData({ size: limit * 1024 * 1024 + 1 }, required, zip),
+    { message: `ZIP 超过 ${limit} MiB。` });
 await assert.rejects(read(await makeZip([["ANI.DAT", "a"], ["FDFIELD.DAT", "b"]],
     { password: "fixture", zipCrypto: true })), /已加密/);
 await assert.rejects(read(await makeZip([["ANI.DAT", "a"]])), /缺少必需文件 FDFIELD\.DAT/);
@@ -69,9 +77,8 @@ await assert.rejects(readGameDirectory([ani, directoryFile("原版/FDFIELD.DAT",
 await assert.rejects(readGameDirectory([ani, map, directoryFile("原版/ANI.DAT", "duplicate")], required),
     /重复的资源文件 ANI\.DAT/);
 await assert.rejects(readGameDirectory([ani, {
-    name: "FDFIELD.DAT", webkitRelativePath: "原版/FDFIELD.DAT", size: 128 * 1024 * 1024
-}], required), /总大小超过 128 MiB/);
-
+    name: "FDFIELD.DAT", webkitRelativePath: "原版/FDFIELD.DAT", size: limit * 1024 * 1024
+}], required), { message: `必需文件的总大小超过 ${limit} MiB。` });
 
 // 双盘同名文件须来自同一安装根，未选中的条目即使损坏也不读取。
 const discNames = ["FDPS.EXE", "cd1/PACK.VFS", "cd2/PACK.VFS", "cd1/audio/track02.ogg"];
@@ -79,8 +86,7 @@ const discFiles = discNames.map(name => ["备份/Game/" + name.toLowerCase(), na
 discFiles.push(["备份/Game/cd2/PACK1.VFS", "ignored PACK1 payload"]);
 const discZip = await makeZip(discFiles);
 discZip[Buffer.from(discZip).indexOf("ignored PACK1 payload")] ^= 1;
-const selected = await readGameData(new Blob([discZip]), discNames, zip, 512);
+const selected = await readGameData(new Blob([discZip]), discNames, zip);
 assert.deepEqual([...selected.keys()], discNames);
-await assert.rejects(readGameData({size: 512 * 1024 * 1024 + 1}, discNames, zip, 512), /ZIP 超过 512 MiB/);
 await assert.rejects(readGameData(new Blob([await makeZip([["disk.cue", "cue"], ["disk.bin", "bin"]])]),
-    discNames, zip, 512), /缺少必需文件/);
+    discNames, zip), /缺少必需文件/);

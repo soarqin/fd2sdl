@@ -17,7 +17,7 @@ import struct
 SCHEMA = "fd2-windows-release-inputs-v1"
 RELEASE_TARGETS = ("fd2sdl", "fdpssdl")
 CODE_EXTENSIONS = {".c", ".cpp", ".h", ".hpp", ".inl", ".inc", ".ipp", ".tcc", ".cmake", ".in"}
-COMMON_SOURCE = {"LICENSE", "README.md", "CMakeLists.txt", "CMake/StaticData.cmake", "src/version.h.in",
+COMMON_SOURCE = {"LICENSE", "README.md", "CMakeLists.txt", "CMake/StaticData.cmake",
                    "src/common/game_profile.c", "src/common/game_profile.h", "src/common/static_flow.h",
                    "src/common/clock/bios_clock.c", "src/common/clock/bios_clock.h",
                    "src/common/clock/ail_timer.c", "src/common/clock/ail_timer.h",
@@ -47,7 +47,7 @@ COMMON_SOURCE = {"LICENSE", "README.md", "CMakeLists.txt", "CMake/StaticData.cma
                    "CMake/SDL3.cmake", "CMake/Setup.cmake", "src/third_party/LICENSE.unifont",
                    "src/third_party/miniz/miniz.c", "src/third_party/miniz/miniz.h", "src/third_party/miniz/LICENSE",
                    "src/third_party/setup-glyphs.hex", "tools/static_data/setup_font.py"}
-REQUIRED_SOURCE = COMMON_SOURCE | {"CHANGELOG.md", "src/fd2/main.c", "src/fd2/launcher.c", "src/fd2/launcher.h",
+REQUIRED_SOURCE = COMMON_SOURCE | {"CHANGELOG.md", "src/version.h.in", "src/fd2/main.c", "src/fd2/launcher.c", "src/fd2/launcher.h",
                    "src/fd2/profile.c", "src/fd2/profile.h",
                    "src/fd2/input.c", "src/fd2/input.h", "src/fd2/bindings.c", "src/fd2/bindings.h",
                    "src/fd2/audio.c", "src/fd2/audio.h", "src/fd2/audio_pcm_capture.h",

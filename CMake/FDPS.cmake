@@ -21,7 +21,6 @@ foreach(target IN ITEMS fdps_cel fdps_media fdps_save fdps_app)
 endforeach()
 target_link_libraries(fdps_app PUBLIC fdps_save PRIVATE fdps_cd_audio fdps_fmv fdps_text fd_host_input)
 target_compile_definitions(fdps_app PUBLIC FDPSSDL_VERSION="${FDPSSDL_VERSION}" PRIVATE $<$<NOT:$<BOOL:${EMSCRIPTEN}>>:FD2_FOLDER_PICKER>)
-target_include_directories(fdps_app PRIVATE "${PROJECT_BINARY_DIR}/generated")
 fd_setup_font(fdps_app src/launcher/setup.c src/common/settings/options.h src/fdps/setup.c
     src/fdps/launcher.c src/fdps/profile.c src/common/settings/settings_core.c)
 if(EMSCRIPTEN)

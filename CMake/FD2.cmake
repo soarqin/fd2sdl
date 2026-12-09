@@ -1,6 +1,7 @@
 fd_generate_static_data(fd2)
 get_filename_component(fd2_data_parent "${fd2_data_dir}" DIRECTORY)
-include_directories("${CMAKE_CURRENT_BINARY_DIR}/generated" "${fd2_data_parent}")
+configure_file(src/version.h.in "${fd2_data_parent}/version.h" @ONLY)
+include_directories("${fd2_data_parent}")
 
 if(EMSCRIPTEN)
     set(fd2_platform web)

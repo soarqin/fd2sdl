@@ -7,10 +7,11 @@
 - [跨平台启动器实施计划](plans/cross-platform-launcher.md)覆盖 Linux、macOS、Android、iOS 和 WebAssembly 的启动方式、源码布局与验收分工。
 - [风之纹章启动和介质设置](fdps/data-formats.md#桌面启动设置) · [自定义战役预设](fdps/data-formats.md#独立战役预设)。
 - [风之纹章参照与容器核验](fdps/data-formats.md)、[CD 音轨工具](fdps/cd-and-audio.md)记录已核实的文件结构和工具用法。
+- [风之纹章 0.1.0 开发计划](plans/fdpssdl-0.1.0.md)列出原版通关缺口、逐阶段验收方法和首次发布步骤。
 - [历史证据索引](history.md)：已完成阶段、原版差异和历史验证记录。
 - [Agent 开发规则](../AGENTS.md)：实施、逆向和验证约束。
 
-SDL 版的默认配置沿用原版节奏，启用第 23 章罗德曼招募与 30 级经验归零修正。Nuked OPL3 保留原生音色与响度。[默认规则与设置](user-guide.md#启动设置)
+FD2SDL 的默认配置沿用原版节奏，启用第 23 章罗德曼招募、30 级经验归零和凯拉斯转职修正。Nuked OPL3 保留原生音色与响度。[默认规则与设置](user-guide.md#启动设置)
 
 ## 仓库布局
 

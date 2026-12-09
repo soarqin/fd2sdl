@@ -73,7 +73,7 @@ def source_projections(executable, data):
     return tables
 
 
-def extract(executable: Path, output: Path, tables_dir: Path = ROOT / "data/static/tables"):
+def extract(executable: Path, output: Path, tables_dir: Path = ROOT / "data/static/fd2/tables"):
     executable = executable.resolve()
     output = output.resolve()
     if any(output.is_relative_to(path.resolve()) for path in
@@ -84,7 +84,7 @@ def extract(executable: Path, output: Path, tables_dir: Path = ROOT / "data/stat
     data = executable.read_bytes()
     if hashlib.sha256(data).hexdigest() != EXE_SHA256:
         raise ValueError("FD2.EXE 身份不符")
-    manifest = ROOT / "data/static/manifest.json"
+    manifest = ROOT / "data/static/fd2/manifest.json"
     inputs = {manifest: manifest.read_bytes()}
     table_contracts = decode_json(inputs[manifest])["table_contracts"]
     inputs.update({tables_dir / name: (tables_dir / name).read_bytes() for name in table_contracts})
@@ -125,7 +125,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--tables-dir", type=Path, default=ROOT / "data/static/tables")
+    parser.add_argument("--tables-dir", type=Path, default=ROOT / "data/static/fd2/tables")
     args = parser.parse_args()
     try:
         result = extract(args.executable, args.output, args.tables_dir)

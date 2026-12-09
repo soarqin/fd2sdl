@@ -1,10 +1,32 @@
 # 冷定义的构建、导出与来源校验
 
-普通冷表和移动脚本位于 `data/static/tables/`，事件图位于 `data/static/flows/`，消费契约在 `data/static/manifest.json`。构建期生成私有 `const` 表。流程节点在 `static_data.c` 中只编译一份，由 Game、Scene、预检和成长预览共用。JSON 字段、索引和改动示例见[静态数据与 Mod 制作](../formats/static-data.md)。
+普通冷表和移动脚本位于 `data/static/fd2/tables/`，事件图位于 `data/static/fd2/flows/`，消费契约在 `data/static/fd2/manifest.json`。构建期生成私有 `const` 表。流程节点在 `static_data.c` 中只编译一份，由 Game、Scene、预检和成长预览共用。JSON 字段、索引和改动示例见[静态数据与 Mod 制作](../formats/static-data.md)。
 
-## 构建与修改
+## FDPSSDL 冷定义
 
-正常 CMake 构建自动使用 Python 3.9+ 标准库，在构建目录的 `generated/static_data/` 下生成 `.inc` 文件。运行时使用已编译的数据和所需 DAT 资源。构建需要 JSON 和生成器，离线源码包包含这些材料。命令见[工具速查](README.md)。
+FDPSSDL 的构建目标 `fdps_static_data` 只读取 `data/static/fdps/`。修改后重新构建 `fdpssdl` 即可使用新值。构建目录中的私有头文件位于 `generated/fdps/static_data/`。单独核对生成结果可运行以下命令。
+
+```sh
+python -B tools/static_data/generate.py --fdps-only --output build/fdps-data-check
+python -B tools/static_data/generate.py --fdps-only --output build/fdps-data-check --check
+python -B tools/fdps/verify_static_data.py original_game/fdps/FDPS.EXE
+```
+
+| 位置（相对于 `data/static/fdps/`） | 内容 |
+|---|---|
+| `tables/attack_terrain.json`、`fdps_battle.json`、`fdps_growth.json` | 七类地形攻防、路线方向、职业与法术判定、成长上限及转职物品 |
+| `tables/fdps_turn_events.json`、`fdps_village.json` | 按关卡、回合和阵营区分的事件及后续动作，村庄费用和教堂职业表 |
+| `tables/fdps_scene.json`、`fdps_village_scene.json`、`fdps_interface.json` | 战场与村庄的资源名、画面位置、菜单、调色板和按键序列 |
+| `tables/fdps_motion.json`、`fdps_cel.json`、`fdps_numbers.json`、`fdps_media.json` | 行走方向、CEL 绘制耗时、字形、影片与地形调色板索引 |
+| `tables/fdps_opening.json` | 序章与胜利脚本绑定、首战初始状态、第 26 关经验奖励 |
+| `flows/field_turn.json` | 六个即时回合事件的分支、单位策略释放顺序、增援组和镜头 |
+| `flows/campaign.json` | 首关、第 26 关和最终关的胜负优先级、结局条件和胜利结算顺序 |
+
+两款游戏各自的 `manifest.json` 登记 C 消费方需要的表形状、流程入口、操作参数及出口。默认值来自已实现的原版读表、调用和画面对照。FDPS 独立校验器从指定版本的 EXE 直接核对 11 组有原始地址的字段，包括菜单帧、复活费用、地形攻防和回合数位置。其余行为通过原盘、触发存档与已有 DOSBox 记录回归。地图、角色、法术、商品、文本、图像和音频的原版资源仍由运行时从安装目录及两张盘读取。[FDPS 数据格式](../fdps/data-formats.md)
+
+## FD2SDL 构建与修改
+
+正常 CMake 构建自动使用 Python 3.9+ 标准库，在构建目录的 `generated/fd2/static_data/` 下生成 `.inc` 文件。运行时使用已编译的数据和所需 DAT 资源。构建需要 JSON 和生成器，离线源码包包含这些材料。命令见[工具速查](README.md)。
 
 普通冷表和移动脚本使用版本 3 的具名 JSON。事件图和消费清单使用版本 2。[`table_schema.py`](../../tools/static_data/table_schema.py) 将具名字段投影为原始字节布局或 C 数组。地形攻防修正、地图施法分派、短演出参数和 FULL 法术特效由 C 直接按记录读取。原版地址、读集与来源身份由源码注释、独立校验工具和逆向文档登记。旧 JSON 中逐表、逐域的 `source` 可在 Git 提交 `7ddd365` 的 `data/static/` 中追溯。历史候选的验收范围见[历史证据索引](../history.md)。
 
@@ -14,7 +36,7 @@
 
 ## 从原版 FD2.EXE 导出冷表
 
-在完整源码仓库的根目录执行。准备一份符合[原版参照身份](../formats/original-reference.md)的 `FD2.EXE` 和同版本的 `data/static/tables/`。要还原默认值，使用含默认冷定义的工作区，或用 `--tables-dir` 指向另一份同版本的默认表。导出目标须是位于原资源和源定义目录之外的新目录。
+在完整源码仓库的根目录执行。准备一份符合[原版参照身份](../formats/original-reference.md)的 `FD2.EXE` 和同版本的 `data/static/fd2/tables/`。要还原默认值，使用含默认冷定义的工作区，或用 `--tables-dir` 指向另一份同版本的默认表。导出目标须是位于原资源和源定义目录之外的新目录。
 
 Windows PowerShell
 
@@ -36,7 +58,7 @@ python3 -B tools/static_data/verify_movement_scripts.py original_game/FD2.EXE --
 
 工具先校验 EXE 的 SHA-256，按登记的 LE 页范围读取记录，并通过 fixup 和指令锚点重建已支持的指针或分派投影。输出包含 16 份版本 3 JSON，其中 106 条原版移动脚本根据指针、模式和计数解码。终端报告的 `from_exe` 列出从 EXE 重建的表投影，`retained` 列出沿用输入 JSON 的已审查投影，例如部分演出参数与构造窗口定义。
 
-对照导出结果后，将所需记录合入 `data/static/tables/`，再构建 `fd2_static_data` 目标。原版事件流程还需按 [IDA 流程](ida.md) 和 [地址映射](../reverse-engineering/address-mapping.md) 核对调用、分支及关联 DAT，再将确认的语义写入 `data/static/flows/`。导出工具的范围为冷表和移动脚本，完整构建使用仓库中的事件图。
+对照导出结果后，将所需记录合入 `data/static/fd2/tables/`，再构建 `fd2_static_data` 目标。原版事件流程还需按 [IDA 流程](ida.md) 和 [地址映射](../reverse-engineering/address-mapping.md) 核对调用、分支及关联 DAT，再将确认的语义写入 `data/static/fd2/flows/`。导出工具的范围为冷表和移动脚本，完整构建使用仓库中的事件图。
 
 ## 独立校验
 
@@ -45,7 +67,7 @@ python3 -B tools/static_data/verify_movement_scripts.py original_game/FD2.EXE --
 Windows PowerShell：
 
 ```powershell
-python -B tools/static_data/generate.py --output build/windows-test/generated/static_data --check
+python -B tools/static_data/generate.py --output build/windows-test/generated/fd2/static_data --check
 python -B tools/static_data/verify_unit_tables.py original_game/FD2.EXE
 python -B tools/static_data/verify_stage_tables.py original_game/FD2.EXE --self-test
 python -B tools/static_data/verify_movement_scripts.py original_game/FD2.EXE
@@ -59,7 +81,7 @@ python -B -m unittest discover -s tools/tests -p 'test_static*.py'
 Linux Bash：
 
 ```bash
-python3 -B tools/static_data/generate.py --output build/linux-test/generated/static_data --check
+python3 -B tools/static_data/generate.py --output build/linux-test/generated/fd2/static_data --check
 python3 -B tools/static_data/verify_unit_tables.py original_game/FD2.EXE
 python3 -B tools/static_data/verify_stage_tables.py original_game/FD2.EXE --self-test
 python3 -B tools/static_data/verify_movement_scripts.py original_game/FD2.EXE

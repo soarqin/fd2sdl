@@ -327,8 +327,8 @@ def audit(root=ROOT):
             data=path.read_bytes();snapshots[key]=data
             inputs[key]={'size':len(data),'sha256':hashlib.sha256(data).hexdigest()}
         return snapshots[key]
-    paths=[root/'data/static/manifest.json',Path(__file__),root/'tools/static_data/generate.py']
-    paths+=sorted((root/'data/static/flows').glob('*.json'))
+    paths=[root/'data/static/fd2/manifest.json',Path(__file__),root/'tools/static_data/generate.py']
+    paths+=sorted((root/'data/static/fd2/flows').glob('*.json'))
     for path in paths:
         data=snapshot(path)
         if path.parent.name=='flows':documents[path.stem]=json.loads(data)

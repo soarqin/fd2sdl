@@ -1,0 +1,42 @@
+{
+  "schema_version": 3,
+  "destinations": [
+    {"x": 138, "y": 0},
+    {"x": 214, "y": 74},
+    {"x": 253, "y": 151},
+    {"x": 46, "y": 135},
+    {"x": 54, "y": 49},
+    {"x": 4, "y": 160}
+  ],
+  "zoom_depth": [50, 200, 500, 800, 1000, 1200, 1300, 1400],
+  "shops": [
+    {
+      "greeting": 500,
+      "returning": 501,
+      "command_frames": [36, 20, 21, 4, 16]
+    },
+    {
+      "greeting": 510,
+      "returning": 511,
+      "command_frames": [36, 20, 21, 4, 6]
+    },
+    {
+      "greeting": 514,
+      "returning": 501,
+      "command_frames": [36, 20, 21, 4, 6, 16]
+    },
+    {
+      "greeting": 512,
+      "returning": 513,
+      "command_frames": [36, 18, 4, 16]
+    }
+  ],
+  "growth_fragments": [534, 536, 539],
+  "water_palette": [
+    {"red": 60, "green": 60, "blue": 60},
+    {"red": 55, "green": 57, "blue": 60},
+    {"red": 49, "green": 51, "blue": 58},
+    {"red": 51, "green": 54, "blue": 59},
+    {"red": 55, "green": 57, "blue": 60}
+  ]
+}

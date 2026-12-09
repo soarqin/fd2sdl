@@ -149,7 +149,8 @@ def map02_dialogue_palette(install, executable, image, camera, terrain):
         for x in range(4, 316):
             tx, sx = divmod(x + cx - 4, 24)
             index = tile_frame(tx, ty).getpixel((sx, sy))
-            if 240 <= index < 255:
+            # 单位或界面可以遮住地形。只有原图颜色属于该地形索引的原版 DAC 周期才会换色。
+            if 240 <= index < 255 and any(pixels[x, y] == dac[index - 240] for dac in palettes):
                 active.append((x, y, index - 240))
     original = [phase for phase, dac in enumerate(palettes)
                 if all(pixels[x, y] == dac[index] for x, y, index in active)]
@@ -465,6 +466,21 @@ def confirmation_buttons(misc):
         assert frame.size == (24, 24) and frame.getextrema()[0] >= 0
         buttons.append(bytes(frame.getdata()))
     return buttons
+
+
+def confirmation_rgb_poses(original, dac, buttons):
+    # MAP16 的原版取证只保留 WGC。按 sub_17990 的位置绘制完整按钮，并核对原图中可见的那一帧。
+    palette = bytes((value << 2) | (value >> 4) for value in dac)
+    variants = []
+    for phase, indices in enumerate(buttons):
+        assert max(indices) < 240
+        tile = Image.frombytes("P", (24, 24), indices)
+        tile.putpalette(palette)
+        candidate = original.copy()
+        candidate.paste(tile.convert("RGB").resize((48, 48), Image.Resampling.NEAREST), (458, 206))
+        variants.append((candidate, {"button": phase}))
+    assert any(image.tobytes() == original.tobytes() for image, _ in variants)
+    return variants
 
 
 def confirmation_indices(raw, original, buttons, tiles=()):

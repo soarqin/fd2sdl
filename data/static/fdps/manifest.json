@@ -1,0 +1,163 @@
+{
+  "schema_version": 2,
+  "table_contracts": {
+    "attack_terrain.json": {
+      "k_fdps_terrain_modifiers": {"c_type": "fdps_terrain_modifier", "dimensions": [7]}
+    },
+    "fdps_village.json": {
+      "k_fdps_revival_prices": {"c_type": "uint8_t", "dimensions": [26]},
+      "k_fdps_church_glow_by_class": {"c_type": "uint8_t", "dimensions": [25]}
+    },
+    "fdps_turn_events.json": {
+      "k_fdps_field_turn_sequences": {"c_type": "fdps_field_turn_sequence", "dimensions": [30]},
+      "k_fdps_field_turn_scripts": {"c_type": "fdps_field_turn_script", "dimensions": [2]},
+      "k_fdps_field_turn_followups": {"c_type": "fdps_field_turn_followup", "dimensions": [4]},
+      "k_fdps_field_turn_steps": {"c_type": "fdps_field_turn_step", "dimensions": [44]},
+      "k_fdps_field_arrival_sequences": {"c_type": "fdps_field_arrival_sequence", "dimensions": [6]},
+      "k_fdps_field_arrival_strategies": {"c_type": "fdps_field_arrival_strategy", "dimensions": [3]},
+      "k_fdps_field_arrival_scripts": {"c_type": "fdps_field_arrival_script", "dimensions": [1]},
+      "k_fdps_field_arrival_departures": {"c_type": "fdps_field_arrival_departure", "dimensions": [1]},
+      "k_fdps_field_landings": {"c_type": "fdps_field_landing", "dimensions": [8]},
+      "k_fdps_field_landing_steps": {"c_type": "fdps_field_landing_step", "dimensions": [67]}
+    },
+    "fdps_opening.json": {
+      "scene_scripts": {"c_type": "resource_name", "dimensions": [2]},
+      "victory_scripts": {"c_type": "fdps_victory_script", "dimensions": [2]},
+      "stage26_scripts": {"c_type": "resource_name", "dimensions": [2]},
+      "opening_conditions": {"c_type": "fdps_opening_condition", "dimensions": [1]},
+      "stage26_bonus": {"c_type": "uint8_t", "dimensions": [3]}
+    },
+    "fdps_motion.json": {
+      "walk_dx": {"c_type": "int", "dimensions": [4]},
+      "walk_dy": {"c_type": "int", "dimensions": [4]}
+    },
+    "fdps_battle.json": {
+      "route_dx": {"c_type": "int", "dimensions": [4]},
+      "route_dy": {"c_type": "int", "dimensions": [4]},
+      "terrain_exempt_classes": {"c_type": "uint8_t", "dimensions": [5]},
+      "status_immune_classes": {"c_type": "uint8_t", "dimensions": [6]},
+      "status_immune_icons": {"c_type": "uint8_t", "dimensions": [9]},
+      "map_spells": {"c_type": "uint8_t", "dimensions": [8]},
+      "damage_spells": {"c_type": "uint8_t", "dimensions": [15]}
+    },
+    "fdps_growth.json": {
+      "level_limits": {"c_type": "uint8_t", "dimensions": [3]},
+      "promotion_items": {"c_type": "uint8_t", "dimensions": [4]}
+    },
+    "fdps_cel.json": {
+      "plain_run": {"c_type": "uint8_t", "dimensions": [4]},
+      "plain_pixel": {"c_type": "uint8_t", "dimensions": [4]},
+      "mix_run": {"c_type": "uint8_t", "dimensions": [4]},
+      "mix_pixel": {"c_type": "uint8_t", "dimensions": [4]},
+      "tint_run": {"c_type": "uint8_t", "dimensions": [4]},
+      "tint_pixel": {"c_type": "uint8_t", "dimensions": [4]},
+      "recolor_run": {"c_type": "uint8_t", "dimensions": [4]},
+      "recolor_pixel": {"c_type": "uint8_t", "dimensions": [4]}
+    },
+    "fdps_scene.json": {
+      "opening_images": {"c_type": "resource_name", "dimensions": [9]},
+      "village_images": {"c_type": "resource_name", "dimensions": [8]},
+      "revival_images": {"c_type": "resource_name", "dimensions": [1]},
+      "save_images": {"c_type": "resource_name", "dimensions": [2]},
+      "range_strength": {"c_type": "uint8_t", "dimensions": [14]},
+      "cursor_axis": {"c_type": "fdps_cursor_offset", "dimensions": [4]},
+      "cursor_corner": {"c_type": "fdps_cursor_offset", "dimensions": [4]},
+      "cursor_inner": {"c_type": "uint8_t", "dimensions": [4]},
+      "menu_palette": {"c_type": "uint8_t", "dimensions": [16, 3]},
+      "unit_menu_frames": {"c_type": "uint8_t", "dimensions": [4]},
+      "system_menu_frames": {"c_type": "uint8_t", "dimensions": [4]},
+      "item_menu_frames": {"c_type": "uint8_t", "dimensions": [4]},
+      "message_slide_top": {"c_type": "unsigned", "dimensions": [6]},
+      "inventory_left": {"c_type": "int", "dimensions": [9]},
+      "inventory_bottom": {"c_type": "unsigned", "dimensions": [9]},
+      "inventory_right": {"c_type": "unsigned", "dimensions": [9]},
+      "inventory_top": {"c_type": "unsigned", "dimensions": [9]},
+      "field_number_height": {"c_type": "uint8_t", "dimensions": [25]},
+      "status_label_x": {"c_type": "int", "dimensions": [4]},
+      "cure_glyphs": {"c_type": "unsigned", "dimensions": [4]},
+      "miss_glyphs": {"c_type": "unsigned", "dimensions": [4]},
+      "turn_number_x": {"c_type": "int", "dimensions": [13]},
+      "level_number_offsets": {"c_type": "uint16_t", "dimensions": [6]},
+      "translucent_icons": {"c_type": "uint8_t", "dimensions": [6]}
+    },
+    "fdps_village_scene.json": {
+      "village_x": {"c_type": "int", "dimensions": [6]},
+      "village_y": {"c_type": "int", "dimensions": [6]},
+      "zoom_depth": {"c_type": "int", "dimensions": [8]},
+      "shop_greetings": {"c_type": "uint16_t", "dimensions": [4, 2]},
+      "shop_frames": {"c_type": "uint8_t", "dimensions": [4, 6]},
+      "shop_command_count": {"c_type": "uint8_t", "dimensions": [4]},
+      "growth_fragments": {"c_type": "uint16_t", "dimensions": [3]},
+      "water_palette": {"c_type": "uint8_t", "dimensions": [5, 3]}
+    },
+    "fdps_interface.json": {
+      "round_clips": {"c_type": "resource_name", "dimensions": [3]},
+      "glyph_delay_us": {"c_type": "uint16_t", "dimensions": [3]},
+      "duel_recoil_x": {"c_type": "int", "dimensions": [6]},
+      "duel_recoil_y": {"c_type": "int", "dimensions": [6]},
+      "menu_open_radii": {"c_type": "uint8_t", "dimensions": [8]},
+      "secret_keys": {"c_type": "SDL_Scancode", "dimensions": [4]},
+      "direct_stages": {"c_type": "uint8_t", "dimensions": [3]},
+      "program_stages": {"c_type": "uint8_t", "dimensions": [23]}
+    },
+    "fdps_numbers.json": {
+      "decimal_glyphs": {"c_type": "uint16_t", "dimensions": [11]}
+    },
+    "fdps_media.json": {
+      "terrain_tables": {"c_type": "fdps_terrain_source", "dimensions": [9]},
+      "terrain_aliases": {"c_type": "uint8_t", "dimensions": [2, 2]},
+      "cutscenes": {"c_type": "fdps_cutscene", "dimensions": [3]}
+    }
+  },
+  "flow_contracts": {
+    "field_turn.json": {
+      "operation_abi_sha256": "76e5593a2df27f88a757461aeb77e3cd61adfb0ba9e848e980692c29850593bf",
+      "ports": {
+        "turn_is": [["no","yes"]],
+        "release": [["next"]],
+        "spawn_by_turn": [["next"]],
+        "focus": [["next"]],
+        "end": [
+          []
+        ]
+      },
+      "required_ids": [
+        "turn.3",
+        "turn.9",
+        "turn.23",
+        "turn.24",
+        "turn.25",
+        "turn.44"
+      ]
+    },
+    "campaign.json": {
+      "operation_abi_sha256": "79a843900549c9d9eb19a21b1be14e86f11f86ca4610146ce250275b7c2be49c",
+      "ports": {
+        "count_at_least": [["no","yes"]],
+        "absent": [["no","yes"]],
+        "enemies_remain": [["no","yes"]],
+        "victory_latched": [["no","yes"]],
+        "has_item": [["no","yes"]],
+        "result": [
+          []
+        ],
+        "bad_ending": [["no","yes"]],
+        "remove_item": [["next"]],
+        "learn_spell": [["next"]],
+        "sync_roster": [["next"]],
+        "end": [
+          []
+        ]
+      },
+      "required_ids": [
+        "outcome.0",
+        "outcome.26",
+        "outcome.29",
+        "bad_ending.26",
+        "prepare.0",
+        "prepare.26",
+        "prepare.29"
+      ]
+    }
+  }
+}

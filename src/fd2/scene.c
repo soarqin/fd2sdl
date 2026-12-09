@@ -9,7 +9,7 @@
  * B5复现field_stage1_entry_play @0x32d18（原sub_32D18）、
  * field_stage0_victory_execute @0x22ef6（原sub_22EF6）及
  * field_defeat_game_over_present @0x22e5c（原sub_22E5C）的呈现顺序。
- * 编排唯一来源为 data/static/flows/scene.json 与 stage.json；本文件只提供领域原语。
+ * 编排唯一来源为 data/static/fd2/flows/scene.json 与 stage.json；本文件只提供领域原语。
  */
 
 #include "pacing.h"

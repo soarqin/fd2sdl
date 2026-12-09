@@ -106,7 +106,7 @@ def check(document,executable,image):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--document",type=Path,default=ROOT/"data/static/tables/field_background.json")
+    parser.add_argument("--document",type=Path,default=ROOT/"data/static/fd2/tables/field_background.json")
     parser.add_argument("--executable",type=Path,default=ROOT/"original_game/FD2.EXE")
     parser.add_argument("--image",type=Path,default=ROOT/"tools/fd2_le_relocated_relbase.bin")
     parser.add_argument("--output",type=Path,required=True)

@@ -1,0 +1,5 @@
+{
+  "schema_version": 3,
+  "level_limits": {"normal": 40, "exception_icon": 9, "exception": 99},
+  "promotion_items": [0, 224, 225, 219]
+}

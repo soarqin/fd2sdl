@@ -33,6 +33,10 @@
 #include <limits.h>
 #include <stdarg.h>
 #include <stdlib.h>
+#include "static_ids.h"
+#include "opening_data.h"
+#include "fdps_interface.inc"
+#include "fdps_numbers.inc"
 
 enum { WIDTH = 840, HEIGHT = 532, FIRST_ROW = 89, ROW_STEP = 102, ROW_HEIGHT = 94,
        CHOOSE_X = 658, BUTTON_WIDTH = 126, FOOT = 476,
@@ -1727,9 +1731,8 @@ static bool draw_ending(setup *ui) {
 }
 
 static bool original_field_stage(const setup *ui, unsigned stage) {
-    return stage <= 1 || stage == 18 ||
-           (ui->original_program_known && ((stage >= 2 && stage <= 4) || (stage >= 6 && stage <= 10) || stage == 13 ||
-                                           (stage >= 15 && stage <= 17) || (stage >= 19 && stage <= 29)));
+    return fdps_has_id(direct_stages, sizeof(direct_stages), stage) ||
+           (ui->original_program_known && fdps_has_id(program_stages, sizeof(program_stages), stage));
 }
 
 static bool original_field_active(const setup *ui) {
@@ -1823,8 +1826,7 @@ static Uint64 animation_duration(const original_field *field, Uint64 duration) {
 }
 
 static unsigned glyph_time(const setup *ui) {
-    static const unsigned costs[] = {410, 205, 0};
-    return costs[ui->settings->text_speed];
+    return glyph_delay_us[ui->settings->text_speed];
 }
 
 static Uint64 next_field_tick_ms(const original_field *field, Uint64 now) {
@@ -3352,10 +3354,10 @@ static bool start_grid_saf(setup *ui, const char *name, scene_phase_kind kind) {
            start_scene_saf(ui, ui->session.active.palette, true);
 }
 
-static const char round_saf[] = "PLYPHASE.SAF";
+_Static_assert(SDL_arraysize(round_clips) == FIELD_TURN_SAF, "fixed field round clips");
 
 static bool start_scene_phase(setup *ui) {
-    return start_grid_saf(ui, round_saf, SCENE_PHASE_ROUND);
+    return start_grid_saf(ui, round_clips[FIELD_PLAYER_SAF], SCENE_PHASE_ROUND);
 }
 
 static bool read_duel_stand(const install_archive *archive, const fdps_saved_unit *actor,
@@ -3621,7 +3623,6 @@ static void draw_duel_bars(scene_phase *phase, const fdps_saved_unit *actor) {
     }
 }
 
-static const int duel_recoil_x[] = {0, 4, 9, 14, 18, 14}, duel_recoil_y[] = {0, 2, 4, 6, 8, 10};
 
 /* sub_14550 @0x14550 的 0/2 模式分别循环及保持末帧。 */
 static bool advance_duel_cursor(const fdps_saf *clip, duel_cursor *cursor, const fdps_saf_frame *frame,
@@ -4470,7 +4471,7 @@ static bool start_field_resume_banner(setup *ui) {
     field->round = round;
     install_archive misc = {0};
     const bool loaded = open_install_archive(&misc, &ui->disc, "MISC.VFS") &&
-        read_scene_saf(&misc, "MISC.VFS", round_saf, &round->clips[FIELD_PLAYER_SAF], &round->bytes[FIELD_PLAYER_SAF]) &&
+        read_scene_saf(&misc, "MISC.VFS", round_clips[FIELD_PLAYER_SAF], &round->clips[FIELD_PLAYER_SAF], &round->bytes[FIELD_PLAYER_SAF]) &&
         read_field_turn_saf(&misc, round);
     (void)close_install_archive(&misc);
     if (!loaded) {
@@ -5807,7 +5808,6 @@ static bool finish_field_encounter(setup *ui, Uint64 now, Uint64 started) {
 
 /* sub_1D990 @0x1d990 先执行倒地单位的掉落，再交给 sub_1DD30。 */
 static bool start_field_loot(setup *ui, const fdps_field_loot *loot, Uint64 now) {
-    static const uint16_t decimal_glyphs[11] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
     original_field *field = &ui->field;
     field_reward *reward = &field->reward;
     const fdps_saved_unit *recipient = &ui->session.active.snapshot.actors[reward->loot_actor];
@@ -6192,10 +6192,9 @@ static bool begin_field_round(setup *ui, Uint64 now, Uint64 started) {
     /* sub_15470 @0x15806 恢复普通光标，sub_1E3F0 @0x1e407 刷新回合时只隐藏地形栏。 */
     field->frame.mode = field->frame.mode == FDPS_FIELD_FREE ? FDPS_FIELD_PHASE_CURSOR : FDPS_FIELD_PHASE;
     install_archive misc = {0};
-    const char *const names[] = {"POSEFF.SAF", "ENYPHASE.SAF", round_saf};
     bool loaded = open_install_archive(&misc, &ui->disc, "MISC.VFS");
-    for (size_t i = 0; loaded && i < SDL_arraysize(names); ++i)
-        loaded = read_scene_saf(&misc, "MISC.VFS", names[i], &round->clips[i], &round->bytes[i]);
+    for (size_t i = 0; loaded && i < SDL_arraysize(round_clips); ++i)
+        loaded = read_scene_saf(&misc, "MISC.VFS", round_clips[i], &round->clips[i], &round->bytes[i]);
     if (loaded) loaded = read_field_turn_saf(&misc, round);
     (void)close_install_archive(&misc);
     if (!loaded) field_round_error(ui);
@@ -6842,14 +6841,14 @@ next_action:
         round->cue = true;
         round->cue_tick = 0;
         SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field banner turn=%u MISC.VFS/%s",
-                     (unsigned)snapshot->header.turn, round->step == FIELD_PLAYER_BANNER ? round_saf : "ENYPHASE.SAF");
+                     (unsigned)snapshot->header.turn, round_clips[round->step == FIELD_PLAYER_BANNER ? FIELD_PLAYER_SAF : FIELD_ENEMY_SAF]);
         return true;
     case FIELD_RESUME_BANNER:
         if (!field->next_frame) return true;
         SDL_memcpy(round->background, field->view.framebuffer, sizeof(round->background));
         fdps_opening_scene_store_phase(field->scene, &round->clips[FIELD_PLAYER_SAF]);
         round->cue = true;
-        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field resume banner MISC.VFS/%s", round_saf);
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field resume banner MISC.VFS/%s", round_clips[FIELD_PLAYER_SAF]);
         return true;
     case FIELD_PLAYER_FOCUS: {
         const fdps_saved_unit *leader = &snapshot->actors[0];
@@ -7627,8 +7626,7 @@ static bool advance_original_field(setup *ui, Uint64 now) {
         }
     }
     else if (field->menu_motion == FIELD_MENU_OPENING) {
-        static const uint8_t radii[] = {1, 5, 9, 13, 17, 21, 24, 25};
-        if (++field->menu_step == SDL_arraysize(radii)) {
+        if (++field->menu_step == SDL_arraysize(menu_open_radii)) {
             field->menu_motion = FIELD_MENU_WAITING;
             view->radius = 24;
             if (view->mode == FDPS_FIELD_UNIT_MENU) {
@@ -7644,7 +7642,7 @@ static bool advance_original_field(setup *ui, Uint64 now) {
                          view->mode == FDPS_FIELD_UNIT_MENU ? "unit" : view->mode == FDPS_FIELD_ITEM_MENU ? "item" : "system",
                          view->selected, view->disabled);
             poll_field_menu_key(ui);
-        } else view->radius = radii[field->menu_step];
+        } else view->radius = menu_open_radii[field->menu_step];
         field->next_motion = now + FIELD_MENU_STEP_MS;
     } else if (field->menu_motion == FIELD_MENU_RESTORED) {
         finish_field_menu(ui);
@@ -8433,12 +8431,11 @@ static bool draw_village_shop(original_village *village, bool zooming, bool read
     case SHOP_NOTICE:
     case SHOP_PAID: {
         const unsigned member = shop_trade_member(village);
-        static const uint16_t digits[11] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
         const fdps_text_values values = {
             .common = {{village->shop_option == 2 && village->notice == 508 ?
                         village->quoted_item + 201u : party->roster[member].character_id + 1u,
                         true}, {village->old_item + 201u, true}},
-            .decimal_glyphs = &digits, .number = SDL_abs(village->price)
+            .decimal_glyphs = &decimal_glyphs, .number = SDL_abs(village->price)
         };
         unsigned y = 131;
         if (village->old_item != FDPS_ITEM_COUNT) {
@@ -9030,16 +9027,15 @@ static bool village_event(setup *ui, const SDL_Event *event) {
         return false;
     }
     /* sub_357A0 @0x357a0 的首个村落按 0x310c0 的扫描码序列打开隐藏入口。 */
-    static const SDL_Scancode secret[] = {SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_A};
-    if (village->secret_keys == SDL_arraysize(secret)) village->secret_keys = 0;
-    if (event->key.scancode == secret[village->secret_keys]) {
-        if (++village->secret_keys == SDL_arraysize(secret)) {
+    if (village->secret_keys == SDL_arraysize(secret_keys)) village->secret_keys = 0;
+    if (event->key.scancode == secret_keys[village->secret_keys]) {
+        if (++village->secret_keys == SDL_arraysize(secret_keys)) {
             frame->previous = frame->option;
             frame->option = 5;
             frame->travel = 0;
             return false;
         }
-    } else village->secret_keys = event->key.scancode == secret[0];
+    } else village->secret_keys = event->key.scancode == secret_keys[0];
     switch (event->key.scancode) {
     case SDL_SCANCODE_LEFT:
     case SDL_SCANCODE_UP:
@@ -9576,7 +9572,8 @@ static bool draw_opening_award(setup *ui, Uint64 now, bool *finished) {
     } else {
         const int x = unit->cell.x * FDPS_TILE_PREVIEW_SIDE - view.camera_x;
         const int y = unit->cell.y * FDPS_TILE_PREVIEW_SIDE - view.camera_y;
-        if (!fdps_opening_scene_experience(opening->scene, x, y, 99, opening->award_frame, pixels)) return false;
+        if (!fdps_opening_scene_experience(opening->scene, x, y, stage26_bonus[BONUS_EXPERIENCE],
+                                           opening->award_frame, pixels)) return false;
     }
     ++opening->award_frame;
     opening->output = OPENING_OUTPUT_WORLD;
@@ -10928,7 +10925,8 @@ static bool check_campaign_stage_cues(campaign_stage_check *scene, const fdps_ba
     const fdps_session *session = scene->session;
     const unsigned stage = session->active.snapshot.header.stage;
     if (!open_install_archive(&scene->misc, session->disc, "MISC.VFS") ||
-        (fdps_vfs_find(&scene->misc.entries, round_saf) && !check_campaign_saf(scene, round_saf)))
+        (fdps_vfs_find(&scene->misc.entries, round_clips[FIELD_PLAYER_SAF]) &&
+         !check_campaign_saf(scene, round_clips[FIELD_PLAYER_SAF])))
         return false;
     if (!check_campaign_track(session->disc, battle->track) || !check_campaign_track(session->disc, battle->enemy_track) ||
         !check_campaign_presentation(scene, battle) ||

@@ -1,0 +1,23 @@
+{
+  "schema_version": 3,
+  "terrain_palettes": [
+    {"stage": 0, "first": 240, "count": 5, "red_offset": 173216, "green_offset": 173225, "blue_offset": 173234},
+    {"stage": 2, "first": 240, "count": 15, "red_offset": 173243, "green_offset": 173272, "blue_offset": 173301},
+    {"stage": 8, "first": 246, "count": 9, "red_offset": 173330, "green_offset": 173347, "blue_offset": 173364},
+    {"stage": 20, "first": 240, "count": 15, "red_offset": 173381, "green_offset": 173410, "blue_offset": 173440},
+    {"stage": 21, "first": 248, "count": 7, "red_offset": 173469, "green_offset": 173482, "blue_offset": 173495},
+    {"stage": 22, "first": 240, "count": 15, "red_offset": 173508, "green_offset": 173537, "blue_offset": 173566},
+    {"stage": 23, "first": 240, "count": 11, "red_offset": 173595, "green_offset": 173616, "blue_offset": 173637},
+    {"stage": 27, "first": 245, "count": 10, "red_offset": 173658, "green_offset": 173677, "blue_offset": 173696},
+    {"stage": 29, "first": 240, "count": 15, "red_offset": 173715, "green_offset": 173744, "blue_offset": 173773}
+  ],
+  "terrain_aliases": [
+    {"stage": 26, "source": 0},
+    {"stage": 28, "source": 27}
+  ],
+  "cutscenes": [
+    {"name": "FD1", "video": "FD1.VID", "wave": "FD1.AUD"},
+    {"name": "FD2", "video": "FD2.VID", "wave": "FD2.AUD"},
+    {"name": "END", "video": "END.VID", "wave": "END.AUD"}
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "schema_version": 2,
+  "domain": "campaign",
+  "operations": {
+    "count_at_least": {"args":[{"name":"count","min":1,"max":96}]},
+    "absent": {"args":[{"name":"actor","min":0,"max":95}]},
+    "enemies_remain": {"args":[]},
+    "victory_latched": {"args":[]},
+    "has_item": {"args":[{"name":"actor","min":0,"max":95},{"name":"item","min":0,"max":250}]},
+    "result": {"args":[{"name":"value","min":0,"max":3}]},
+    "bad_ending": {"args":[]},
+    "remove_item": {"args":[{"name":"actor","min":0,"max":95},{"name":"item","min":0,"max":250}]},
+    "learn_spell": {"args":[{"name":"actor","min":0,"max":95},{"name":"spell","min":0,"max":39}]},
+    "sync_roster": {"args":[]},
+    "end": {"args":[]}
+  },
+  "flows": [
+    {"id":"outcome.0","entry":"ready","nodes":[
+      {"id":"ready","op":"count_at_least","args":[3],"on":{"yes":"ally","no":"unresolved"}},
+      {"id":"ally","op":"absent","args":[2],"on":{"yes":"ally_fallen","no":"leader"}},
+      {"id":"ally_fallen","op":"result","args":[2],"on":{}},
+      {"id":"leader","op":"absent","args":[0],"on":{"yes":"leader_fallen","no":"enemies"}},
+      {"id":"leader_fallen","op":"result","args":[1],"on":{}},
+      {"id":"enemies","op":"enemies_remain","args":[],"on":{"yes":"unresolved","no":"won"}},
+      {"id":"unresolved","op":"result","args":[0],"on":{}},
+      {"id":"won","op":"result","args":[3],"on":{}}
+    ]},
+    {"id":"outcome.26","entry":"ready","nodes":[
+      {"id":"ready","op":"count_at_least","args":[13],"on":{"yes":"leader","no":"unresolved"}},
+      {"id":"leader","op":"absent","args":[0],"on":{"yes":"leader_fallen","no":"guardian"}},
+      {"id":"leader_fallen","op":"result","args":[1],"on":{}},
+      {"id":"guardian","op":"absent","args":[12],"on":{"yes":"won","no":"unresolved"}},
+      {"id":"won","op":"result","args":[3],"on":{}},
+      {"id":"unresolved","op":"result","args":[0],"on":{}}
+    ]},
+    {"id":"outcome.29","entry":"ready","nodes":[
+      {"id":"ready","op":"count_at_least","args":[1],"on":{"yes":"leader","no":"unresolved"}},
+      {"id":"leader","op":"absent","args":[0],"on":{"yes":"leader_fallen","no":"victory"}},
+      {"id":"leader_fallen","op":"result","args":[1],"on":{}},
+      {"id":"victory","op":"victory_latched","args":[],"on":{"yes":"won","no":"unresolved"}},
+      {"id":"won","op":"result","args":[3],"on":{}},
+      {"id":"unresolved","op":"result","args":[0],"on":{}}
+    ]},
+    {"id":"bad_ending.26","entry":"leader","nodes":[
+      {"id":"leader","op":"has_item","args":[0,179],"on":{"yes":"companion","no":"bad"}},
+      {"id":"companion","op":"has_item","args":[3,220],"on":{"yes":"good","no":"bad"}},
+      {"id":"bad","op":"result","args":[1],"on":{}},
+      {"id":"good","op":"result","args":[0],"on":{}}
+    ]},
+    {"id":"prepare.0","entry":"learn","nodes":[
+      {"id":"learn","op":"learn_spell","args":[0,0],"on":{"next":"sync"}},
+      {"id":"sync","op":"sync_roster","args":[],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"prepare.26","entry":"ending","nodes":[
+      {"id":"ending","op":"bad_ending","args":[],"on":{"yes":"end","no":"leader"}},
+      {"id":"leader","op":"remove_item","args":[0,179],"on":{"next":"companion"}},
+      {"id":"companion","op":"remove_item","args":[3,220],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"prepare.29","entry":"sync","nodes":[
+      {"id":"sync","op":"sync_roster","args":[],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]}
+  ]
+}

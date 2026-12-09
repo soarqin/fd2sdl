@@ -17,8 +17,8 @@ import struct
 SCHEMA = "fd2-windows-release-inputs-v1"
 RELEASE_TARGETS = ("fd2sdl", "fdpssdl")
 CODE_EXTENSIONS = {".c", ".cpp", ".h", ".hpp", ".inl", ".inc", ".ipp", ".tcc", ".cmake", ".in"}
-COMMON_SOURCE = {"LICENSE", "README.md", "CMakeLists.txt", "src/version.h.in",
-                   "src/common/game_profile.c", "src/common/game_profile.h",
+COMMON_SOURCE = {"LICENSE", "README.md", "CMakeLists.txt", "CMake/StaticData.cmake", "src/version.h.in",
+                   "src/common/game_profile.c", "src/common/game_profile.h", "src/common/static_flow.h",
                    "src/common/clock/bios_clock.c", "src/common/clock/bios_clock.h",
                    "src/common/clock/ail_timer.c", "src/common/clock/ail_timer.h",
                    "src/common/video/glsl.c", "src/common/video/glsl.h",
@@ -52,8 +52,8 @@ REQUIRED_SOURCE = COMMON_SOURCE | {"CHANGELOG.md", "src/fd2/main.c", "src/fd2/la
                    "src/fd2/input.c", "src/fd2/input.h", "src/fd2/bindings.c", "src/fd2/bindings.h",
                    "src/fd2/audio.c", "src/fd2/audio.h", "src/fd2/audio_pcm_capture.h",
                    "src/platform/app.h", "src/platform/windows/main.c", "src/platform/windows/interrupt.c",
-                   "CMake/FD2.cmake", "CMake/StaticData.cmake",
-                   "data/static/manifest.json", "tools/static_data/generate.py", "tools/static_data/table_schema.py",
+                   "CMake/FD2.cmake",
+                   "data/static/fd2/manifest.json", "tools/static_data/generate.py", "tools/static_data/table_schema.py",
                    "src/third_party/nukedopl3.c", "src/third_party/nukedopl3.h",
                    "src/third_party/LICENSE.nukedopl3"}
 FDPS_NOTICES = "THIRD_PARTY_NOTICES-fdps.md"
@@ -67,9 +67,23 @@ FDPS_REQUIRED_SOURCE = COMMON_SOURCE | {
     "src/third_party/LICENSE.SDL3-HIDAPI-original", "src/third_party/LICENSE.SDL3-yuv2rgb",
     "src/third_party/LICENSE.SDL3-libm", "src/third_party/LICENSE.SDL3-Khronos",
     "src/third_party/LICENSE.SDL3-OpenVR", "src/third_party/LICENSE.Apache-2.0",
-    "data/static/manifest.json", "data/static/tables/attack.json", "data/static/tables/fdps_turn_events.json",
-    "data/static/tables/fdps_village.json",
-    "tools/static_data/generate.py", "tools/static_data/table_schema.py",
+    "tools/static_data/generate.py", "tools/static_data/table_schema.py", "tools/static_data/fdps_layouts.py",
+    "data/static/fdps/manifest.json",
+    "data/static/fdps/tables/attack_terrain.json",
+    "data/static/fdps/tables/fdps_battle.json",
+    "data/static/fdps/tables/fdps_cel.json",
+    "data/static/fdps/tables/fdps_growth.json",
+    "data/static/fdps/tables/fdps_interface.json",
+    "data/static/fdps/tables/fdps_media.json",
+    "data/static/fdps/tables/fdps_motion.json",
+    "data/static/fdps/tables/fdps_opening.json",
+    "data/static/fdps/tables/fdps_numbers.json",
+    "data/static/fdps/tables/fdps_scene.json",
+    "data/static/fdps/tables/fdps_turn_events.json",
+    "data/static/fdps/tables/fdps_village.json",
+    "data/static/fdps/tables/fdps_village_scene.json",
+    "data/static/fdps/flows/campaign.json",
+    "data/static/fdps/flows/field_turn.json",
 }
 # 仅发布说明：main启动/音乐路径与battle_animation的BG/TAI读取，不作第二套runtime校验。
 DOCUMENTED_RESOURCE_FILES = ("ANI.DAT", "BG.DAT", "DATO.DAT", "FDFIELD.DAT", "FDICON.B24",
@@ -134,9 +148,9 @@ def _source_allowed(relative: str, target: str) -> bool:
         return False
     if parts[:2] == ("tools", "static_data"):
         return relative in REQUIRED_SOURCE
-    if parts[:2] == ("data", "static"):
-        return relative == "data/static/manifest.json" or (
-            len(parts) == 4 and parts[2] in {"tables", "flows", "stages"} and
+    if parts[:3] == ("data", "static", "fd2"):
+        return relative == "data/static/fd2/manifest.json" or (
+            len(parts) == 5 and parts[3] in {"tables", "flows", "stages"} and
             Path(name).suffix.lower() == ".json")
     if len(parts) == 1:
         return name in {"CMakeLists.txt", "LICENSE", "README.md", ".gitattributes",
@@ -186,7 +200,7 @@ def source_inventory(root: Path | str, target: str = "fd2sdl") -> list[dict]:
              if (root / name).is_file()]
     src = root / "src"
     platform = src / "platform"
-    if _link(src) or _link(platform):
+    if any(_link(path) for path in (src, platform, root / "data", root / "data/static")):
         raise ValueError("source directory must not be linked")
     paths += [path for path in src.iterdir()
               if path.is_file() and _source_allowed(path.relative_to(root).as_posix(), target)]
@@ -195,7 +209,7 @@ def source_inventory(root: Path | str, target: str = "fd2sdl") -> list[dict]:
                   if path.is_file() and _source_allowed(path.relative_to(root).as_posix(), target)]
     app_source = "src/fdps" if fdps else "src/fd2"
     for subtree in ("CMake", "src/third_party", "src/common", "src/launcher", "src/platform/windows",
-                    "tools/static_data", "data/static", app_source):
+                    "tools/static_data", "data/static/fdps" if fdps else "data/static/fd2", app_source):
         path = root / subtree
         if path.is_dir():
             if _link(path):

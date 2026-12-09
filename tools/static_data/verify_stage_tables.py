@@ -33,12 +33,6 @@ TABLES = {
     ),
 }
 
-# 共用地形定义另有 FDPS 专用列，FD2.EXE 没有对应字节。
-FDPS_ATTACK_TABLES = {
-    "k_fdps_extra_terrain_attack_percent",
-    "k_fdps_extra_terrain_defense_percent",
-}
-
 # field_audio既有映射；依据为当前IDA伪C的对应sfx_play调用。
 # 顺序固定为公开fd2_field_sfx的0..10，不从待验values反向推导。
 CUES = (
@@ -95,8 +89,6 @@ def check(documents, executable):
             raise ValueError(f"{stem}：格式版本或表集合不符")
         by_name = {table["name"]: table for table in tables}
         expected_names = {spec[0] for spec in specs}
-        if stem == "attack":
-            expected_names.update(FDPS_ATTACK_TABLES)
         if stem == "field_audio":
             expected_names.add("k_sfx_cues")
         if len(tables) != len(expected_names) or by_name.keys() != expected_names:
@@ -135,7 +127,7 @@ def negative_checks(documents, executable):
     bad["field_audio"]["tables"][-1]["values"] = [[31, 5]] * 11
     bad_cases.append((bad, executable))
     bad = copy.deepcopy(documents)
-    bad["attack"]["tables"][2]["name"] = bad["attack"]["tables"][3]["name"]
+    bad["attack"]["tables"][2]["name"] = bad["attack"]["tables"][1]["name"]
     bad_cases.append((bad, executable))
     bad_cases.append((documents, bytes((executable[0] ^ 1,)) + executable[1:]))
     for bad, data in bad_cases:
@@ -153,17 +145,13 @@ def verify(executable: Path, tables_dir: Path, self_test=False):
     result = check(documents, data)
     if self_test:
         result["negative_cases_rejected"] = negative_checks(documents, data)
-        for table in documents["attack"]["tables"]:
-            if table["name"] in FDPS_ATTACK_TABLES:
-                table["values"][0] += 1
-        check(documents, data)
     return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
-    parser.add_argument("--tables-dir", type=Path, default=ROOT / "data/static/tables")
+    parser.add_argument("--tables-dir", type=Path, default=ROOT / "data/static/fd2/tables")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     try:

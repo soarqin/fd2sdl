@@ -9,27 +9,16 @@ target_link_libraries(fdps_wav PUBLIC fd_audio_core PRIVATE fdps_media)
 add_library(fdps_fmv STATIC src/fdps/fmvideo.c src/fdps/saf_playback.c)
 target_link_libraries(fdps_fmv PUBLIC fdps_wav fd_afm fd_vga_core)
 
-set(fdps_data_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/fdps")
-set(fdps_data "${fdps_data_dir}/attack_terrain.inc" "${fdps_data_dir}/fdps_turn_events.inc"
-    "${fdps_data_dir}/fdps_village.inc")
-add_custom_command(OUTPUT ${fdps_data}
-    COMMAND ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tools/static_data/generate.py"
-        --root "${PROJECT_SOURCE_DIR}" --output "${fdps_data_dir}" --fdps-only
-    COMMAND ${CMAKE_COMMAND} -E touch_nocreate ${fdps_data}
-    DEPENDS "${PROJECT_SOURCE_DIR}/tools/static_data/generate.py"
-        "${PROJECT_SOURCE_DIR}/tools/static_data/table_schema.py"
-        "${PROJECT_SOURCE_DIR}/data/static/manifest.json"
-        "${PROJECT_SOURCE_DIR}/data/static/tables/attack.json"
-        "${PROJECT_SOURCE_DIR}/data/static/tables/fdps_turn_events.json"
-        "${PROJECT_SOURCE_DIR}/data/static/tables/fdps_village.json"
-    VERBATIM)
-add_library(fdps_save STATIC src/fdps/save.c src/fdps/resume.c src/fdps/session.c src/fdps/opening.c src/common/save/save_crypto.c
-    ${fdps_data})
-target_include_directories(fdps_save PRIVATE "${fdps_data_dir}")
+fd_generate_static_data(fdps)
+add_library(fdps_save STATIC src/fdps/save.c src/fdps/resume.c src/fdps/session.c src/fdps/opening.c src/common/save/save_crypto.c)
 target_link_libraries(fdps_save PUBLIC fdps_media PRIVATE fdps_map fdps_text fdps_icon_script fd_vga_core)
 
 add_library(fdps_app STATIC src/fdps/launcher.c src/fdps/input.c src/fdps/setup.c src/launcher/setup.c
     src/fdps/battle_config.c src/fdps/opening_scene.c src/common/font/glyph16.c)
+foreach(target IN ITEMS fdps_cel fdps_media fdps_save fdps_app)
+    add_dependencies(${target} fdps_static_data)
+    target_include_directories(${target} PRIVATE "${fdps_data_dir}")
+endforeach()
 target_link_libraries(fdps_app PUBLIC fdps_save PRIVATE fdps_cd_audio fdps_fmv fdps_text fd_host_input)
 target_compile_definitions(fdps_app PUBLIC FDPSSDL_VERSION="${FDPSSDL_VERSION}" PRIVATE FD2_FOLDER_PICKER)
 target_include_directories(fdps_app PRIVATE "${PROJECT_BINARY_DIR}/generated")

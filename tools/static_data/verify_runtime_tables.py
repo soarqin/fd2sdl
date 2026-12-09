@@ -158,7 +158,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("--tables", type=Path,
-                        default=ROOT / "data/static/tables/battle_animation.json")
+                        default=ROOT / "data/static/fd2/tables/battle_animation.json")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     try:

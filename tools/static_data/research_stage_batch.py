@@ -144,9 +144,9 @@ def main():
     raw = args.audit.read_bytes()
     report = json.loads(raw)
     result = summarize(report)
-    definition_path = root / "data/static/flows/stage.json"
+    definition_path = root / "data/static/fd2/flows/stage.json"
     definition_raw = definition_path.read_bytes()
-    result["definition_input"] = {"file": "data/static/flows/stage.json", "sha256": hashlib.sha256(definition_raw).hexdigest()}
+    result["definition_input"] = {"file": "data/static/fd2/flows/stage.json", "sha256": hashlib.sha256(definition_raw).hexdigest()}
     result["result_binding_proposals"] = result_reuse_candidates(report, json.loads(definition_raw))
     result["summary"]["result_binding_proposals"] = len(result["result_binding_proposals"])
     result["summary"]["result_new_binding_candidates"] = sum(row["status"] == "candidate" for row in result["result_binding_proposals"])

@@ -18,6 +18,7 @@ from fdps_window_support import capture_series, skip_opening, wait_for_wgc_frame
 from fdps_reference_art_phases import map_tiles
 from fdps_reference_cel import cel_frame, icon_panel_frames
 from fdps_reference_cd2_field_window import SIZE
+from fdps_reference_palette import indexed_frame
 from original_resources import ASSET_SUFFIXES, verify
 from index_inputs import iter_resources
 from run_original_comparison import Capture, running
@@ -104,6 +105,26 @@ def unit_hud_frames(install, stage, unit, original):
     return variants
 
 
+def recorded_target_frame(recording, fixture_digest, program_digest, sources):
+    # 同一存档在 sub_2CDA0 / sub_2DCF0 取时的第二份原版目标画面，保留完整 WGC 像素。
+    directory = recording / "field-raster-hud"
+    if not (directory / "SHA256SUMS").is_file():
+        return None
+    sums = dict(line.split("  ", 1)[::-1] for line in (directory / "SHA256SUMS").read_text("utf-8").splitlines())
+    receipt, frame = directory / "report.json", directory / "first-strike-target-wgc.png"
+    evidence = [(p, {"size": p.stat().st_size, "sha256": sums[p.name]}) for p in (receipt, frame)]
+    verify(evidence)
+    report = json.loads(receipt.read_bytes())
+    assert report["passed"] and report["case"] == "first-strike-hud" and report["fixture_sha256"] == fixture_digest
+    assert any(s["unchanged"] and s["sha256"] == program_digest for s in report["sources"])
+    check = next(c for c in report["checkpoints"] if c.get("name") == "first-strike-target")
+    assert check["capture_size"] == list(SIZE) and check["wgc"]["ok"] and check["wgc"]["bad_pixels"] == 0
+    start = report["frames"]["first-strike-target"]["points"]["start"]
+    assert start["camera"] == [192, 240] and start["cursor"] == [384, 360]
+    sources.extend(evidence)
+    return frame
+
+
 def run(app, driver, artifacts, install, cd1, cd2, recording):
     protected = (install, cd1, cd2, recording, (ROOT / "original_game").resolve())
     assert not any(artifacts.is_relative_to(path) for path in protected)
@@ -141,10 +162,24 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
     music = {track: cd1 / "audio" / f"track{track:02d}.ogg" for track in tracks}
     sources.extend((path, fact(path)) for path in (app, driver, *music.values(), cd1 / "FD1.VID", cd1 / "FD1.AUD"))
     verify(sources)
-    hud_options = {}
+    frame_options = {}
     for name, slot in (("last-strike-field", 0), ("last-strike-target", 3)):
         offset = 0x12a3 + 80 * slot
-        hud_options[name] = unit_hud_frames(install, 0, plain[offset:offset + 80], reference_rgb(frames[name]))
+        frame_options[name] = unit_hud_frames(install, 0, plain[offset:offset + 80], reference_rgb(frames[name]))
+    target_frame = recorded_target_frame(recording, sums[fixture.name], program["sha256"], sources)
+    if target_frame:
+        frame_options["last-strike-target"].append(reference_rgb(target_frame))
+    # 第 48 页有两份原版整屏显存，翻页箭头相位不同。先用同页 WGC 校验显存与调色板的组合。
+    page_samples = [recording / f"FIRST-WIN-48-{i}-VRAM.BIN" for i in range(2)]
+    if page_samples[1].name in sums:
+        entries = [(p, {"size": 320 * 200, "sha256": sums[p.name]}) for p in page_samples]
+        verify(entries)
+        sources.extend(entries)
+        palette = next(data for name, data in iter_resources(install / "MISC.VFS", ".PAL")
+                       if name == "MISC.VFS/FDE.PAL")
+        pages = [indexed_frame(p.read_bytes(), palette) for p in page_samples]
+        assert pages[0].tobytes() == reference_rgb(frames["first-win-48"]).tobytes()
+        frame_options["first-win-48"] = pages
 
     artifacts.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="first-victory-", dir=artifacts)).resolve(strict=True)
@@ -197,7 +232,7 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
                     see_page(page)
                 else:
                     seen(response)
-            options = hud_options.get(name, ())
+            options = frame_options.get(name, ())
             match = wait_for_wgc_frame(folder, expected, seconds, after_ms=after_ms, additional=options)
         captures.append((name, folder, record, after_ms, match))
 
@@ -276,9 +311,17 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
         for name, folder, record, after_ms, match in captures:
             paths = [folder / match["file"]] if match else [
                 folder / row["file"] for row in record["frames"] if row["arrival_tick_ms"] >= after_ms]
+            phase_key = "vga_sample" if name == "first-win-48" else "hud_phase"
             if compare_checkpoint(name, frames[name], reference_rgb(frames[name]), work / f"{name}.png", paths, report,
-                                  variants=hud_options.get(name, ()), phase_key="hud_phase"):
+                                  variants=frame_options.get(name, ()), phase_key=phase_key):
                 passed_series[folder] = record["frames"]
+                checkpoint = report["checkpoints"][-1]
+                if (target_frame and name == "last-strike-target" and
+                        checkpoint["hud_phase"] == len(frame_options[name]) - 1):
+                    del checkpoint["hud_phase"]
+                    checkpoint["reference"] = target_frame.relative_to(recording).as_posix()
+                elif checkpoint.get("vga_sample") == 1:
+                    checkpoint["reference"] = page_samples[1].name
             else:
                 failed_series.add(folder)
         for folder, rows in passed_series.items():

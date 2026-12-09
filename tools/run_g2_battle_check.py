@@ -51,8 +51,8 @@ def source_paths(root):
         if (p.is_file() and p.suffix.lower() in (".c", ".h", ".cpp") and
                 not any(part == "tests" or part.startswith("build") or part in ("Debug", "Release", "_deps", "CMakeFiles") for part in parts)):
             files.add(p.resolve())
-    files.update(p.resolve() for p in (root / "data/static").rglob("*.json"))
-    files.update(p.resolve() for p in (root / "build/windows/generated/static_data").glob("*.inc"))
+    files.update(p.resolve() for p in (root / "data/static/fd2").rglob("*.json"))
+    files.update(p.resolve() for p in (root / "build/windows/generated/fd2/static_data").glob("*.inc"))
     return files
 
 

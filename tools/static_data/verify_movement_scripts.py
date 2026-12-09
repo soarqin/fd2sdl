@@ -128,7 +128,7 @@ def check_document(document: dict, expected: dict[int, ScriptSource]) -> None:
         check_script(scripts[str(identity)], identity, expected[identity])
 
 
-def verify(executable: Path, definitions: Path = ROOT / "data/static/tables/movement_scripts.json") -> dict:
+def verify(executable: Path, definitions: Path = ROOT / "data/static/fd2/tables/movement_scripts.json") -> dict:
     data = executable.read_bytes()
     expected = source_scripts(executable, data=data)
     document = load_json(definitions)
@@ -140,7 +140,7 @@ def verify(executable: Path, definitions: Path = ROOT / "data/static/tables/move
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
-    parser.add_argument("--definitions", type=Path, default=ROOT / "data/static/tables/movement_scripts.json")
+    parser.add_argument("--definitions", type=Path, default=ROOT / "data/static/fd2/tables/movement_scripts.json")
     args = parser.parse_args()
     try:
         print(json.dumps(verify(args.executable, args.definitions), ensure_ascii=False))

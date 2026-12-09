@@ -131,7 +131,7 @@ $target = Get-Content -LiteralPath $targetPath -Raw | ConvertFrom-Json
 
 打包器核对源码快照、CMake 记录和程序文件的目标。生成的 `play.cmd` 运行 `bin/fdpssdl.exe`。`rebuild.ps1` 使用包内源码和 SDK 构建同一目标。FDPS 白名单包含共用运行层、FDPS 源码和 Vorbis 解码器。包内启动说明指导配置安装目录和两张光盘。[FDPS 第三方声明](../../THIRD_PARTY_NOTICES-fdps.md)
 
-FDPS 离线重建的白名单收录 `data/static/manifest.json`、生成器，以及 `attack.json`、`fdps_turn_events.json` 和 `fdps_village.json` 三张表。
+两款游戏的离线源码包分别收录 `data/static/fd2/` 或 `data/static/fdps/` 中的清单、普通表和事件流程，以及构建该游戏所需的生成工具。
 
 FDPS 的实际 PE 通过 `api-ms-win-crt-utility-l1-1-0.dll` 导入 `qsort`。Windows SDK 的转发记录和 `System32/ucrtbase.dll` 的导出均通过核对。该合约计入 FDPS 所需的系统运行库。
 

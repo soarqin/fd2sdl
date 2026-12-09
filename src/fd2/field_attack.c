@@ -17,7 +17,7 @@
 #include "field_item.h"
 #include "field_move_profile.h"
 
-/* 地形百分比与profile暴击原表见 data/static/tables/attack.json。 */
+/* 地形百分比与profile暴击原表见 data/static/fd2/tables/attack.json。 */
 typedef struct {
     int32_t attack_percent, defense_percent;
 } fd2_terrain_combat_modifier;

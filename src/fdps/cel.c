@@ -2,6 +2,7 @@
  * 范围与样本见 docs/fdps/data-formats.md。 */
 #include "cel.h"
 #include "le_io.h"
+#include "fdps_cel.inc"
 #include "common/video/indexed_rle.h"
 
 #include <limits.h>
@@ -149,10 +150,6 @@ int fdps_cel_frame_work(const fdps_cel *cel, size_t frame, fdps_cel_raster_work 
     if (fd_indexed_rle_read_frame(NULL, width, width, height, source, span) != span) return -1;
 
     /* sub_568DB @0x568db 分派模式 0、9、10、11。混色写入按编码段的原指令循环计时。 */
-    static const unsigned plain_run[] = {22, 17, 17, 12}, plain_pixel[] = {1, 3, 1, 0};
-    static const unsigned mix_run[] = {21, 18, 15, 12}, mix_pixel[] = {17, 18, 21, 0};
-    static const unsigned tint_run[] = {31, 26, 15, 11}, tint_pixel[] = {1, 3, 18, 16};
-    static const unsigned recolor_run[] = {30, 26, 15, 12}, recolor_pixel[] = {1, 3, 16, 0};
     const unsigned rows = 4 * height;
     fdps_cel_raster_work work = {.plain = rows, .mixed = rows, .tinted = rows + 210, .recolored = rows};
     unsigned column = 0;

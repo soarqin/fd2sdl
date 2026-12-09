@@ -1,23 +1,31 @@
-# 已确认冷定义以 JSON 为唯一输入；构建不读取 FD2.EXE 或原版资源。
-file(GLOB FD2_STATIC_TABLES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/data/static/tables/*.json")
-file(GLOB FD2_STATIC_FLOWS CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/data/static/flows/*.json")
-set(FD2_STATIC_INCLUDE_ROOT "${CMAKE_CURRENT_BINARY_DIR}/generated")
-set(FD2_STATIC_OUTPUTS)
-foreach(input IN LISTS FD2_STATIC_TABLES)
-    get_filename_component(stem "${input}" NAME_WE)
-    list(APPEND FD2_STATIC_OUTPUTS "${FD2_STATIC_INCLUDE_ROOT}/static_data/${stem}.inc")
-endforeach()
-foreach(input IN LISTS FD2_STATIC_FLOWS)
-    get_filename_component(stem "${input}" NAME_WE)
-    list(APPEND FD2_STATIC_OUTPUTS "${FD2_STATIC_INCLUDE_ROOT}/static_data/${stem}_flows.inc")
-endforeach()
-add_custom_command(OUTPUT ${FD2_STATIC_OUTPUTS}
-    COMMAND ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tools/static_data/generate.py"
-        --root "${PROJECT_SOURCE_DIR}" --output "${FD2_STATIC_INCLUDE_ROOT}/static_data"
-    COMMAND ${CMAKE_COMMAND} -E touch_nocreate ${FD2_STATIC_OUTPUTS}
-    DEPENDS "${PROJECT_SOURCE_DIR}/tools/static_data/generate.py"
-        "${PROJECT_SOURCE_DIR}/tools/static_data/table_schema.py"
-        "${PROJECT_SOURCE_DIR}/data/static/manifest.json" ${FD2_STATIC_TABLES} ${FD2_STATIC_FLOWS}
-    VERBATIM)
-add_custom_target(fd2_static_data DEPENDS ${FD2_STATIC_OUTPUTS})
-include_directories("${FD2_STATIC_INCLUDE_ROOT}")
+# 两款游戏共用生成步骤；编辑、依赖和生成物各自位于本作目录。
+function(fd_generate_static_data game)
+    set(definitions "${PROJECT_SOURCE_DIR}/data/static/${game}")
+    set(generator_dir "${PROJECT_SOURCE_DIR}/tools/static_data")
+    set(output "${CMAKE_CURRENT_BINARY_DIR}/generated/${game}/static_data")
+    file(GLOB tables CONFIGURE_DEPENDS "${definitions}/tables/*.json")
+    file(GLOB flows CONFIGURE_DEPENDS "${definitions}/flows/*.json")
+    set(outputs)
+    foreach(input IN LISTS tables)
+        get_filename_component(stem "${input}" NAME_WE)
+        list(APPEND outputs "${output}/${stem}.inc")
+    endforeach()
+    foreach(input IN LISTS flows)
+        get_filename_component(stem "${input}" NAME_WE)
+        list(APPEND outputs "${output}/${stem}_flows.inc")
+    endforeach()
+    set(options)
+    set(scripts "${generator_dir}/generate.py" "${generator_dir}/table_schema.py")
+    if(game STREQUAL "fdps")
+        list(APPEND options --fdps-only)
+        list(APPEND scripts "${generator_dir}/fdps_layouts.py")
+    endif()
+    add_custom_command(OUTPUT ${outputs}
+        COMMAND ${Python3_EXECUTABLE} -B "${generator_dir}/generate.py"
+            --root "${PROJECT_SOURCE_DIR}" --output "${output}" ${options}
+        COMMAND ${CMAKE_COMMAND} -E touch_nocreate ${outputs}
+        DEPENDS ${scripts} "${definitions}/manifest.json" ${tables} ${flows}
+        VERBATIM)
+    add_custom_target(${game}_static_data DEPENDS ${outputs})
+    set(${game}_data_dir "${output}" PARENT_SCOPE)
+endfunction()

@@ -1,6 +1,9 @@
 option(FDPSSDL_TEST_ORIGINAL "Register FDPS tests using original resources and recordings" OFF)
 
 add_test(NAME fdps_version COMMAND fdpssdl --no-config --version)
+add_test(NAME fdps_static_data_generated COMMAND ${Python3_EXECUTABLE} -B
+    "${PROJECT_SOURCE_DIR}/tools/static_data/generate.py" --root "${PROJECT_SOURCE_DIR}"
+    --fdps-only --output "${fdps_data_dir}" --check)
 string(REPLACE "." "[.]" fdps_version_pattern "${FDPSSDL_VERSION}")
 set_tests_properties(fdps_version PROPERTIES PASS_REGULAR_EXPRESSION "^fdpssdl ${fdps_version_pattern}[\r\n]*$")
 
@@ -10,6 +13,8 @@ add_test(NAME fdps_input COMMAND fdps_input_test)
 set_tests_properties(fdps_input PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy" TIMEOUT 15)
 
 add_executable(fdps_render_reset_test tests/fdps/render_reset_test.c)
+add_dependencies(fdps_render_reset_test fdps_static_data)
+target_include_directories(fdps_render_reset_test PRIVATE "${fdps_data_dir}")
 target_link_libraries(fdps_render_reset_test PRIVATE fdps_app)
 add_test(NAME fdps_render_reset COMMAND fdps_render_reset_test)
 set_tests_properties(fdps_render_reset PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy" TIMEOUT 15)

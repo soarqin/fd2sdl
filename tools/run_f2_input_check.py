@@ -17,7 +17,7 @@ import original_reference
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def source_facts(root):
     names=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard',
-        'src','data/static','tools'],cwd=root,text=True,encoding='utf-8').splitlines()
+        'src','data/static/fd2','tools'],cwd=root,text=True,encoding='utf-8').splitlines()
     return {name:{'sha256':sha(root/name),'mtime_ns':(root/name).stat().st_mtime_ns}
         for name in sorted(set(names)) if (root/name).is_file()}
 def validate_output(original,out):

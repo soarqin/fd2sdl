@@ -16,7 +16,8 @@ from fd2_app_mix_capture import fact
 from fd2_windows_job import owned_job_required
 from fdps_window_support import capture_series, check_fmv_audio_source, skip_opening, wait_for_wgc_frame
 from fdps_reference_art_phases import (
-    DIALOGUE_COPY, confirmation_buttons, confirmation_indices, dialogue_arrow, dialogue_rgb_variants, dialogue_variants,
+    DIALOGUE_COPY, confirmation_buttons, confirmation_indices, confirmation_rgb_poses, dialogue_arrow,
+    dialogue_rgb_variants, dialogue_variants,
     loss_frame_planes, map02_dialogue_palette, map21_focus_planes, map21_last_reinforcement_page, match_phase_images,
     observed_dialogue, observed_field, phase_planes, stationary_shadows, type_two_art,
     type_two_cells,
@@ -50,7 +51,9 @@ ORDERED_CASES = {15: (9, "0x37780"), 31: (21, "0x384e0"), 34: (22, "0x38a30")}
 MAP22_CAMERA = (120, 288)
 MAP23_CAMERA = (384, 48)
 MAP02_DIALOGUE_CAMERA = {"cell-fragment-18-page-1": (96, 72), "cell-fragment-18-page-2": (96, 72),
-                         "cell-fragment-18-page-3": (360, 264), "fragment-23-page-1": (96, 72)}
+                         "cell-fragment-18-page-3": (360, 264), "fragment-19-page-1": (96, 72),
+                         "fragment-19-page-2": (96, 72), "fragment-20-page-1": (408, 216),
+                         "fragment-20-page-2": (408, 216), "fragment-23-page-1": (96, 72)}
 MAP21_FOCUS_CAMERA = {(0, 96): (0, 72), (432, 96): (216, 72), (432, 504): (216, 360)}
 
 
@@ -80,15 +83,17 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, event, only_turn=N
         sources.extend((path, fact(path)) for path in (cd2 / "FD1.VID", cd2 / "FD1.AUD", cd2 / "audio/track02.ogg"))
     verify(sources)
     executable = (install / "FDPS.EXE").read_bytes() if map02 or event in (31, 34, 36) else b""
-    buttons, arrow, tiles = [], None, []
-    if map02 or event in (6, 10, 31, 34, 36):
+    buttons, button_dac, arrow, tiles = [], None, None, []
+    if map02 or event in (6, 10, 24, 25, 31, 34, 36):
         data = (install / "MISC.VFS").read_bytes()
         misc = dict(archived_entries(data, "MISC.VFS", ".CEL"))
         arrow = dialogue_arrow(misc)
         if map02:
             map02_dac = dict(archived_entries(data, "MISC.VFS", ".PAL"))["MISC.VFS/FDE.PAL"]
-        if event in (6, 31, 34, 36):
+        if event in (6, 24, 25, 31, 34, 36):
             buttons = confirmation_buttons(misc)
+        if event == 24:
+            button_dac = dict(archived_entries(data, "MISC.VFS", ".PAL"))["MISC.VFS/FDE.PAL"]
         if stage == 22:
             tiles = type_two_cells(install, stage, MAP22_CAMERA, ((10, 19), (11, 19), (12, 19)))
         elif stage == 23:
@@ -242,7 +247,7 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, event, only_turn=N
         indexed_confirm = None
         indexed_field = None
         indexed_focus = {}
-        if buttons:
+        if buttons and button_dac is None:
             sample = next(row["guest_sample"] for row in native["checkpoints"] if row.get("name") == confirm_frame)
             indexed_confirm = (reference / "indexed" / f"{confirm_frame}.vga" if event == 36
                                else reference / f"{confirm_frame}-{sample}.vga")
@@ -520,6 +525,9 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, event, only_turn=N
                                                 tiles if stage == 22 else ()) if indexed_confirm else None
             alternatives = () if confirmation is None or event == 36 else tuple(
                 indexed_frame(plane, confirmation[0]) for plane, _ in confirmation[1].values())
+            button_images = confirmation_rgb_poses(expected, button_dac, buttons) if button_dac else ()
+            if button_images:
+                alternatives = tuple(image for image, _ in button_images)
             focus_pixels = {}
             for name, path in focus_frames.items():
                 if ordered:
@@ -558,6 +566,14 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, event, only_turn=N
                     path, expected, phases = matched
                     before = [path]
                     record["confirmation_phases"] = phases
+            elif button_images:
+                output = log.read_text(encoding="utf-8")
+                clocks = re.findall(r"^FDPS march confirmation copy .* choice_clock=(\d+)$", output, re.MULTILINE)
+                poses = {(int(clock) // 3) & 3 for clock in clocks}
+                matched = match_phase_images(before, [(image, art) for image, art in button_images if art["button"] in poses])
+                if matched:
+                    path, expected, record["confirmation_phases"] = matched
+                    before = [path]
             checks = [(confirm_frame, expected, before)]
             checks.extend(focus_check(name, pixels, after) for name, pixels in focus_pixels.items())
             if first_page:

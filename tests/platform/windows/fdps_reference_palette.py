@@ -16,7 +16,7 @@ def original_dac_run(executable, channels, phase, count):
 
 def terrain_palette(executable, original_dac, stage, terrain, highlight=None):
     dac = bytearray(original_dac)
-    if stage in (3, 7, 25):  # sub_2EAB0 leaves these maps' DAC unchanged.
+    if stage in (3, 7, 17, 25):  # sub_2EAB0 leaves these maps' DAC unchanged.
         assert terrain == 0 and highlight is None
         return dac, {}
     # sub_2EAB0 reads the three channel tables and changes the DAC rotation once per four steps.

@@ -1,0 +1,12 @@
+{
+  "schema_version": 3,
+  "terrain": [
+    {"attack_percent": 5, "defense_percent": 0},
+    {"attack_percent": 0, "defense_percent": 0},
+    {"attack_percent": -5, "defense_percent": 10},
+    {"attack_percent": -5, "defense_percent": 10},
+    {"attack_percent": -5, "defense_percent": -5},
+    {"attack_percent": 0, "defense_percent": 0},
+    {"attack_percent": 0, "defense_percent": 0}
+  ]
+}

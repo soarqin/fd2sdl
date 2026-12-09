@@ -228,7 +228,7 @@ def verify(root, exe):
             raise ValueError("Domain来源读集身份不同 " + filename)
         documents.append(json.loads(raw))
     original = verify_source(exe, documents)
-    cold = {name: json.loads((root / "data/static/flows" / (name + ".json")).read_bytes())
+    cold = {name: json.loads((root / "data/static/fd2/flows" / (name + ".json")).read_bytes())
             for name in ("runtime", "progress", "loot", "scene", "stage", "common_event")}
     comparison = compare_flows(cold, original)
     return {"schema": "fd2.g5.direction-callers-source.v1", "ok": True, "exe_sha256": EXE_SHA,

@@ -2,9 +2,11 @@
  * sub_23BC0 创建名册，sub_22750 / sub_22BE0 加载地图和部署槽。
  * sub_23830 / sub_232B0 按分组加入模板，sub_21650 从 ICONANI.VFS 执行序章。 */
 #include "opening.h"
+#include "opening_data.h"
 #include "cel.h"
 #include "icon_script.h"
 #include "map.h"
+#include "fdps_motion.inc"
 #include "vfs.h"
 
 #include <SDL3/SDL.h>
@@ -370,7 +372,7 @@ static fdps_opening *open_script(const fdps_disc *disc, const char *name) {
 }
 
 fdps_opening *fdps_opening_begin(const fdps_disc *disc, bool animations, bool terrain_info) {
-    fdps_opening *opening = open_script(disc, "ICON00.DAT");
+    fdps_opening *opening = open_script(disc, scene_scripts[0]);
     if (!opening) return NULL;
     /* sub_2A2B0 @0x2a2b0 打开地形栏与 CD。sub_304E0 @0x304e0 初始化取样音效。 */
     fdps_saved_active_header *header = &opening->scene.snapshot.header;
@@ -407,8 +409,9 @@ static fdps_opening *open_on_battle(const fdps_disc *disc, const char *script, c
 fdps_opening *fdps_opening_begin_victory(const fdps_disc *disc, const fdps_active_snapshot *battle,
                                         int camera_x, int camera_y) {
     const unsigned stage = battle->header.stage;
-    const char *script = stage == 0 ? "WIN00.DAT" : stage == 29 ? "WIN29.DAT" : NULL;
-    if (script) return open_on_battle(disc, script, battle, camera_x, camera_y);
+    for (size_t i = 0; i < SDL_arraysize(victory_scripts); ++i)
+        if (victory_scripts[i].stage == stage)
+            return open_on_battle(disc, victory_scripts[i].script, battle, camera_x, camera_y);
     SDL_SetError("No original victory script bound for stage %u", stage);
     return NULL;
 }
@@ -416,16 +419,16 @@ fdps_opening *fdps_opening_begin_victory(const fdps_disc *disc, const fdps_activ
 /* sub_3B8F0 @0x3b8f0 在相同战场开始 WIN26 或 WINGA26。 */
 fdps_opening *fdps_opening_begin_stage26_result(const fdps_disc *disc, const fdps_active_snapshot *battle,
                                                int camera_x, int camera_y, bool bad) {
-    return open_on_battle(disc, bad ? "WIN26.DAT" : "WINGA26.DAT", battle, camera_x, camera_y);
+    return open_on_battle(disc, stage26_scripts[bad ? 0 : 1], battle, camera_x, camera_y);
 }
 
 /* sub_3BA80 @0x3ba80 以 WIN29 的最终状态开始 GOODEND，脚本自行切到地图 64。 */
 fdps_opening *fdps_opening_begin_epilogue(const fdps_disc *disc, fdps_opening_view last) {
     if (!last.scene || last.scene->snapshot.header.stage != 29) {
-        SDL_SetError("GOODEND.DAT requires the final battlefield");
+        SDL_SetError("%s requires the final battlefield", scene_scripts[1]);
         return NULL;
     }
-    return open_on_battle(disc, "GOODEND.DAT", &last.scene->snapshot, last.camera_x, last.camera_y);
+    return open_on_battle(disc, scene_scripts[1], &last.scene->snapshot, last.camera_x, last.camera_y);
 }
 
 fdps_opening *fdps_opening_begin_chapter(const fdps_disc *disc, const fdps_active_snapshot *party, unsigned stage) {
@@ -580,8 +583,6 @@ static bool check_actors(const fdps_opening *opening, const uint8_t *pairs, unsi
 }
 
 static void walk_frame(fdps_opening *opening, fdps_active_snapshot *snapshot, const uint8_t *bytes) {
-    static const int dx[WALK_DIRECTIONS] = {0, -1, 0, 1};
-    static const int dy[WALK_DIRECTIONS] = {1, 0, -1, 0};
     unsigned substep = opening->frame / bytes[1] % FRAME_WALK_STEPS + 1;
     bool move = substep == FRAME_WALK_STEPS && opening->frame % bytes[1] == 0;
     for (unsigned i = 0; i < bytes[3]; ++i) {
@@ -590,8 +591,8 @@ static void walk_frame(fdps_opening *opening, fdps_active_snapshot *snapshot, co
         unit->bytes_03_04[0] = (uint8_t)facing;
         unit->bytes_03_04[1] = substep == FRAME_WALK_STEPS ? 0 : (uint8_t)substep;
         if (move) {
-            unit->cell.x = (uint8_t)(unit->cell.x + dx[facing]);
-            unit->cell.y = (uint8_t)(unit->cell.y + dy[facing]);
+            unit->cell.x = (uint8_t)(unit->cell.x + walk_dx[facing]);
+            unit->cell.y = (uint8_t)(unit->cell.y + walk_dy[facing]);
         }
     }
 }
@@ -649,9 +650,14 @@ static bool finish_opening(fdps_opening *opening) {
         return SDL_SetError("%s did not reach battle %u", opening->script_name, opening->battle_stage);
     fdps_saved_unit *unit = &snapshot->actors[0];
     if (unit->flags & FDPS_SAVED_UNIT_ABSENT) return SDL_SetError("Opening battle has no leading actor");
-    if (!opening->battle_stage) {
-        snapshot->actors[2].poison_turns = 11;
-        fdps_save_set_unit_hp(&snapshot->actors[2], 100);
+    for (size_t i = 0; i < SDL_arraysize(opening_conditions); ++i) {
+        const fdps_opening_condition *condition = &opening_conditions[i];
+        if (condition->stage != opening->battle_stage) continue;
+        if (condition->actor >= snapshot->header.actor_count)
+            return SDL_SetError("Opening condition requires actor slot %u", (unsigned)condition->actor);
+        fdps_saved_unit *actor = &snapshot->actors[condition->actor];
+        actor->poison_turns = condition->poison_turns;
+        fdps_save_set_unit_hp(actor, condition->hp);
     }
     snapshot->header.cursor = unit->cell;
     fdps_opening_focus(opening, unit->cell, NULL);
@@ -778,11 +784,11 @@ static bool prepare_command(fdps_opening *opening, fdps_opening_step *step, bool
         *emitted = true;
         break;
     case FDPS_ICON_BONUS_EXPERIENCE:
-        if (!opening->standalone || SDL_strcasecmp(opening->script_name, "WINGA26.DAT") != 0 ||
-            snapshot->header.actor_count <= 3)
+        if (!opening->standalone || SDL_strcasecmp(opening->script_name, stage26_scripts[1]) != 0 ||
+            snapshot->header.actor_count <= stage26_bonus[BONUS_ACTOR])
             return SDL_SetError("Unresolved ICON experience command in %s", opening->script_name);
         /* sub_21650 @0x21650 对槽 3 重复执行十次 99 经验，再同步名册。 */
-        opening->stage26_awards = 10;
+        opening->stage26_awards = stage26_bonus[BONUS_REPETITIONS];
         opening->stage26_sync = true;
         break;
     case FDPS_ICON_END:
@@ -820,10 +826,11 @@ bool fdps_opening_next(fdps_opening *opening, fdps_opening_step *step) {
     }
     for (;;) {
         if (opening->stage26_awards) {
-            const fdps_saved_unit *unit = &opening->scene.snapshot.actors[3];
-            if (!(unit->flags & FDPS_SAVED_UNIT_ABSENT) && unit->level < (unit->icon_id == 9 ? 99 : 40)) {
+            const unsigned actor = stage26_bonus[BONUS_ACTOR];
+            const fdps_saved_unit *unit = &opening->scene.snapshot.actors[actor];
+            if (!(unit->flags & FDPS_SAVED_UNIT_ABSENT) && unit->level < fdps_resume_level_limit(unit->icon_id)) {
                 --opening->stage26_awards;
-                *step = (fdps_opening_step){FDPS_OPENING_AWARD, 3, 0, opening->command_offset};
+                *step = (fdps_opening_step){FDPS_OPENING_AWARD, actor, 0, opening->command_offset};
                 return true;
             }
             opening->stage26_awards = 0;
@@ -860,10 +867,10 @@ bool fdps_opening_stage26_award(fdps_opening *opening, uint32_t *random, fd_grow
                                 fdps_saved_unit *before) {
     if (opening->command.opcode != FDPS_ICON_BONUS_EXPERIENCE || !opening->stage26_sync)
         return SDL_SetError("No stage 26 experience award is pending");
-    fdps_saved_unit *unit = &opening->scene.snapshot.actors[3];
+    fdps_saved_unit *unit = &opening->scene.snapshot.actors[stage26_bonus[BONUS_ACTOR]];
     *before = *unit;
     uint8_t balance;
-    if (!fdps_resume_field_experience(opening->disc, unit, 99, random, mode, &balance)) return false;
+    if (!fdps_resume_field_experience(opening->disc, unit, stage26_bonus[BONUS_EXPERIENCE], random, mode, &balance)) return false;
     unit->experience = balance;
     return true;
 }

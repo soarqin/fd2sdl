@@ -14,7 +14,7 @@ import generate
 from extract import extract, source_values
 from table_schema import project_tables, table_definition
 
-TABLES = ROOT / "data/static/tables"
+TABLES = ROOT / "data/static/fd2/tables"
 
 
 def read_tables():
@@ -130,8 +130,8 @@ class StaticDataTest(unittest.TestCase):
     def test_resize_movement_script_and_reject_missing_referenced_id(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name) / "root"
-            shutil.copytree(ROOT / "data/static", root / "data/static")
-            path = root / "data/static/tables/movement_scripts.json"
+            shutil.copytree(ROOT / "data/static/fd2", root / "data/static/fd2")
+            path = root / "data/static/fd2/tables/movement_scripts.json"
             document = generate.load_json(path)
             document["scripts"]["0"] = {"groups": [{"move_cells": 1, "actors": [{"slot": 0, "direction": 3}]}]}
             path.write_text(json.dumps(document), encoding="utf-8")
@@ -179,11 +179,11 @@ class StaticDataTest(unittest.TestCase):
     def test_manifest_contracts_and_stale_output_rejected(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name) / "root"
-            shutil.copytree(ROOT / "data/static", root / "data/static")
+            shutil.copytree(ROOT / "data/static/fd2", root / "data/static/fd2")
             output = Path(name) / "out"
             generate.generate(root, output)
             before = {p.name: p.read_bytes() for p in output.iterdir()}
-            manifest_path = root / "data/static/manifest.json"
+            manifest_path = root / "data/static/fd2/manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             for key, value in (("schema_version", True), ("table_contracts", {}), ("flow_contracts", {})):
                 changed = dict(manifest, **{key: value})
@@ -196,7 +196,7 @@ class StaticDataTest(unittest.TestCase):
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "extent"):
                 generate.generate(root, output)
-            shutil.copyfile(ROOT / "data/static/manifest.json", manifest_path)
+            shutil.copyfile(ROOT / "data/static/fd2/manifest.json", manifest_path)
             self.assertEqual(before, {p.name: p.read_bytes() for p in output.iterdir()})
             (output / "obsolete.inc").write_text("old table", encoding="utf-8")
             for check in (False, True):

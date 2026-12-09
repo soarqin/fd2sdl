@@ -1,0 +1,9 @@
+{
+  "schema_version": 3,
+  "raster_costs": [
+    {"plain_run": 22, "plain_pixel": 1, "mix_run": 21, "mix_pixel": 17, "tint_run": 31, "tint_pixel": 1, "recolor_run": 30, "recolor_pixel": 1},
+    {"plain_run": 17, "plain_pixel": 3, "mix_run": 18, "mix_pixel": 18, "tint_run": 26, "tint_pixel": 3, "recolor_run": 26, "recolor_pixel": 3},
+    {"plain_run": 17, "plain_pixel": 1, "mix_run": 15, "mix_pixel": 21, "tint_run": 15, "tint_pixel": 18, "recolor_run": 15, "recolor_pixel": 16},
+    {"plain_run": 12, "plain_pixel": 0, "mix_run": 12, "mix_pixel": 0, "tint_run": 11, "tint_pixel": 16, "recolor_run": 12, "recolor_pixel": 0}
+  ]
+}

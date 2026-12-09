@@ -18,7 +18,7 @@ SDL 版的默认配置沿用原版节奏，启用第 23 章罗德曼招募与 30
 |---|---|
 | `CMakeLists.txt`、`CMake/` | 根构建入口；SDL3 依赖、平台选项、冷数据生成、程序目标和测试注册 |
 | `src/` | `src/fd2/` 和 `src/fdps/` 保存各自的运行逻辑，`src/common/` 保存共用设施，`src/third_party/` 保存第三方源码和许可 |
-| `data/static/` | 运行时冷定义的 JSON 输入 |
+| `data/static/fd2/`、`data/static/fdps/` | 各自的冷表、事件流程和生成清单 |
 | `tests/` | SDL 回归、平台输入驱动和最小夹具 |
 | `tools/` | 数据生成、逆向、原版对照与发布工具；工具回归位于 `tools/tests/` |
 | `build/` | 各平台的本地构建输出，不入库 |

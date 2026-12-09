@@ -12,7 +12,7 @@
 
 #include <string.h>
 
-/* 原profile表及已确认cue投影见 data/static/tables/field_audio.json。 */
+/* 原profile表及已确认cue投影见 data/static/fd2/tables/field_audio.json。 */
 #include "static_data/field_audio.inc"
 
 _Static_assert(FD2_FIELD_SFX_EARTHQUAKE + 1 ==

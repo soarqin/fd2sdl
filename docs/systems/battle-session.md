@@ -308,7 +308,7 @@ BGM 仍由应用层持有。A5 已连接 stage 0／1 的 primary/alternate、城
 
 ## 7. 验证要求
 
-事件驱动的冷定义位于 `data/static/flows/`，由同一份生成节点供逻辑、呈现和预检消费。条件、顺序、等待及取消路径由数据决定；有限领域原语保留现有单位／资源 owner、事务及写点。`loot.step`、`progress.flow_step` 和 `event_resume` 是现有 session 的热续态；事件父 PC／真实 actor／item、深度1 child loot 与宿主退出锁存均不写入 SAV，没有 Scene 整事件重放。线性身份预检只作局部 units／roster 投影，即使无视觉 callback 也检查 counted MOVE／future raw；不复制整 Game、不取 RNG，也不承诺任意分支组合的完整未来身份预测。六个旧正式绑定已迁移，未绑定规则夹具和 common39 私有alias仍不自动成为自然 stage 触发或开放 S。事件流的结构与来源检查见[冷定义工具](../tools/static-data.md)，不能用其通过代替原版运行或声音验收。
+事件驱动的冷定义位于 `data/static/fd2/flows/`，由同一份生成节点供逻辑、呈现和预检消费。条件、顺序、等待及取消路径由数据决定；有限领域原语保留现有单位／资源 owner、事务及写点。`loot.step`、`progress.flow_step` 和 `event_resume` 是现有 session 的热续态；事件父 PC／真实 actor／item、深度1 child loot 与宿主退出锁存均不写入 SAV，没有 Scene 整事件重放。线性身份预检只作局部 units／roster 投影，即使无视觉 callback 也检查 counted MOVE／future raw；不复制整 Game、不取 RNG，也不承诺任意分支组合的完整未来身份预测。六个旧正式绑定已迁移，未绑定规则夹具和 common39 私有alias仍不自动成为自然 stage 触发或开放 S。事件流的结构与来源检查见[冷定义工具](../tools/static-data.md)，不能用其通过代替原版运行或声音验收。
 
 G2新增验证分三类，不能由其中一类推出另两类通过：
 

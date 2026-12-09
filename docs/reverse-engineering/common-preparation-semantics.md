@@ -195,7 +195,7 @@ raw26视觉复用VGA App级共享tick锚：frame强制0、水平0／1px相位，
 
 2026-11-10，G3 完成本阶段实现与定向验收，提交／集成见阶段记录和 Git。`field_prepare.c` 复现稳定选择／重排、部署投影、复活和转职的分写；`field_prepare_item.c` 复用原 raw 库存及 `1b750` 派生计算。准备服务直接修改现有 `fd2_save_manual_state` 的完整 `0xa00` roster、资金和选项，借 App 的 RNG；临时 UI 只持选择、页缓存和当前执行游标，不另建队伍、资金、RNG 或 SAV 字段。战场与准备共用的原始物品／状态 adapter 位于 `field_unit_stats.c`，预览继续使用独立 `28632` 公式。
 
-`data/static/flows/preparation.json` 是服务和部署编排的唯一输入，正式 `prepare_ui` 已消费 76 项有限操作。分支、每级取消、ACK、费用／物品／职业写点及返回位置均在冷图；私有 `field_prepare_service_{flow,pick,present}.h` 只执行相应领域或呈现叶。31 个同伴选择位用于 16／20 人名额，未出阵的持久记录和未知尾仍保留。NoTown 和普通 Town 采用各自有证入口；它们不解除晚关 battle／END 的支持门。
+`data/static/fd2/flows/preparation.json` 是服务和部署编排的唯一输入，正式 `prepare_ui` 已消费 76 项有限操作。分支、每级取消、ACK、费用／物品／职业写点及返回位置均在冷图；私有 `field_prepare_service_{flow,pick,present}.h` 只执行相应领域或呈现叶。31 个同伴选择位用于 16／20 人名额，未出阵的持久记录和未知尾仍保留。NoTown 和普通 Town 采用各自有证入口；它们不解除晚关 battle／END 的支持门。
 
 视觉安全边界与业务有效域分开：合法 `16→48` 转职的 FIGANI144 仅有三字节 `00000a`，只略不存在的 sprite／目录读取，保留有定义背景、调色板、等待和全部业务写点。重复身份造成原未初始化 sprite 目录时同样仅省缺失绘制，不拒整项服务或截断 roster。资金保 signed 门和 DWORD 回绕；滚动按原最少八位字符串的前八字符取数，末态采用原数字页规则。复活五位费用页也只画前五字符，例如 120000 显示 12000；这不改变实际扣费。
 

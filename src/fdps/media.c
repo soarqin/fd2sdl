@@ -1,26 +1,17 @@
 #include "media.h"
 
+typedef struct {
+    uint8_t stage, first, count;
+    uint32_t red_offset, green_offset, blue_offset;
+} fdps_terrain_source;
+#include "fdps_media.inc"
+
 /* FDPS.EXE sub_30CC0 @0x30cc0 复制 LE VA 0x304a0 的 30 对选值，
  * 在 0x30ed4 将选值加 1 后交给 sub_3C85B。
  * sub_2EAB0 @0x2eab0 读取 LE VA 0x2b2a0 至 0x2b4e9 的地形色表，文件偏移为 LE VA 减 0xe00。
  * sub_1A4C0 @0x1a4c0 从 0x18cc0 读取各法术命中时的色带起始索引。 */
 bool fdps_media_load_program(const fdps_disc *disc, fdps_media_program *program) {
     enum { EXE_BYTES = 373301, TRACK_TABLE_OFFSET = 0x2f6a0 };
-    static const struct {
-        unsigned stage;
-        uint8_t first, count;
-        size_t components[3];
-    } terrain_tables[] = {
-        { 0, 240,  5, {0x2a4a0, 0x2a4a9, 0x2a4b2}},
-        { 2, 240, 15, {0x2a4bb, 0x2a4d8, 0x2a4f5}},
-        { 8, 246,  9, {0x2a512, 0x2a523, 0x2a534}},
-        {20, 240, 15, {0x2a545, 0x2a562, 0x2a580}},
-        {21, 248,  7, {0x2a59d, 0x2a5aa, 0x2a5b7}},
-        {22, 240, 15, {0x2a5c4, 0x2a5e1, 0x2a5fe}},
-        {23, 240, 11, {0x2a61b, 0x2a630, 0x2a645}},
-        {27, 245, 10, {0x2a65a, 0x2a66d, 0x2a680}},
-        {29, 240, 15, {0x2a693, 0x2a6b0, 0x2a6cd}}
-    };
     _Static_assert(sizeof(program->battle_tracks) == 60, "Original stage track table size");
     char *path = fdps_disc_hdd_path(disc, "FDPS.EXE");
     SDL_IOStream *file = path ? SDL_IOFromFile(path, "rb") : NULL;
@@ -38,15 +29,18 @@ bool fdps_media_load_program(const fdps_disc *disc, fdps_media_program *program)
         }
         SDL_zeroa(program->terrain);
         for (size_t table = 0; table < SDL_arraysize(terrain_tables); ++table) {
-            fdps_terrain_colors *terrain = &program->terrain[terrain_tables[table].stage];
-            terrain->first = terrain_tables[table].first;
-            terrain->count = terrain_tables[table].count;
-            for (size_t i = 0; i < terrain->count; ++i)
-                for (size_t c = 0; c < SDL_arraysize(terrain->colors[0]); ++c)
-                    terrain->colors[i][c] = bytes[terrain_tables[table].components[c] + i];
+            const fdps_terrain_source *source = &terrain_tables[table];
+            fdps_terrain_colors *terrain = &program->terrain[source->stage];
+            terrain->first = source->first;
+            terrain->count = source->count;
+            for (size_t i = 0; i < terrain->count; ++i) {
+                terrain->colors[i][0] = bytes[source->red_offset + i];
+                terrain->colors[i][1] = bytes[source->green_offset + i];
+                terrain->colors[i][2] = bytes[source->blue_offset + i];
+            }
         }
-        program->terrain[26] = program->terrain[0];
-        program->terrain[28] = program->terrain[27];
+        for (size_t i = 0; i < SDL_arraysize(terrain_aliases); ++i)
+            program->terrain[terrain_aliases[i][0]] = program->terrain[terrain_aliases[i][1]];
         for (size_t i = 0; i < FDPS_SAVE_SPELL_COUNT; ++i)
             program->spell_tints[i] = bytes[0x17ec0 + 4 * i];
     }
@@ -76,9 +70,6 @@ const fdps_terrain_colors *fdps_media_cycle_terrain(const fdps_media_program *pr
     return colors;
 }
 
-static const fdps_cutscene cutscenes[] = {
-    {"FD1", "FD1.VID", "FD1.AUD"}, {"FD2", "FD2.VID", "FD2.AUD"}, {"END", "END.VID", "END.AUD"}
-};
 _Static_assert(FDPS_CUTSCENE_FILE_COUNT == 2 * SDL_arraysize(cutscenes), "Cutscene file count");
 
 const fdps_cutscene *fdps_media_cutscene(const char *name) {

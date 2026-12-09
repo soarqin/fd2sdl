@@ -117,7 +117,7 @@ class ReleaseRecorderTest(unittest.TestCase):
         self.put(self.source / package.FDPS_NOTICES, notice)
         for name in ("src/fdps/FDE.SAV", "src/fdps/PACK.VFS", "src/fdps/audio/track02.ogg"):
             self.put(self.source / name, b"private data\n")
-        self.put(self.source / "data/static/tables/preparation.json", b"FD2-only source\n")
+        self.put(self.source / "data/static/fd2/tables/preparation.json", b"FD2-only source\n")
         self.target["app_target"] = "fdpssdl"
         self.rejected()  # FD2 源码快照不得录入 FDPS 构建。
 
@@ -161,11 +161,12 @@ class ReleaseRecorderTest(unittest.TestCase):
         self.assertIn("source/src/common/audio/cdda_vorbis.c", names)
         self.assertIn("source/src/third_party/stb/stb_vorbis.c", names)
         self.assertIn("source/CMake/WindowsRelease.cmake", names)
-        self.assertIn("source/data/static/manifest.json", names)
-        self.assertIn("source/data/static/tables/attack.json", names)
-        self.assertIn("source/data/static/tables/fdps_turn_events.json", names)
+        self.assertIn("source/data/static/fdps/manifest.json", names)
+        self.assertIn("source/data/static/fdps/tables/attack_terrain.json", names)
+        self.assertIn("source/data/static/fdps/tables/fdps_turn_events.json", names)
+        self.assertIn("source/data/static/fdps/flows/field_turn.json", names)
         self.assertIn("source/tools/static_data/generate.py", names)
-        self.assertNotIn("source/data/static/tables/preparation.json", names)
+        self.assertNotIn("source/data/static/fd2/tables/preparation.json", names)
         self.assertNotIn("source/CMake/FD2.cmake", names)
         self.assertNotIn("source/src/fd2/main.c", names)
         self.assertTrue(all("nuked" not in name and not name.endswith((".SAV", ".VFS", ".ogg"))

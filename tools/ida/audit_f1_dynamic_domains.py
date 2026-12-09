@@ -278,8 +278,8 @@ def audit(original, source_path, image_path, roster_path):
     metas = [parse_metadata(entries[3 * stage + 1][1]) for stage in range(33)]
     scripts = source_scripts(original / 'FD2.EXE')
     observed[original / 'FD2.EXE'] = SOURCE_HASHES['FD2.EXE']
-    flows, aliases, provenance = load_definitions(ROOT / 'data/static')
-    for path in (ROOT / 'data/static').rglob('*.json'):
+    flows, aliases, provenance = load_definitions(ROOT / 'data/static/fd2')
+    for path in (ROOT / 'data/static/fd2').rglob('*.json'):
         read(path)
     changing = {key: flow for key, flow in flows.items() if key.startswith('common.') and
                 any(n['op'] in CHANGERS for n in flow['nodes'])}

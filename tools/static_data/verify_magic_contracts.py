@@ -80,7 +80,7 @@ def check(document, executable):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
-    parser.add_argument("--tables", type=Path, default=ROOT / "data/static/tables/magic.json")
+    parser.add_argument("--tables", type=Path, default=ROOT / "data/static/fd2/tables/magic.json")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     document = load_json(args.tables)

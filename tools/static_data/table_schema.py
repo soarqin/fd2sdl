@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 import struct
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -12,9 +13,16 @@ INTEGER_TYPES = {
     "uint16_t": (0, 65535), "int16_t": (-32768, 32767),
     "uint32_t": (0, 4294967295), "int32_t": (-2147483648, 2147483647),
     "int": (-2147483648, 2147483647),
+    "unsigned": (0, 4294967295),
 }
 STRUCT_TYPES = {
     "fd2_field_stage_music": ("uint8_t", "uint8_t"),
+    "fdps_terrain_modifier": ("int32_t", "int32_t"),
+    "fdps_cursor_offset": ("int8_t", "int8_t"),
+    "fdps_terrain_source": ("uint8_t",) * 3 + ("uint32_t",) * 3,
+    "fdps_cutscene": ("resource_name",) * 3,
+    "fdps_victory_script": ("uint8_t", "resource_name"),
+    "fdps_opening_condition": ("uint8_t", "uint8_t", "uint8_t", "uint16_t"),
     "fdps_field_turn_sequence": ("uint8_t",) * 8,
     "fdps_field_turn_script": ("uint8_t",) * 7,
     "fdps_field_turn_followup": ("uint8_t",) * 12,
@@ -63,7 +71,13 @@ def validate_values(values, dimensions, c_type):
         if not isinstance(values, list) or len(values) != len(fields):
             raise ValueError(f"{c_type}: wrong field count")
         for value, field in zip(values, fields):
-            integer(value, field)
+            validate_values(value, [], field)
+    elif c_type == "resource_name":
+        if not isinstance(values, str) or not re.fullmatch(r"[A-Z0-9_]{1,8}(?:\.[A-Z0-9]{1,3})?", values):
+            raise ValueError("invalid original resource name")
+    elif c_type == "SDL_Scancode":
+        if values not in ("UP", "DOWN", "LEFT", "RIGHT", "A"):
+            raise ValueError("unsupported village key")
     else:
         integer(values, c_type)
 
@@ -205,183 +219,7 @@ def stage(t):
 def attack(t):
     t.column("k_terrain_attack_percent", "terrain", "attack_percent")
     t.column("k_terrain_defense_percent", "terrain", "defense_percent")
-    t.column("k_fdps_extra_terrain_attack_percent", "fdps_extra_terrain", "attack_percent")
-    t.column("k_fdps_extra_terrain_defense_percent", "fdps_extra_terrain", "defense_percent")
     t.plain(critical_thresholds="k_critical_by_profile")
-
-
-def fdps_turn_events(t):
-    symbol = "k_fdps_field_turn_sequences"
-    t.rows(symbol, "sequences", "stage turn side event dialogue_before group dialogue_after result")
-    rows = t.values[symbol]
-    if len({tuple(row[:4]) for row in rows}) != len(rows) or any(
-            stage >= 30 or turn in (0, 255) or side not in (0, 1, 2) or
-            result not in (0, 1) or not (before or group or after or result)
-            for stage, turn, side, _, before, group, after, result in rows):
-        raise ValueError("invalid FDPS turn event sequence")
-    with_dialogue = {tuple(row[:4]) for row in rows if row[4] or row[6]}
-    with_focus = {tuple(row[:4]) for row in rows if not row[4] and row[5] and row[6]}
-    sequence_keys = {tuple(row[:4]) for row in rows}
-    symbol = "k_fdps_field_turn_scripts"
-    t.rows(symbol, "scripts", "stage turn side event script strategy_actor strategy_mode")
-    rows = t.values[symbol]
-    keys = {tuple(row[:4]) for row in rows}
-    if len(keys) != len(rows) or keys & sequence_keys or any(
-            stage >= 30 or turn in (0, 255) or side not in (0, 1, 2) or event == 255 or
-            not 1 <= script <= 99 or mode >= 16 or (actor >= 96 and (actor != 255 or mode))
-            for stage, turn, side, event, script, actor, mode in rows):
-        raise ValueError("invalid FDPS turn event script")
-    symbol = "k_fdps_field_turn_followups"
-    t.rows(symbol, "followups", "stage turn side event focus_slot focus_frames next_focus_slot next_focus_frames "
-           "release_first release_end "
-           "release_second_first release_second_end")
-    rows = t.values[symbol]
-    keys = {tuple(row[:4]) for row in rows}
-    if len(keys) != len(rows) or not keys <= with_dialogue or any(
-            (row[5] and (tuple(row[:4]) not in with_focus or row[4] >= 96)) or (not row[5] and row[4]) or
-            (row[7] and (not row[5] or row[6] >= 96)) or (not row[7] and row[6])
-            for row in rows):
-        raise ValueError("invalid FDPS turn event follow-up")
-    for _, _, _, _, _, focus_frames, _, _, first, end, second, second_end in rows:
-        second_valid = (second, second_end) == (0, 0) or (
-            0 <= second < second_end <= 96 and (end <= second or second_end <= first))
-        focus_only = focus_frames and (first, end, second, second_end) == (0, 0, 0, 0)
-        if not focus_only and (not 0 <= first < end <= 96 or not second_valid):
-            raise ValueError("invalid FDPS turn event AI slots")
-    symbol = "k_fdps_field_turn_steps"
-    t.rows(symbol, "steps", "stage turn side event group dialogue focus_x focus_y focus_frames "
-           "strategy_first strategy_end strategy_mode")
-    rows = t.values[symbol]
-    order = [tuple(row[:4]) for row in rows]
-    if order != sorted(order) or set(order) & (sequence_keys | {
-            tuple(row[:4]) for row in t.values["k_fdps_field_turn_scripts"]}):
-        raise ValueError("FDPS turn event steps must be contiguous with no other definition")
-    for stage, turn, side, event, group, dialogue, x, y, frames, first, end, mode in rows:
-        if (stage >= 30 or turn in (0, 255) or side not in (0, 1, 2) or event == 255 or
-                not (group or dialogue or frames or end) or (dialogue and frames) or
-                (not frames and (x or y)) or
-                (end and (not 0 <= first < end <= 96 or mode >= 16)) or
-                (not end and (first or mode))):
-            raise ValueError("invalid FDPS turn event step")
-    symbol = "k_fdps_field_arrival_sequences"
-    t.rows(symbol, "arrivals", "stage event state_byte dialogue group_before group_after "
-           "focus_x focus_y next_focus_x next_focus_y focus_frames latch_after_dialogue mover_sides "
-           "release_first release_end spawn_us")
-    rows = t.values[symbol]
-    if len({tuple(row[:2]) for row in rows}) != len(rows) or any(
-            stage >= 30 or event == 255 or state_byte >= 32 or not (before or after) or
-            (not dialogue and (after or frames or latch or end or spawn_us)) or
-            (not frames and (x or y or next_x or next_y)) or latch > 1 or not 1 <= sides <= 7 or
-            ((first, end) != (0, 0) and not 0 <= first < end <= 96) or (spawn_us and not before)
-            for stage, event, state_byte, dialogue, before, after, x, y, next_x, next_y, frames, latch, sides,
-            first, end, spawn_us in rows):
-        raise ValueError("invalid FDPS arrival event sequence")
-    sequence_keys = {tuple(row[:2]) for row in rows}
-    symbol = "k_fdps_field_arrival_strategies"
-    t.rows(symbol, "arrival_strategies", "stage event mover_side state_byte first end mode second_first second_end second_mode")
-    rows = t.values[symbol]
-    keys = {tuple(row[:2]) for row in rows}
-    if len(keys) != len(rows) or keys & sequence_keys or any(
-            stage >= 30 or event == 255 or side not in (0, 1, 2, 255) or
-            (state >= 32 and state != 255) or not 0 <= first < end <= 96 or mode >= 16 or
-            ((next_first, next_end, next_mode) != (0, 0, 0) and
-             (not end <= next_first < next_end <= 96 or next_mode >= 16))
-            for stage, event, side, state, first, end, mode, next_first, next_end, next_mode in rows):
-        raise ValueError("invalid FDPS arrival event strategy")
-    sequence_keys |= keys
-    symbol = "k_fdps_field_arrival_scripts"
-    t.rows(symbol, "arrival_scripts", "stage event state_byte script strategy_first strategy_end strategy_mode "
-           "goal_actor goal_x goal_y")
-    rows = t.values[symbol]
-    keys = {tuple(row[:2]) for row in rows}
-    if len(keys) != len(rows) or keys & sequence_keys or any(
-            stage >= 30 or event == 255 or state >= 32 or not 1 <= script <= 99 or
-            not 0 <= first < end <= 96 or mode >= 16 or goal >= 96 or first <= goal < end
-            for stage, event, state, script, first, end, mode, goal, _, _ in rows):
-        raise ValueError("invalid FDPS arrival event script")
-    sequence_keys |= keys
-    symbol = "k_fdps_field_arrival_departures"
-    t.rows(symbol, "arrival_departures", "stage event state_byte first end dialogue_first dialogue_split "
-           "dialogue_low dialogue_high reward_actor reward_two reward_three reward_four")
-    rows = t.values[symbol]
-    keys = {tuple(row[:2]) for row in rows}
-    if len(keys) != len(rows) or keys & sequence_keys or any(
-            stage >= 30 or event == 255 or state >= 32 or not 0 <= first < split < end <= 96 or
-            not 0 < dialogue <= dialogue + end - first <= min(low, high) or low == high or
-            reward >= 96 or first <= reward < end or 255 in (two, three, four)
-            for stage, event, state, first, end, dialogue, split, low, high, reward, two, three, four in rows):
-        raise ValueError("invalid FDPS arrival event departure")
-    fdps_landing_events(t, sequence_keys | keys)
-
-
-def fdps_landing_events(t, reserved):
-    rules = "k_fdps_field_landings"
-    steps = "k_fdps_field_landing_steps"
-    t.rows(rules, "landing_events", "stage event mode actor character sides turn_limit state_byte required_item "
-           "needs_space first end minimum_funds")
-    # 与 session.c 中的落点原语编号一致。JSON 保留操作名。
-    fields = {
-        "spawn": ("group",),
-        "focus": ("x", "y", "frames"),
-        "dialogue": ("fragment", "portrait", "cursor"),
-        "latch": ("state_byte",),
-        "exchange": ("remove_item", "grant_item"),
-        "strategy": ("first", "end", "mode"),
-        "show_last_actor": ("flags", "frames"),
-        "grant": ("item",),
-        "check_item": ("item", "missing_step"),
-        "jump": ("step",),
-        "choice": ("fragment", "portrait", "refused_step"),
-        "remove": ("item",),
-        "funds": ("amount", "debit"),
-        "refresh_stats": (),
-    }
-    names = tuple(fields)
-    t.bound.add(steps)
-    if t.reading:
-        rows = []
-        for i in range(t.extent(steps)):
-            op = t.field(("landing_steps", i, "op"))
-            opcode = names.index(op)
-            args = [t.field(("landing_steps", i, field)) for field in fields[op]]
-            rows.append([opcode, *args, *([0] * (3 - len(args)))])
-        t.values[steps] = rows
-    else:
-        for i, (op, a, b, c) in enumerate(t.values[steps]):
-            name = t.field(("landing_steps", i, "op"), names[op])
-            for field, value in zip(fields[name], (a, b, c)):
-                t.field(("landing_steps", i, field), value)
-    keys = set(reserved)
-    offset = 0
-    for stage, event, mode, actor, character, sides, last_turn, state, item, space, first, end, funds in t.values[rules]:
-        if (stage >= 30 or event == 255 or (stage, event) in keys or mode not in (0, 1) or
-                (actor != 255 and actor >= 96) or (character != 255 and character >= 96) or
-                not 1 <= sides <= 7 or last_turn == 255 or (state != 255 and state >= 32) or
-                space not in (0, 1) or not offset == first < end <= t.extent(steps)):
-            raise ValueError("invalid FDPS landing event")
-        keys.add((stage, event))
-        offset = end
-        for i, (op, a, b, c) in enumerate(t.values[steps][first:end], first):
-            valid = {
-                "spawn": 0 < a < 255 and b == c == 0,
-                "focus": a < 256 and c > 0,
-                "dialogue": 0 < a < 255 and b != 255 and c in (0, 1),
-                "latch": a == state < 32 and b == c == 0,
-                "exchange": a == item != 255 and b != 255 and a != b and c == 0,
-                "strategy": a < 96 and (b == 0 or a < b <= 96) and c < 16,
-                "show_last_actor": a == 1 and b > 0 and c == 0,
-                "grant": a < 255 and b == c == 0,
-                "check_item": a < 255 and i < b <= end and c == 0,
-                "jump": i < a <= end and b == c == 0,
-                "choice": mode == 1 and 0 < a < 255 and 0 < b < 255 and i < c <= end,
-                "remove": a < 255 and b == c == 0,
-                "funds": a > 0 and (b == 0 or (b == 1 and funds >= a)) and c == 0,
-                "refresh_stats": a == b == c == 0,
-            }[names[op]]
-            if not valid:
-                raise ValueError(f"invalid FDPS landing event {event} step {names[op]}")
-    if offset != t.extent(steps):
-        raise ValueError("unused FDPS landing steps")
 
 
 def preparation(t):
@@ -502,10 +340,6 @@ def field_game_effects(t):
     t.rows("k_field_quake_parameters", "earthquake", "x_offset_fp y_offset_fp step_fp")
 
 
-def fdps_village(t):
-    t.plain(revival_prices="k_fdps_revival_prices", church_glow_by_class="k_fdps_church_glow_by_class")
-
-
 def field_info(t):
     t.record("k_field_overview_condition_policy", "conditions", "fragment_base stage_stride defeat_offset")
     t.rows("k_field_overview_roster_rules", "roster_rules", "stage text_id absent_delta present_delta")
@@ -519,28 +353,36 @@ def runtime(t):
     t.plain(range_frames="k_field_range_sequence", auxiliary_color_by_side="k_field_auxiliary_side_colors")
 
 
-LAYOUTS = {layout.__name__: layout for layout in (attack, battle_animation, common_event, fdps_turn_events, fdps_village, field_audio,
+LAYOUTS = {layout.__name__: layout for layout in (attack, battle_animation, common_event, field_audio,
     field_background, field_game_effects, field_info, items, magic, magic_fx, movement, preparation,
     runtime, stage, unit_base)}
 
 
-def table_contracts():
-    return load_json(ROOT / "data/static/manifest.json")["table_contracts"]
+def table_contracts(game="fd2"):
+    return load_json(ROOT / "data/static" / game / "manifest.json")["table_contracts"]
+
+
+def table_game(stem):
+    return "fdps" if stem.startswith("fdps_") or stem == "attack_terrain" else "fd2"
 
 
 def project(stem, contracts, **data):
-    if stem not in LAYOUTS or not isinstance(contracts, dict):
+    function = LAYOUTS.get(stem)
+    if function is None and table_game(stem) == "fdps":
+        from fdps_layouts import LAYOUTS as fdps_layouts
+        function = fdps_layouts.get(stem)
+    if function is None or not isinstance(contracts, dict):
         raise ValueError(f"{stem}: unknown table layout")
     for symbol, shape in contracts.items():
         if (not isinstance(shape, dict) or set(shape) != {"c_type", "dimensions"} or
-                shape["c_type"] not in INTEGER_TYPES.keys() | STRUCT_TYPES.keys() or
+                shape["c_type"] not in INTEGER_TYPES.keys() | STRUCT_TYPES.keys() | {"SDL_Scancode", "resource_name"} or
                 not isinstance(shape["dimensions"], list) or not 1 <= len(shape["dimensions"]) <= 3 or
                 any(type(n) is not int or not 1 <= n <= 65536 for n in shape["dimensions"])):
             raise ValueError(f"{stem}/{symbol}: invalid table contract")
     layout = TableLayout(contracts, **data)
     try:
-        LAYOUTS[stem](layout)
-    except (KeyError, IndexError, struct.error) as error:
+        function(layout)
+    except (KeyError, IndexError, TypeError, struct.error) as error:
         raise ValueError(f"{stem}: incomplete table contract or source values: {error}") from error
     if layout.bound != contracts.keys() or layout.values.keys() != contracts.keys():
         raise ValueError(f"{stem}: table contract coverage differs from layout")
@@ -552,7 +394,7 @@ def project_tables(stem, document, contracts=None):
             document["schema_version"] != TABLE_SCHEMA_VERSION):
         raise ValueError(f"{stem}: expected table schema_version {TABLE_SCHEMA_VERSION}")
     if contracts is None:
-        contracts = table_contracts()[stem + ".json"]
+        contracts = table_contracts(table_game(stem))[stem + ".json"]
     try:
         layout = project(stem, contracts, document=document)
         if document != layout.document:
@@ -566,7 +408,7 @@ def project_tables(stem, document, contracts=None):
 
 def table_definition(stem, values, contracts=None):
     if contracts is None:
-        contracts = table_contracts()[stem + ".json"]
+        contracts = table_contracts(table_game(stem))[stem + ".json"]
     for symbol, shape in contracts.items():
         validate_values(values[symbol], shape["dimensions"], shape["c_type"])
     document = project(stem, contracts, values=values).document

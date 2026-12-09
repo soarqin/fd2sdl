@@ -100,7 +100,7 @@ def check_table(table: dict, spec: tuple, expected: bytes) -> None:
         raise ValueError(f"{name}: 原始字段／未知字节与原版不符")
 
 
-def verify(executable: Path, tables_dir: Path = ROOT / "data" / "static" / "tables") -> dict:
+def verify(executable: Path, tables_dir: Path = ROOT / "data" / "static" / "fd2" / "tables") -> dict:
     data = executable.read_bytes()
     checked = total = 0
     for stem, specs in TABLES.items():
@@ -154,7 +154,7 @@ def check_constructor_alias_views(unit_tables, stage_tables, expected):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
-    parser.add_argument("--tables-dir", type=Path, default=ROOT / "data" / "static" / "tables")
+    parser.add_argument("--tables-dir", type=Path, default=ROOT / "data" / "static" / "fd2" / "tables")
     args = parser.parse_args()
     try:
         print(json.dumps(verify(args.executable, args.tables_dir), ensure_ascii=False))

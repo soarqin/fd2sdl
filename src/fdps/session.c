@@ -20,6 +20,11 @@
 #include "opening.h"
 #include "profile.h"
 #include "fdps_village.inc"
+#include "fdps_battle.inc"
+#include "static_ids.h"
+#include "common/static_flow.h"
+#include "campaign_flows.inc"
+#include "field_turn_flows.inc"
 #include <SDL3/SDL.h>
 #include <inttypes.h>
 #include <limits.h>
@@ -33,7 +38,6 @@ enum { SPELL_SIDE_ENEMY, SPELL_SIDE_NON_ENEMY, SPELL_SIDE_NEUTRAL, SPELL_SIDE_PL
  * sub_11DA0 @0x11da0 列举落点，sub_11E50 @0x11e50 扫描最小射程及单位。 */
 enum { ROUTE_NEIGHBOR_NS = 7250, ROUTE_CLEAR_CELL_NS = 653, ROUTE_LIST_CELL_NS = 680,
        ROUTE_MIN_RANGE_CELL_NS = 1667, ROUTE_TARGET_SLOT_NS = 2800 };
-static const int route_dx[] = {1, 0, -1, 0}, route_dy[] = {0, 1, 0, -1};
 
 typedef struct {
     int previous;
@@ -1446,7 +1450,7 @@ struct field_physical_attack {
 static bool adjust_attack_stat(const fdps_resume_state *scene, fdps_saved_cell cell, unsigned job,
                                uint16_t value, bool attacking, int32_t *adjusted) {
     *adjusted = value;
-    if ((job >= 22 && job <= 24) || job == 31 || job == 37) return true;
+    if (fdps_has_id(terrain_exempt_classes, sizeof(terrain_exempt_classes), job)) return true;
     int32_t attack, defense;
     if (!fdps_resume_terrain_modifiers(scene, cell, &attack, &defense)) return false;
     *adjusted += (int32_t)value * (attacking ? attack : defense) / 100;
@@ -1673,8 +1677,8 @@ static unsigned roll_stat_strike(fdps_session *session, uint32_t *field_random, 
 static bool status_spell_immune(const fdps_saved_unit *unit) {
     /* sub_29080 @0x29080 在命中与未受同类状态之后检查职业和图标。 */
     const unsigned class_id = unit->class_id, icon = unit->icon_id;
-    return class_id == 25 || (class_id >= 33 && class_id <= 34) || (class_id >= 36 && class_id <= 38) ||
-           (icon >= 60 && icon <= 68);
+    return fdps_has_id(status_immune_classes, sizeof(status_immune_classes), class_id) ||
+           fdps_has_id(status_immune_icons, sizeof(status_immune_icons), icon);
 }
 
 /* sub_19F80 @0x19f80 在命中前投异常并查 sub_29080 @0x29080 的免疫。 */
@@ -1826,7 +1830,7 @@ bool fdps_session_roll_field_attack(fdps_session *session, fdps_field_attack_ste
 static bool field_experience(const fdps_session *session, const fdps_saved_unit *attacker,
                              const fdps_saved_unit *defender, unsigned damage, unsigned actor,
                              fdps_attack_animation *result) {
-    const unsigned limit = attacker->icon_id == 9 ? 99 : 40;
+    const unsigned limit = fdps_resume_level_limit(attacker->icon_id);
     if (attacker->side != FDPS_PLAYER_SIDE || defender->side != ENEMY_SIDE || !damage ||
         !fdps_save_unit_hp(attacker) || attacker->level >= limit) return true;
     const unsigned maximum = fdps_save_unit_max_hp(defender);
@@ -2134,27 +2138,49 @@ bool fdps_session_commit_final_victory(fdps_session *session, const fdps_field_l
     return true;
 }
 
-/* sub_3A2E0 @0x3a2e0 统计在场敌人；首关 sub_3A3B0 @0x3a3b0 优先处理同盟阵亡。 */
+static const fd2_static_flow *numbered_flow(const fd2_static_flow *flows, size_t count,
+                                           const char *kind, unsigned number) {
+    char id[32];
+    SDL_snprintf(id, sizeof(id), "%s.%u", kind, number);
+    return fd2_static_flow_find(flows, count, id);
+}
+
+static unsigned find_item_slot(const fdps_saved_unit *unit, unsigned id);
+
+static int campaign_query(const fdps_active_snapshot *snapshot, bool victory_latched,
+                          const char *kind, unsigned stage, int fallback) {
+    const fd2_static_flow *flow = numbered_flow(k_campaign_flows, FD2_CAMPAIGN_FLOW_COUNT, kind, stage);
+    if (!flow) return fallback;
+    int pc = flow->entry;
+    for (unsigned i = 0; i < flow->count; ++i) {
+        const fd2_static_flow_node *node = fd2_static_flow_at(flow, pc);
+        if (!node) break;
+        const int32_t *args = node->args;
+        bool yes;
+        if (!strcmp(node->op, "result")) return args[0];
+        if (!strcmp(node->op, "count_at_least")) yes = snapshot->header.actor_count >= args[0];
+        else if (!strcmp(node->op, "absent")) yes = (snapshot->actors[args[0]].flags & FDPS_SAVED_UNIT_ABSENT) != 0;
+        else if (!strcmp(node->op, "has_item"))
+            yes = find_item_slot(&snapshot->actors[args[0]], (unsigned)args[1]) != FDPS_SAVED_ITEM_SLOTS;
+        else if (!strcmp(node->op, "victory_latched")) yes = victory_latched;
+        else if (!strcmp(node->op, "enemies_remain")) {
+            yes = false;
+            for (unsigned slot = 0; slot < snapshot->header.actor_count; ++slot) {
+                const fdps_saved_unit *unit = &snapshot->actors[slot];
+                if (unit->side == ENEMY_SIDE && !(unit->flags & FDPS_SAVED_UNIT_ABSENT)) { yes = true; break; }
+            }
+        } else break;
+        pc = node->edges[yes ? FD2_FLOW_YES : FD2_FLOW_NO];
+    }
+    return fallback;
+}
+
+/* sub_3A3B0 @0x3a3b0、sub_3B8A0 @0x3b8a0、sub_3BA50 @0x3ba50 的结果优先级见 campaign.json。 */
 fdps_field_outcome fdps_session_field_outcome(const fdps_session *session) {
     if (session->field_event_defeat) return FDPS_FIELD_DEFEATED_BY_EVENT;
     const fdps_active_snapshot *snapshot = &session->active.snapshot;
-    if (snapshot->header.stage == 29 && snapshot->header.actor_count) {
-        /* sub_3BA50 @0x3ba50 可在提交结算后用主角倒地覆盖胜利结果。 */
-        if (snapshot->actors[0].flags & FDPS_SAVED_UNIT_ABSENT) return FDPS_FIELD_LEADER_FALLEN;
-        return session->final_victory ? FDPS_FIELD_WON : FDPS_FIELD_UNRESOLVED;
-    }
-    if (snapshot->header.stage == 26 && snapshot->header.actor_count > 12) {
-        /* sub_3B8A0 @0x3b8a0 只看守关单位槽 12，主角倒地优先。 */
-        if (snapshot->actors[0].flags & FDPS_SAVED_UNIT_ABSENT) return FDPS_FIELD_LEADER_FALLEN;
-        return snapshot->actors[12].flags & FDPS_SAVED_UNIT_ABSENT ? FDPS_FIELD_WON : FDPS_FIELD_UNRESOLVED;
-    }
-    if (snapshot->header.stage != 0 || snapshot->header.actor_count < 3) return FDPS_FIELD_UNRESOLVED;
-    if (snapshot->actors[2].flags & FDPS_SAVED_UNIT_ABSENT) return FDPS_FIELD_ALLY_FALLEN;
-    if (snapshot->actors[0].flags & FDPS_SAVED_UNIT_ABSENT) return FDPS_FIELD_LEADER_FALLEN;
-    for (unsigned i = 0; i < snapshot->header.actor_count; ++i)
-        if (snapshot->actors[i].side == ENEMY_SIDE && !(snapshot->actors[i].flags & FDPS_SAVED_UNIT_ABSENT))
-            return FDPS_FIELD_UNRESOLVED;
-    return FDPS_FIELD_WON;
+    return (fdps_field_outcome)campaign_query(snapshot, session->final_victory, "outcome",
+                                              snapshot->header.stage, FDPS_FIELD_UNRESOLVED);
 }
 
 /* sub_34520 @0x34520 在 sub_25240 返回的已用槽位中按物品编号查找。 */
@@ -2167,8 +2193,7 @@ static unsigned find_item_slot(const fdps_saved_unit *unit, unsigned id) {
 
 /* sub_3B8F0 @0x3b8f0 查询活动槽，两个条件都满足才进入 WINGA26。 */
 bool fdps_session_stage26_bad_ending(const fdps_active_snapshot *snapshot) {
-    return find_item_slot(&snapshot->actors[0], 179) == FDPS_SAVED_ITEM_SLOTS ||
-           find_item_slot(&snapshot->actors[3], 220) == FDPS_SAVED_ITEM_SLOTS;
+    return campaign_query(snapshot, false, "bad_ending", 26, 1) != 0;
 }
 
 /* sub_39E10 @0x39e10 将敌人生命值清零，调用 sub_1D6C0 播放剩余敌人的倒地。 */
@@ -2183,18 +2208,33 @@ bool fdps_session_prepare_victory(const fdps_session *session, fdps_active_snaps
     if (fdps_session_field_outcome(session) != FDPS_FIELD_WON)
         return SDL_SetError("The battle has not been won");
     fdps_active_snapshot next = session->active.snapshot;
-    if (next.header.stage == 26) {
-        if (!fdps_session_stage26_bad_ending(&next)) {
-            remove_item_slot(&next.actors[0], find_item_slot(&next.actors[0], 179));
-            remove_item_slot(&next.actors[3], find_item_slot(&next.actors[3], 220));
+    const fd2_static_flow *flow = numbered_flow(k_campaign_flows, FD2_CAMPAIGN_FLOW_COUNT, "prepare", next.header.stage);
+    if (!flow) return SDL_SetError("Missing victory flow for stage %u", (unsigned)next.header.stage);
+    int pc = flow->entry;
+    for (unsigned i = 0; i < flow->count; ++i) {
+        const fd2_static_flow_node *node = fd2_static_flow_at(flow, pc);
+        if (!node) break;
+        const int32_t *args = node->args;
+        unsigned port = FD2_FLOW_NEXT;
+        if (!strcmp(node->op, "end")) {
+            *result = next;
+            return true;
         }
-        *result = next;
-        return true;
+        if (!strcmp(node->op, "bad_ending"))
+            port = fdps_session_stage26_bad_ending(&next) ? FD2_FLOW_YES : FD2_FLOW_NO;
+        else if (!strcmp(node->op, "remove_item")) {
+            fdps_saved_unit *unit = &next.actors[args[0]];
+            unsigned slot = find_item_slot(unit, (unsigned)args[1]);
+            if (slot == FDPS_SAVED_ITEM_SLOTS) return SDL_SetError("Victory item missing");
+            remove_item_slot(unit, slot);
+        } else if (!strcmp(node->op, "learn_spell"))
+            next.actors[args[0]].learned_spells[args[1] / 8] |= (uint8_t)(1u << (args[1] % 8));
+        else if (!strcmp(node->op, "sync_roster")) {
+            if (!fdps_resume_sync_victory(session->disc, &next)) return false;
+        } else break;
+        pc = node->edges[port];
     }
-    if (next.header.stage == 0) next.actors[0].learned_spells[0] |= 1u;
-    if (!fdps_resume_sync_victory(session->disc, &next)) return false;
-    *result = next;
-    return true;
+    return SDL_SetError("Invalid victory flow for stage %u", (unsigned)next.header.stage);
 }
 
 /* sub_36BB0 @0x36bb0、sub_36F10 @0x36f10、sub_36F70 @0x36f70、sub_372D0 @0x372d0、sub_37730 @0x37730、sub_378F0 @0x378f0、
@@ -2696,122 +2736,105 @@ bool fdps_session_commit_field_ai_wait(fdps_session *session, fdps_field_event_a
     return fdps_session_commit_field_wait(session, &restored_hp);
 }
 
+/* sub_36D00 @0x36d00、sub_37250 @0x37250、sub_38020 @0x38020、sub_38110 @0x38110、
+ * sub_38150 @0x38150、sub_39550 @0x39550 的即时回合编排。MAP 仍决定触发的回合和阵营。 */
+static bool run_immediate_turn(fdps_session *session, uint8_t side, fdps_field_event_action *action) {
+    fdps_active_snapshot *snapshot = &session->active.snapshot;
+    unsigned turn = snapshot->header.turn;
+    const fd2_static_flow *flow = numbered_flow(k_field_turn_flows, FD2_FIELD_TURN_FLOW_COUNT,
+                                                "turn", (unsigned)action->code);
+    if (!flow) return SDL_SetError("Unconfirmed sequence for turn event %u (stage %u, turn %u, side %u)",
+                                   (unsigned)action->code, (unsigned)snapshot->header.stage, turn, (unsigned)side);
+    /* 即时图至多 254 个节点。先核对所选分支的槽位，增援成功后再按原顺序写回。 */
+    uint8_t releases[UINT8_MAX];
+    unsigned release_count = 0;
+    int pc = flow->entry;
+    for (unsigned i = 0; i < flow->count; ++i) {
+        const fd2_static_flow_node *node = fd2_static_flow_at(flow, pc);
+        if (!node) break;
+        const int32_t *args = node->args;
+        unsigned port = FD2_FLOW_NEXT;
+        if (!strcmp(node->op, "end")) {
+            for (unsigned j = 0; j < release_count; ++j) {
+                const int32_t *range = flow->nodes[releases[j]].args;
+                set_field_strategy(snapshot, (unsigned)range[0], (unsigned)range[1], 0);
+            }
+            return true;
+        }
+        if (!strcmp(node->op, "turn_is")) port = turn == (unsigned)args[0] ? FD2_FLOW_YES : FD2_FLOW_NO;
+        else if (!strcmp(node->op, "release")) {
+            if (snapshot->header.actor_count < args[1])
+                return SDL_SetError("Turn event %u requires actor slot %u", (unsigned)action->code, (unsigned)args[1] - 1);
+            releases[release_count++] = (uint8_t)pc;
+        } else if (!strcmp(node->op, "spawn_by_turn")) {
+            if (turn < (unsigned)args[0])
+                return SDL_SetError("Turn event %u requires turn %u or later", (unsigned)action->code, (unsigned)args[0]);
+            unsigned group = (turn - (unsigned)args[0]) / (unsigned)args[1];
+            if (!fdps_opening_spawn_field_group(session->disc, &session->active, group, 0)) return false;
+        } else if (!strcmp(node->op, "focus")) {
+            action->focus_cell = (fdps_saved_cell){(uint8_t)args[0], (uint8_t)args[1]};
+            action->focus_frames = (uint8_t)args[2];
+        } else break;
+        pc = node->edges[port];
+    }
+    return SDL_SetError("Invalid turn flow %u", (unsigned)action->code);
+}
+
+/* 按活动 MAP 的四个键选择一种已校验的定义，同一触发点只会匹配一种编排。 */
+static bool begin_field_turn(fdps_session *session, uint8_t side, fdps_field_event_action *action) {
+    const fdps_saved_active_header *header = &session->active.snapshot.header;
+    const unsigned code = (unsigned)action->code;
+    const fdps_field_turn_sequence *event = field_turn_sequence(header, side, code);
+    if (event) {
+        action->fragment = event->dialogue_before;
+        action->group = event->group;
+        action->fragment_after = event->dialogue_after;
+        action->result = event->result;
+        for (size_t i = 0; i < SDL_arraysize(k_fdps_field_turn_followups); ++i) {
+            const fdps_field_turn_followup *followup = &k_fdps_field_turn_followups[i];
+            if (followup->stage == header->stage && followup->turn == header->turn &&
+                followup->side == side && followup->event == code) {
+                action->followup = followup;
+                break;
+            }
+        }
+        return action->fragment || fdps_session_continue_field_event(session, action);
+    }
+    for (size_t i = 0; i < SDL_arraysize(k_fdps_field_turn_scripts); ++i) {
+        const fdps_field_turn_script *script = &k_fdps_field_turn_scripts[i];
+        if (script->stage != header->stage || script->turn != header->turn ||
+            script->side != side || script->event != code) continue;
+        if (script->strategy_actor != UINT8_MAX && script->strategy_actor >= header->actor_count)
+            return SDL_SetError("Turn event %u requires actor slot %u", code, (unsigned)script->strategy_actor);
+        action->script = script->script;
+        action->strategy_actor = script->strategy_actor;
+        action->strategy_mode = script->strategy_mode;
+        return true;
+    }
+    for (size_t i = 0; i < SDL_arraysize(k_fdps_field_turn_steps); ++i) {
+        const fdps_field_turn_step *step = &k_fdps_field_turn_steps[i];
+        if (step->stage != header->stage || step->turn != header->turn || step->side != side || step->event != code) {
+            if (action->turn_step) break;
+            continue;
+        }
+        if (step->strategy_end > header->actor_count)
+            return SDL_SetError("Turn event %u requires actor slot %u", code, (unsigned)step->strategy_end - 1);
+        if (!action->turn_step) action->turn_step = step;
+        action->turn_end = step + 1;
+    }
+    if (action->turn_step) return advance_field_turn_steps(session, action);
+    return run_immediate_turn(session, side, action);
+}
+
 /* sub_2E0C0 @0x2e0c0 依次比较活动 MAP 的 16 组回合、事件和阵营。 */
 bool fdps_session_next_field_event(fdps_session *session, uint8_t side, unsigned *next, fdps_field_event_action *action) {
-    fdps_active_snapshot *snapshot = &session->active.snapshot;
+    const fdps_active_snapshot *snapshot = &session->active.snapshot;
     unsigned i = *next;
     for (; i < 16; ++i) {
         const uint8_t *entry = snapshot->stage_metadata + 3 + 3 * i;
         if (entry[0] != snapshot->header.turn || entry[2] != side) continue;
         fdps_field_event_action selected = {.code = (fdps_field_event)entry[1]};
-        switch (entry[1]) {
-        case FDPS_FIELD_EVENT_RELEASE_AI: {
-            /* sub_36D00 @0x36d00 清除指定单位策略的低半字节。 */
-            const unsigned slots[] = {19, 20, 21, 17, 13, 8, 9};
-            if (snapshot->header.actor_count < 22) return SDL_SetError("Turn event 3 requires actor slot 21");
-            for (unsigned j = 0; j < SDL_arraysize(slots); ++j)
-                snapshot->actors[slots[j]].bytes_27_36[0x34 - 0x27] &= 0xf0u;
-            break;
-        }
-        case FDPS_FIELD_EVENT_RELEASE_AI_GROUP: /* sub_37250 @0x37250 */
-        case FDPS_FIELD_EVENT_RELEASE_AI_BY_TURN: { /* sub_38020 @0x38020 */
-            unsigned first = 4, end = 9;
-            if (entry[1] == FDPS_FIELD_EVENT_RELEASE_AI_BY_TURN) {
-                const bool early = snapshot->header.turn == 5;
-                first = early ? 25 : 10;
-                end = early ? 35 : 26;
-            }
-            if (snapshot->header.actor_count < end)
-                return SDL_SetError("Turn event %u requires actor slot %u", (unsigned)entry[1], end - 1);
-            /* 按槽位修改策略低半字节，包括已离场单位。 */
-            for (unsigned slot = first; slot < end; ++slot)
-                snapshot->actors[slot].bytes_27_36[0x34 - 0x27] &= 0xf0u;
-            break;
-        }
-        case FDPS_FIELD_EVENT_REINFORCE_SUCCESSIVE: /* sub_38110 @0x38110 */
-            if (snapshot->header.turn < 7) return SDL_SetError("Turn event 24 requires turn 7 or later");
-            if (!fdps_opening_spawn_field_group(session->disc, &session->active, snapshot->header.turn - 7, 0)) return false;
-            break;
-        case FDPS_FIELD_EVENT_REINFORCE_TURN: /* sub_38150 @0x38150 以当前回合作为模板组。 */
-            if (!fdps_opening_spawn_field_group(session->disc, &session->active, snapshot->header.turn, 0)) return false;
-            break;
-        case FDPS_FIELD_EVENT_STAGE_9_REINFORCEMENT:
-        case FDPS_FIELD_EVENT_STAGE_21_REINFORCEMENT:
-        case FDPS_FIELD_EVENT_STAGE_22_REINFORCEMENT: {
-            for (size_t j = 0; j < SDL_arraysize(k_fdps_field_turn_steps); ++j) {
-                const fdps_field_turn_step *step = &k_fdps_field_turn_steps[j];
-                if (step->stage != snapshot->header.stage || step->turn != entry[0] ||
-                    step->side != side || step->event != entry[1]) {
-                    if (selected.turn_step) break;
-                    continue;
-                }
-                if (!selected.turn_step) selected.turn_step = step;
-                selected.turn_end = step + 1;
-                if (step->strategy_end > snapshot->header.actor_count)
-                    return SDL_SetError("Turn event %u requires actor slot %u",
-                                        (unsigned)entry[1], (unsigned)step->strategy_end - 1);
-            }
-            if (!selected.turn_step)
-                return SDL_SetError("Unconfirmed sequence for turn event %u (stage %u, turn %u, side %u)",
-                                    (unsigned)entry[1], (unsigned)snapshot->header.stage,
-                                    (unsigned)entry[0], (unsigned)side);
-            if (!advance_field_turn_steps(session, &selected)) return false;
-            break;
-        }
-        case FDPS_FIELD_EVENT_REINFORCE_CHAIN:
-        case FDPS_FIELD_EVENT_REINFORCE_DEFEAT:
-        case FDPS_FIELD_EVENT_STAGE_3_REINFORCEMENT:
-        case FDPS_FIELD_EVENT_STAGE_7:
-        case FDPS_FIELD_EVENT_STAGE_8_REINFORCEMENT:
-        case FDPS_FIELD_EVENT_STAGE_10_REINFORCEMENT:
-        case FDPS_FIELD_EVENT_STAGE_13_REINFORCEMENT:
-        case FDPS_FIELD_EVENT_REINFORCE_DIALOGUE:
-        case FDPS_FIELD_EVENT_STAGE_25_RELEASE_AI:
-        case FDPS_FIELD_EVENT_STAGE_23_DIALOGUE: {
-            const fdps_field_turn_sequence *event = field_turn_sequence(&snapshot->header, side, entry[1]);
-            if (!event) {
-                for (size_t j = 0; j < SDL_arraysize(k_fdps_field_turn_scripts); ++j) {
-                    const fdps_field_turn_script *script = &k_fdps_field_turn_scripts[j];
-                    if (script->stage != snapshot->header.stage || script->turn != entry[0] ||
-                        script->side != side || script->event != entry[1]) continue;
-                    if (script->strategy_actor != UINT8_MAX && script->strategy_actor >= snapshot->header.actor_count)
-                        return SDL_SetError("Turn event %u requires actor slot %u",
-                                            (unsigned)entry[1], script->strategy_actor);
-                    selected.script = script->script;
-                    selected.strategy_actor = script->strategy_actor;
-                    selected.strategy_mode = script->strategy_mode;
-                    break;
-                }
-                if (!selected.script)
-                    return SDL_SetError("Unconfirmed sequence for turn event %u (stage %u, turn %u, side %u)",
-                                        (unsigned)entry[1], (unsigned)snapshot->header.stage,
-                                        (unsigned)entry[0], (unsigned)side);
-                break;
-            }
-            selected.fragment = event->dialogue_before;
-            selected.group = event->group;
-            selected.fragment_after = event->dialogue_after;
-            selected.result = event->result;
-            for (size_t j = 0; j < SDL_arraysize(k_fdps_field_turn_followups); ++j) {
-                const fdps_field_turn_followup *followup = &k_fdps_field_turn_followups[j];
-                if (followup->stage == event->stage && followup->turn == event->turn &&
-                    followup->side == event->side && followup->event == event->event) {
-                    selected.followup = followup;
-                    break;
-                }
-            }
-            if (!selected.fragment && !fdps_session_continue_field_event(session, &selected)) return false;
-            break;
-        }
-        case FDPS_FIELD_EVENT_REINFORCE_FOCUS: /* sub_39550 @0x39550 */
-            if (!fdps_opening_spawn_field_group(session->disc, &session->active, snapshot->header.turn / 2, 0)) return false;
-            selected.focus_cell = (fdps_saved_cell){12, 0};
-            selected.focus_frames = 12;
-            break;
-        default:
-            return SDL_SetError("Original turn event %u needs a handler (turn %u, side %u)",
-                                (unsigned)entry[1], (unsigned)entry[0], (unsigned)side);
-        }
+        if (!begin_field_turn(session, side, &selected)) return false;
         *next = i + 1;
         *action = selected;
         return true;
@@ -2976,7 +2999,7 @@ static unsigned field_spell_target_score(unsigned id, int power, const fdps_save
     }
     /* sub_12550 @0x12550 让地震系列忽略这些职业。 */
     const unsigned job = unit->class_id;
-    if ((id == 10 || id == 11) && (job == 22 || job == 23 || job == 24 || job == 31 || job == 37)) return 0;
+    if ((id == 10 || id == 11) && fdps_has_id(terrain_exempt_classes, sizeof(terrain_exempt_classes), job)) return 0;
     const unsigned score = (int16_t)fdps_save_unit_hp(unit) < power ? 24u : 8u;
     return unit->character_id ? score : score * 3 / 2;
 }
@@ -3043,11 +3066,11 @@ bool fdps_session_score_field_spell(const fdps_session *session, unsigned index,
 
 /* sub_1A4C0 @0x1a4c0 的普通伤害分支使用 B、L、E 三段 SAF。 */
 static bool spell_always_on_map(unsigned id) {
-    return (id >= 14 && id <= 19) || id == 22 || id == 24;
+    return fdps_has_id(map_spells, sizeof(map_spells), id);
 }
 
 static bool field_spell_supported(unsigned id, unsigned area) {
-    return ((id <= 9 || id == 12 || id == 23 || id == 25 || id == 32 || id == 37) && area <= 3) ||
+    return (area <= 3 && fdps_has_id(damage_spells, sizeof(damage_spells), id)) ||
            spell_always_on_map(id);
 }
 
@@ -3188,7 +3211,7 @@ bool fdps_session_roll_field_spell_hit(fdps_session *session, unsigned target, u
 uint8_t fdps_session_field_spell_experience(const fdps_session *session) {
     const fdps_saved_unit *caster = fdps_session_route_actor(session);
     if (!caster || !fdps_session_field_spell(session) || caster->side != FDPS_PLAYER_SIDE ||
-        caster->level >= (caster->icon_id == 9 ? 99u : 40u)) return 0;
+        caster->level >= fdps_resume_level_limit(caster->icon_id)) return 0;
     /* sub_27C20 @0x280e6 在奖励演出前按法师等级折算累计值。 */
     const unsigned divisor = caster->level + (caster->icon_id > 8 ? 30u : 0u);
     return divisor ? (uint8_t)SDL_min(99u, session->route->field_spell->experience / divisor) : 0;

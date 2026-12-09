@@ -193,7 +193,7 @@ include(CMake/NativeTests.cmake)
 
 add_test(NAME static_data_generated COMMAND ${Python3_EXECUTABLE} -B
     "${PROJECT_SOURCE_DIR}/tools/static_data/generate.py" --root "${PROJECT_SOURCE_DIR}"
-    --output "${FD2_STATIC_INCLUDE_ROOT}/static_data" --check)
+    --output "${fd2_data_dir}" --check)
 add_test(NAME tool_regressions COMMAND ${Python3_EXECUTABLE} -B -m unittest discover
     -s "${PROJECT_SOURCE_DIR}/tools/tests")
 set_tests_properties(tool_regressions PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 120)

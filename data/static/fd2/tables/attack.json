@@ -8,9 +8,6 @@
     {"attack_percent": -5, "defense_percent": -5},
     {"attack_percent": 0, "defense_percent": 0}
   ],
-  "fdps_extra_terrain": [
-    {"attack_percent": 0, "defense_percent": 0}
-  ],
   "critical_thresholds": [
     5,
     3,

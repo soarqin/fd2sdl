@@ -185,7 +185,7 @@ Game 继续拥有详情 frame 0 与当前页。frame 3 是本次 Play modal 的�
 
 ### 9.1 冷图、原语与现有 owner
 
-[`common_event.json`](../../data/static/flows/common_event.json)登记47个有限操作、15个机制图和115节点。图决定条件、分支、写入顺序、等待、取消和错误出口；[`field_common_event_flow.h`](../../src/fd2/field_common_event_flow.h)提供只读查询与单步领域操作，[`field_common_event_runtime.h`](../../src/fd2/field_common_event_runtime.h)推进实际 Game 的有限续态。它们不引入通用 VM、事件总线或另一套队伍／RNG／存档状态。
+[`common_event.json`](../../data/static/fd2/flows/common_event.json)登记47个有限操作、15个机制图和115节点。图决定条件、分支、写入顺序、等待、取消和错误出口；[`field_common_event_flow.h`](../../src/fd2/field_common_event_flow.h)提供只读查询与单步领域操作，[`field_common_event_runtime.h`](../../src/fd2/field_common_event_runtime.h)推进实际 Game 的有限续态。它们不引入通用 VM、事件总线或另一套队伍／RNG／存档状态。
 
 | 机制 | 原来源及有效域 | 执行合同 |
 |---|---|---|
@@ -238,14 +238,14 @@ Play在正式资源入口注册只读preflight，主循环和progress modal均�
 Windows PowerShell 的本轮复现形式如下；输出必须选新文件，不能覆盖已有收据：
 
 ```powershell
-uv run --no-project --with unicorn python tools/ida/verify_fd2_special_cell.py --image E:/Projects/fd2sdl/tools/fd2_le_relocated_relbase.bin --readset build/g1/ida/preparation/scope-callee-closure.json --original original_game --cold data/static/flows/loot.json --output build/g4/special-cell-rerun.json
+uv run --no-project --with unicorn python tools/ida/verify_fd2_special_cell.py --image E:/Projects/fd2sdl/tools/fd2_le_relocated_relbase.bin --readset build/g1/ida/preparation/scope-callee-closure.json --original original_game --cold data/static/fd2/flows/loot.json --output build/g4/special-cell-rerun.json
 python -m unittest tools.tests.test_special_cell_source -v
 ```
 
 Linux Bash 参数相同，镜像替换为本机只读路径；以下仅为兼容说明，本轮未执行：
 
 ```bash
-uv run --no-project --with unicorn python tools/ida/verify_fd2_special_cell.py --image /path/to/fd2_le_relocated_relbase.bin --readset build/g1/ida/preparation/scope-callee-closure.json --original original_game --cold data/static/flows/loot.json --output build/g4/special-cell-rerun.json
+uv run --no-project --with unicorn python tools/ida/verify_fd2_special_cell.py --image /path/to/fd2_le_relocated_relbase.bin --readset build/g1/ida/preparation/scope-callee-closure.json --original original_game --cold data/static/fd2/flows/loot.json --output build/g4/special-cell-rerun.json
 python3 -m unittest tools.tests.test_special_cell_source -v
 ```
 

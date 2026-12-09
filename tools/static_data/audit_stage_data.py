@@ -664,7 +664,7 @@ def require_supported(report):
         raise ValueError(f"unknown/unopened semantics, potential turn255 matches or unresolved references in stages {failed}; structural success is not support")
 
 
-def audit(original, definitions=ROOT / "data/static", ida_directory=ROOT / "docs/generated/ida-canonical", stages=None):
+def audit(original, definitions=ROOT / "data/static/fd2", ida_directory=ROOT / "docs/generated/ida-canonical", stages=None):
     sources = {name: (original / name).read_bytes() for name in SOURCE_HASHES}
     for name, raw in sources.items():
         if digest(raw) != SOURCE_HASHES[name]: raise ValueError(f"{name}: source identity mismatch")
@@ -713,7 +713,7 @@ def audit(original, definitions=ROOT / "data/static", ida_directory=ROOT / "docs
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--original", type=Path, default=ROOT / "original_game")
-    parser.add_argument("--definitions", type=Path, default=ROOT / "data/static")
+    parser.add_argument("--definitions", type=Path, default=ROOT / "data/static/fd2")
     parser.add_argument("--ida-evidence", type=Path, default=ROOT / "docs/generated/ida-canonical")
     parser.add_argument("--stage", type=int, action="append")
     parser.add_argument("--output", type=Path, required=True)

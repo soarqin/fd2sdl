@@ -94,7 +94,7 @@ class ReleasePackageTest(unittest.TestCase):
         self.assertIn("source/src/platform/windows/files.c", paths)
         self.assertIn("source/src/third_party/nukedopl3.c", paths)
         self.assertIn("source/src/third_party/LICENSE.nukedopl3", paths)
-        self.assertIn("source/data/static/manifest.json", paths)
+        self.assertIn("source/data/static/fd2/manifest.json", paths)
         self.assertIn("source/tools/static_data/generate.py", paths)
         self.assertIn("source/tools/static_data/table_schema.py", paths)
         self.assertIn("source/CMakeLists.txt", paths)
@@ -277,10 +277,13 @@ class ReleasePackageTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             release._rebuild("lib/cmake/SDL3", "Visual Studio 18 2026'; unsafe", "fd2sdl")
 
-    def test_fdps_required_source_includes_all_fdps_static_tables(self):
-        for table in ("data/static/tables/attack.json", "data/static/tables/fdps_turn_events.json",
-                      "data/static/tables/fdps_village.json"):
-            self.assertIn(table, release.FDPS_REQUIRED_SOURCE)
+    def test_each_game_packages_exactly_its_own_definitions(self):
+        root = Path(__file__).resolve().parents[2]
+        for game, target in (("fd2", "fd2sdl"), ("fdps", "fdpssdl")):
+            with self.subTest(target=target):
+                expected = {p.relative_to(root).as_posix() for p in (root / "data/static" / game).rglob("*.json")}
+                actual = {r["path"] for r in release.source_inventory(root, target) if r["path"].startswith("data/")}
+                self.assertEqual(actual, expected)
 
     def test_each_game_packages_its_own_changelog(self):
         for name in release.FDPS_REQUIRED_SOURCE - release.REQUIRED_SOURCE:

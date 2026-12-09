@@ -13,13 +13,13 @@ import generate as generator
 
 
 def read_script_ids():
-    return generator.read_movement_scripts(generator.load_json(ROOT / "data/static/tables/movement_scripts.json")).keys()
+    return generator.read_movement_scripts(generator.load_json(ROOT / "data/static/fd2/tables/movement_scripts.json")).keys()
 
 
 class StaticFlowTest(unittest.TestCase):
     def test_source_capability_requires_exact_entry_victory_and_result_owner_bindings(self):
-        manifest = generator.load_json(ROOT / "data/static/manifest.json")
-        docs = {p.name: generator.load_json(p) for p in (ROOT / "data/static/flows").glob("*.json")}
+        manifest = generator.load_json(ROOT / "data/static/fd2/manifest.json")
+        docs = {p.name: generator.load_json(p) for p in (ROOT / "data/static/fd2/flows").glob("*.json")}
         scripts = read_script_ids()
 
         def check(current):
@@ -119,7 +119,7 @@ class StaticFlowTest(unittest.TestCase):
         generator.validate_flows(data)
 
     def test_real_current_flows_are_valid(self):
-        files = list((ROOT / "data/static/flows").glob("*.json"))
+        files = list((ROOT / "data/static/fd2/flows").glob("*.json"))
         self.assertTrue(files)
         for path in files:
             with self.subTest(path=path.name):
@@ -146,8 +146,8 @@ class StaticFlowTest(unittest.TestCase):
     def test_real_flow_accepts_new_binding_and_rejects_global_collision(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name) / "root"
-            shutil.copytree(ROOT / "data/static", root / "data/static")
-            path = root / "data/static/flows/common_event.json"
+            shutil.copytree(ROOT / "data/static/fd2", root / "data/static/fd2")
+            path = root / "data/static/fd2/flows/common_event.json"
             data = generator.load_json(path)
             data["bindings"]["stage.001.action.042"] = "common.legacy.action.006"
             path.write_text(json.dumps(data), encoding="utf-8")
@@ -165,8 +165,8 @@ class StaticFlowTest(unittest.TestCase):
             self.assertEqual(before, {p.name: p.read_bytes() for p in output.iterdir()})
 
     def test_loot_contract_requires_logic_view_but_accepts_default_and_both(self):
-        document = generator.load_json(ROOT / "data/static/flows/loot.json")
-        contract = generator.load_json(ROOT / "data/static/manifest.json")["flow_contracts"]["loot.json"]
+        document = generator.load_json(ROOT / "data/static/fd2/flows/loot.json")
+        contract = generator.load_json(ROOT / "data/static/fd2/manifest.json")["flow_contracts"]["loot.json"]
         for flow_index in range(len(document["flows"])):
             for views in (None, ["logic"], ["logic", "present"], ["present"]):
                 data = copy.deepcopy(document)
@@ -184,8 +184,8 @@ class StaticFlowTest(unittest.TestCase):
                         generator.validate_flow_contract(data, contract, set(), generator.flow_index(data))
 
     def test_external_node_labels_reject_synchronized_renames_but_allow_internal_rename(self):
-        original = generator.load_json(ROOT / "data/static/flows/loot.json")
-        contract = generator.load_json(ROOT / "data/static/manifest.json")["flow_contracts"]["loot.json"]
+        original = generator.load_json(ROOT / "data/static/fd2/flows/loot.json")
+        contract = generator.load_json(ROOT / "data/static/fd2/manifest.json")["flow_contracts"]["loot.json"]
         labels = ("preflight.drop", "preflight.cell", "cell.begin", "drop.begin", "finish.common")
         self.assertCountEqual(contract["required_labels"]["loot"], labels)
         for old in (*labels, "preflight.cell.ask421"):
@@ -210,8 +210,8 @@ class StaticFlowTest(unittest.TestCase):
                     generator.validate_flow_contract(data, contract, set(), generator.flow_index(data))
 
     def test_required_node_label_contract_is_optional_and_strict(self):
-        document = generator.load_json(ROOT / "data/static/flows/loot.json")
-        contract = generator.load_json(ROOT / "data/static/manifest.json")["flow_contracts"]["loot.json"]
+        document = generator.load_json(ROOT / "data/static/fd2/flows/loot.json")
+        contract = generator.load_json(ROOT / "data/static/fd2/manifest.json")["flow_contracts"]["loot.json"]
         legacy = copy.deepcopy(contract)
         del legacy["required_labels"]
         generator.validate_flow_contract(document, legacy, set(), generator.flow_index(document))
@@ -223,8 +223,8 @@ class StaticFlowTest(unittest.TestCase):
             generator.validate_flow_contract(document, dict(contract, unknown_field=1), set(), generator.flow_index(document))
 
     def test_game_initialization_view_matches_its_consumer(self):
-        document = generator.load_json(ROOT / "data/static/flows/scene.json")
-        contract = generator.load_json(ROOT / "data/static/manifest.json")["flow_contracts"]["scene.json"]
+        document = generator.load_json(ROOT / "data/static/fd2/flows/scene.json")
+        contract = generator.load_json(ROOT / "data/static/fd2/manifest.json")["flow_contracts"]["scene.json"]
         scripts = read_script_ids()
 
         def check(data):
@@ -249,8 +249,8 @@ class StaticFlowTest(unittest.TestCase):
             check(bad)
 
     def test_consumer_contract_rejects_missing_runtime_flow_bad_ports_and_references(self):
-        manifest = generator.load_json(ROOT / "data/static/manifest.json")
-        docs = {p.name: generator.load_json(p) for p in (ROOT / "data/static/flows").glob("*.json")}
+        manifest = generator.load_json(ROOT / "data/static/fd2/manifest.json")
+        docs = {p.name: generator.load_json(p) for p in (ROOT / "data/static/fd2/flows").glob("*.json")}
         all_flows = {identity: flow for d in docs.values() for identity, flow in generator.flow_index(d).items()}
         scripts = read_script_ids()
         for name, original in docs.items():

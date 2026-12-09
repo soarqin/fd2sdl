@@ -80,6 +80,7 @@ bool fdps_resume_refresh_combat_stats(const fdps_disc *disc, fdps_saved_unit *un
 /* 共用一个装备表重算候选记录。失败时由调用方丢弃这些候选。 */
 bool fdps_resume_refresh_combat_stats_batch(const fdps_disc *disc, fdps_saved_unit *units, unsigned count);
 /* 自定义升级使用图标对应行的五项成长下限。失败保留单位。 */
+unsigned fdps_resume_level_limit(unsigned icon);
 bool fdps_resume_grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool learn_spells,
                             fd_growth_mode mode);
 bool fdps_resume_field_experience(const fdps_disc *disc, fdps_saved_unit *unit, unsigned amount, uint32_t *random,

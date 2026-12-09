@@ -1,4 +1,6 @@
-include(CMake/StaticData.cmake)
+fd_generate_static_data(fd2)
+get_filename_component(fd2_data_parent "${fd2_data_dir}" DIRECTORY)
+include_directories("${CMAKE_CURRENT_BINARY_DIR}/generated" "${fd2_data_parent}")
 
 if(EMSCRIPTEN)
     set(fd2_platform web)

@@ -27,8 +27,8 @@ Start with the documented commands. For past work, use the recorded revision and
 
 - Reuse existing interfaces. Use English identifiers and Chinese comments in game code. Cite the reverse-engineering basis in the source header, for example `/* ANI/AFM：复现 animation_play @0x20421（原登记 FUN_0001db69）。 */`
 - Keep logic separate from presentation. Preserve state and resource ownership, RNG order and commit boundaries. Preserve unknown original bytes when reading and writing game data. Derive formats and rules from original code, data or runtime evidence, and keep captured defaults within their proven scope.
-- Edit cold definitions in `data/static/` and let CMake generate the `.inc` files. Keep triggers, branches, waits, cancellation and ordering in event graphs. Use C for bounded domain operations at the existing commit boundaries. Inventory, flags, selection and execution cursors stay with their runtime owners.
-- Reuse definitions and bindings for confirmed event combinations. Reject undecoded cases. Maintain source records and the [consumer contracts](data/static/manifest.json). Validate decoded references and verify original bytes independently of generator checks.
+- Edit each game's cold definitions in `data/static/fd2/` or `data/static/fdps/` and let CMake generate that game's `.inc` files. Keep triggers, branches, waits, cancellation and ordering in event graphs. Use C for bounded domain operations at the existing commit boundaries. Inventory, flags, selection and execution cursors stay with their runtime owners.
+- Reuse definitions and bindings for confirmed event combinations. Reject undecoded cases. Maintain source records and the consumer contracts for [FD2](data/static/fd2/manifest.json) and [FDPS](data/static/fdps/manifest.json). Validate decoded references and verify original bytes independently of generator checks.
 
 ## Build and verification
 

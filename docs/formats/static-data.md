@@ -1,6 +1,8 @@
 # 静态数据与 Mod 制作
 
-在 `data/static/` 中可以调整物品、单位、法术、关卡参数和事件流程。CMake 在构建时把这些 JSON 编译进游戏，修改后用新构建的可执行文件测试。地图网格、单位模板、放置、台词和媒体资源通过原有 DAT 文件加载，存档通过 SAV 文件读取。相关布局见[游戏资源与存档格式](data-formats.md)。
+在 `data/static/fd2/` 中可以调整物品、单位、法术、关卡参数和事件流程。CMake 在构建时把这些 JSON 编译进游戏，修改后用新构建的可执行文件测试。地图网格、单位模板、放置、台词和媒体资源通过原有 DAT 文件加载，存档通过 SAV 文件读取。相关布局见[游戏资源与存档格式](data-formats.md)。
+
+FDPSSDL 使用独立的 `data/static/fdps/` 定义。地形攻防、画面参数、村庄服务及已确认的回合与胜负流程按本作的清单生成。目录和验证命令见 [FDPSSDL 冷定义](../tools/static-data.md#fdpssdl-冷定义)。
 
 ## 修改和构建
 
@@ -28,33 +30,33 @@ cmake --build build/linux-mod --parallel
 
 ## 按用途找文件
 
-下表路径相对于 `data/static/`。`tables/` 的记录按 ID 或数组索引读取，`flows/` 提供可分支的流程。同名文件各有独立用途。
+下表路径相对于 `data/static/fd2/`。`tables/` 的记录按 ID 或数组索引读取，`flows/` 提供可分支的流程。同名文件各有独立用途。
 
 | 文件 | 可修改的内容 |
 |---|---|
-| [`tables/items.json`](../../data/static/tables/items.json) | 物品和装备记录、职业装备许可 |
-| [`tables/unit_base.json`](../../data/static/tables/unit_base.json) | 玩家与敌军基础、成长、法术学习 |
-| [`tables/magic.json`](../../data/static/tables/magic.json) | 法术记录、职业伤害倍率、地图施法分派参数 |
-| [`tables/movement.json`](../../data/static/tables/movement.json) | 移动与普通范围传播的地形成本 |
-| [`tables/attack.json`](../../data/static/tables/attack.json) | 地形攻防百分比和各职业的基础暴击阈值 |
-| [`tables/stage.json`](../../data/static/tables/stage.json) | 城镇类型、隐藏店热键及商品、关卡音乐 |
-| [`tables/preparation.json`](../../data/static/tables/preparation.json) | NoTown、复活费、转职、准备界面布局、服务资源和提示 |
-| [`tables/movement_scripts.json`](../../data/static/tables/movement_scripts.json) | 事件中的成组移动、转向和等待 |
-| [`tables/common_event.json`](../../data/static/tables/common_event.json) | 共用事件的格子物品映射和嵌套掉落描述符 |
-| [`tables/battle_animation.json`](../../data/static/tables/battle_animation.json) | 战斗演出用的颜色、抖动、资源索引、帧数、音效和时序 |
-| [`tables/magic_fx.json`](../../data/static/tables/magic_fx.json) | 法术演出用的动画片段、音效 bank、位置偏移和生成参数 |
-| [`tables/field_audio.json`](../../data/static/tables/field_audio.json) | 战场脚步类别和 cue 对应的声音 |
-| [`tables/field_background.json`](../../data/static/tables/field_background.json) | 按关卡配置的底图、波纹偏移、滚动初值 |
-| [`tables/field_game_effects.json`](../../data/static/tables/field_game_effects.json) | 三组地震定点参数 `x_offset_fp`、`y_offset_fp`、`step_fp` |
-| [`tables/field_info.json`](../../data/static/tables/field_info.json) | 战场总览显示的胜负条件文本 |
-| [`tables/runtime.json`](../../data/static/tables/runtime.json) | 战场范围动画帧序列、辅助提示的阵营色基值 |
-| [`flows/`](../../data/static/flows) | 开场、关卡、奖励、掉落、施法、准备和交互流程。见[流程结构](#流程结构) |
+| [`tables/items.json`](../../data/static/fd2/tables/items.json) | 物品和装备记录、职业装备许可 |
+| [`tables/unit_base.json`](../../data/static/fd2/tables/unit_base.json) | 玩家与敌军基础、成长、法术学习 |
+| [`tables/magic.json`](../../data/static/fd2/tables/magic.json) | 法术记录、职业伤害倍率、地图施法分派参数 |
+| [`tables/movement.json`](../../data/static/fd2/tables/movement.json) | 移动与普通范围传播的地形成本 |
+| [`tables/attack.json`](../../data/static/fd2/tables/attack.json) | 地形攻防百分比和各职业的基础暴击阈值 |
+| [`tables/stage.json`](../../data/static/fd2/tables/stage.json) | 城镇类型、隐藏店热键及商品、关卡音乐 |
+| [`tables/preparation.json`](../../data/static/fd2/tables/preparation.json) | NoTown、复活费、转职、准备界面布局、服务资源和提示 |
+| [`tables/movement_scripts.json`](../../data/static/fd2/tables/movement_scripts.json) | 事件中的成组移动、转向和等待 |
+| [`tables/common_event.json`](../../data/static/fd2/tables/common_event.json) | 共用事件的格子物品映射和嵌套掉落描述符 |
+| [`tables/battle_animation.json`](../../data/static/fd2/tables/battle_animation.json) | 战斗演出用的颜色、抖动、资源索引、帧数、音效和时序 |
+| [`tables/magic_fx.json`](../../data/static/fd2/tables/magic_fx.json) | 法术演出用的动画片段、音效 bank、位置偏移和生成参数 |
+| [`tables/field_audio.json`](../../data/static/fd2/tables/field_audio.json) | 战场脚步类别和 cue 对应的声音 |
+| [`tables/field_background.json`](../../data/static/fd2/tables/field_background.json) | 按关卡配置的底图、波纹偏移、滚动初值 |
+| [`tables/field_game_effects.json`](../../data/static/fd2/tables/field_game_effects.json) | 三组地震定点参数 `x_offset_fp`、`y_offset_fp`、`step_fp` |
+| [`tables/field_info.json`](../../data/static/fd2/tables/field_info.json) | 战场总览显示的胜负条件文本 |
+| [`tables/runtime.json`](../../data/static/fd2/tables/runtime.json) | 战场范围动画帧序列、辅助提示的阵营色基值 |
+| [`flows/`](../../data/static/fd2/flows) | 开场、关卡、奖励、掉落、施法、准备和交互流程。见[流程结构](#流程结构) |
 
 ## 普通冷表
 
 `tables/` 下的文件使用 `schema_version: 3`，根对象直接保存具名集合或参数。按 ID 查找的集合用十进制字符串作键，例如 `items["52"]`、`spells["17"]`、`stages["1"]`。键的书写顺序不影响 ID。相同含义的成本、帧序列、库存槽等按顺序写成数组，数组索引参与运行时查找。
 
-生成器按 [`table_schema.py`](../../tools/static_data/table_schema.py) 中的字段映射读取 JSON，按 [`manifest.json`](../../data/static/manifest.json) 的 `table_contracts` 检查冷表投影的类型和尺寸。带 `unknown_` 前缀的字段保留原值，后缀是十六进制字节偏移。需要核对或重新导出默认值时，见[从原版 FD2.EXE 导出冷表](../tools/static-data.md#从原版-fd2exe-导出冷表)。
+生成器按 [`table_schema.py`](../../tools/static_data/table_schema.py) 中的字段映射读取 JSON，按 [`manifest.json`](../../data/static/fd2/manifest.json) 的 `table_contracts` 检查冷表投影的类型和尺寸。带 `unknown_` 前缀的字段保留原值，后缀是十六进制字节偏移。需要核对或重新导出默认值时，见[从原版 FD2.EXE 导出冷表](../tools/static-data.md#从原版-fd2exe-导出冷表)。
 
 ### 物品和装备
 

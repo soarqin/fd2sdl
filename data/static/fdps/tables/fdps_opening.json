@@ -1,0 +1,13 @@
+{
+  "schema_version": 3,
+  "scenes": {"new_game": "ICON00.DAT", "epilogue": "GOODEND.DAT"},
+  "victory_scripts": [
+    {"stage": 0, "script": "WIN00.DAT"},
+    {"stage": 29, "script": "WIN29.DAT"}
+  ],
+  "stage26_scripts": {"bad": "WIN26.DAT", "good": "WINGA26.DAT"},
+  "opening_conditions": [
+    {"stage": 0, "actor": 2, "poison_turns": 11, "hp": 100}
+  ],
+  "stage26_bonus": {"actor": 3, "repetitions": 10, "experience": 99}
+}

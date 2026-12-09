@@ -63,6 +63,10 @@ foreach(disc IN ITEMS 1 2)
     endif()
 endforeach()
 
+add_test(NAME fdps_original_static_data COMMAND ${Python3_EXECUTABLE} -B
+    "${PROJECT_SOURCE_DIR}/tools/fdps/verify_static_data.py" "${FDPSSDL_ORIGINAL_INSTALL}/FDPS.EXE")
+set_tests_properties(fdps_original_static_data PROPERTIES LABELS "original-resources" TIMEOUT 30)
+
 add_executable(fdps_opening_reference_test tests/fdps/fdps_opening_test.c)
 target_link_libraries(fdps_opening_reference_test PRIVATE fdps_app fd_vga_core)
 add_test(NAME fdps_original_opening COMMAND fdps_opening_reference_test

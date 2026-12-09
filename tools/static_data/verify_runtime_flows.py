@@ -368,7 +368,7 @@ def verify(exe,document):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--root',type=Path,default=Path(__file__).resolve().parents[2]);parser.add_argument('--output',type=Path)
-    args=parser.parse_args();result=verify((args.root/'original_game/FD2.EXE').read_bytes(),json.loads((args.root/'data/static/flows/runtime.json').read_text(encoding='utf-8')))
+    args=parser.parse_args();result=verify((args.root/'original_game/FD2.EXE').read_bytes(),json.loads((args.root/'data/static/fd2/flows/runtime.json').read_text(encoding='utf-8')))
     rendered=json.dumps(result,ensure_ascii=False,indent=2)+'\n'
     if args.output:args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(rendered,encoding='utf-8')
     print(rendered,end='')

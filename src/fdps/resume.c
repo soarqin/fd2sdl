@@ -26,7 +26,9 @@
 #include <limits.h>
 #include <string.h>
 
+typedef struct { int32_t attack_percent, defense_percent; } fdps_terrain_modifier;
 #include "attack_terrain.inc"
+#include "fdps_growth.inc"
 
 enum { FIELD_VFS, FIELD1_VFS, FIELD2_VFS, MISC_VFS, ARCHIVE_COUNT };
 enum { CD2_FIRST_STAGE = 18, DSC_GROUP_BYTES = 32 };
@@ -529,17 +531,21 @@ bool fdps_resume_grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool l
 }
 
 /* sub_1DD30 @0x1dd30 在增加等级后提交成长，经验余额在演出结束才写回。 */
+unsigned fdps_resume_level_limit(unsigned icon) {
+    return icon == level_limits[1] ? level_limits[2] : level_limits[0];
+}
+
 bool fdps_resume_field_experience(const fdps_disc *disc, fdps_saved_unit *unit, unsigned amount, uint32_t *random,
                                   fd_growth_mode mode, uint8_t *balance) {
     fdps_saved_unit next = *unit;
-    const unsigned limit = next.icon_id == 9 ? 99 : 40;
+    const unsigned limit = fdps_resume_level_limit(next.icon_id);
     unsigned experience = next.experience;
     if (next.level < limit) {
         experience += amount;
         if (experience >= 100) {
             if (!grow_level(disc, &next, true, random, mode)) return false;
             ++next.level;
-            experience = next.level == limit || next.level == 40 ? 0 : experience - 100;
+            experience = next.level == limit || next.level == level_limits[0] ? 0 : experience - 100;
         }
     }
     *balance = (uint8_t)SDL_min(experience, 99u);
@@ -632,12 +638,11 @@ bool fdps_resume_project_church_rank(const fdps_disc *disc, const fdps_saved_uni
     const unsigned character = before->character_id;
     if (character >= RANK_ROWS || before->icon_id >= RANK_ROWS || before->level < 20)
         return SDL_SetError("The unit cannot promote in the original church");
-    const unsigned keys[] = {0, 224, 225, 219};
     unsigned slot = 0, item_slot = FDPS_SAVED_ITEM_SLOTS;
     for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS && !(before->items[i].flags & FDPS_SAVED_ITEM_EMPTY); ++i) {
         const unsigned item = before->items[i].id;
-        const unsigned rank = item == keys[3] && before->icon_id == 0 ? 3 :
-                              item == keys[1] ? 1 : item == keys[2] ? 2 : 0;
+        const unsigned rank = item == promotion_items[3] && before->icon_id == 0 ? 3 :
+                              item == promotion_items[1] ? 1 : item == promotion_items[2] ? 2 : 0;
         if (rank && (!slot || rank == 3 || (rank == 1 && slot == 2)) && rank != slot) {
             item_slot = i;
             slot = rank;
@@ -1202,17 +1207,10 @@ bool fdps_resume_terrain_modifiers(const fdps_resume_state *state, fdps_saved_ce
     const fdps_tile_attribute *attr = fdps_resume_attribute_at(&state->layers[0], cell.x, cell.y);
     if (!attr) return SDL_SetError("Invalid terrain cell for attack calculation");
     const unsigned terrain = attr->bytes_1_3[1];
-    const unsigned common = SDL_arraysize(k_terrain_attack_percent);
-    if (terrain < common) {
-        *attack = k_terrain_attack_percent[terrain];
-        *defense = k_terrain_defense_percent[terrain];
-    } else {
-        const unsigned extra = terrain - common;
-        if (extra >= SDL_arraysize(k_fdps_extra_terrain_attack_percent))
-            return SDL_SetError("Invalid terrain class %u for attack calculation", terrain);
-        *attack = k_fdps_extra_terrain_attack_percent[extra];
-        *defense = k_fdps_extra_terrain_defense_percent[extra];
-    }
+    if (terrain >= SDL_arraysize(k_fdps_terrain_modifiers))
+        return SDL_SetError("Invalid terrain class %u for attack calculation", terrain);
+    *attack = k_fdps_terrain_modifiers[terrain].attack_percent;
+    *defense = k_fdps_terrain_modifiers[terrain].defense_percent;
     return true;
 }
 

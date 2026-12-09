@@ -3,12 +3,6 @@ if(WIN32)
     add_executable(fd2_field_play_input_driver_focus_test
         tests/platform/windows/field_play_input_driver_focus_test.c)
     target_link_libraries(fd2_field_play_input_driver_focus_test PRIVATE user32 shell32)
-    if(MSVC)
-        target_compile_options(fd2_field_play_input_driver_focus_test PRIVATE /W4)
-    else()
-        target_compile_options(fd2_field_play_input_driver_focus_test PRIVATE
-            -Wall -Wextra -Wpedantic)
-    endif()
     add_test(NAME field_play_input_driver_focus COMMAND fd2_field_play_input_driver_focus_test)
     set_tests_properties(field_play_input_driver_focus PROPERTIES TIMEOUT 30)
     # WGC 和进程音频工具依赖 MSVC 的 Windows SDK、C++/WinRT 和 WRL。
@@ -25,11 +19,11 @@ if(WIN32)
             /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup)
         add_executable(fd2_process_audio_capture_test tests/platform/windows/process_audio_capture_test.cpp)
         add_executable(fd2_window_capture_series_test tests/platform/windows/window_capture_series_test.cpp)
+        target_compile_options(fd2_process_audio_capture PRIVATE /W4)
         foreach(fd2_test IN ITEMS fd2_process_audio_capture fd2_process_audio_capture_test fd2_window_capture_series_test)
             set_target_properties(${fd2_test} PROPERTIES CXX_STANDARD 17)
             target_compile_definitions(${fd2_test} PRIVATE
                 _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A00000A)
-            target_compile_options(${fd2_test} PRIVATE /W4)
         endforeach()
         target_link_libraries(fd2_process_audio_capture_test PRIVATE mmdevapi ole32 uuid)
         target_link_libraries(fd2_window_capture_series_test PRIVATE

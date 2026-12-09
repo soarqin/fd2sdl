@@ -69,21 +69,6 @@ FDPS_REQUIRED_SOURCE = COMMON_SOURCE | {
     "src/third_party/LICENSE.SDL3-OpenVR", "src/third_party/LICENSE.Apache-2.0",
     "tools/static_data/generate.py", "tools/static_data/table_schema.py", "tools/static_data/fdps_layouts.py",
     "data/static/fdps/manifest.json",
-    "data/static/fdps/tables/attack_terrain.json",
-    "data/static/fdps/tables/fdps_battle.json",
-    "data/static/fdps/tables/fdps_cel.json",
-    "data/static/fdps/tables/fdps_growth.json",
-    "data/static/fdps/tables/fdps_interface.json",
-    "data/static/fdps/tables/fdps_media.json",
-    "data/static/fdps/tables/fdps_motion.json",
-    "data/static/fdps/tables/fdps_opening.json",
-    "data/static/fdps/tables/fdps_numbers.json",
-    "data/static/fdps/tables/fdps_scene.json",
-    "data/static/fdps/tables/fdps_turn_events.json",
-    "data/static/fdps/tables/fdps_village.json",
-    "data/static/fdps/tables/fdps_village_scene.json",
-    "data/static/fdps/flows/campaign.json",
-    "data/static/fdps/flows/field_turn.json",
 }
 # 仅发布说明：main启动/音乐路径与battle_animation的BG/TAI读取，不作第二套runtime校验。
 DOCUMENTED_RESOURCE_FILES = ("ANI.DAT", "BG.DAT", "DATO.DAT", "FDFIELD.DAT", "FDICON.B24",
@@ -137,21 +122,28 @@ def _tree(root: Path):
             yield parent / name
 
 
+def _static_data_allowed(relative: str, parts: tuple[str, ...], game: str) -> bool:
+    if parts[:3] != ("data", "static", game):
+        return False
+    return relative == f"data/static/{game}/manifest.json" or (
+        len(parts) == 5 and parts[3] in {"tables", "flows", "stages"} and
+        Path(parts[-1]).suffix.lower() == ".json")
+
+
 def _source_allowed(relative: str, target: str) -> bool:
     parts = PurePosixPath(relative).parts
     name = parts[-1]
     if target == "fdpssdl":
         return relative in FDPS_REQUIRED_SOURCE or relative == ".gitattributes" or (
-            parts[:2] == ("src", "fdps") and Path(name).suffix.lower() in CODE_EXTENSIONS)
+            _static_data_allowed(relative, parts, "fdps") or
+            (parts[:2] == ("src", "fdps") and Path(name).suffix.lower() in CODE_EXTENSIONS))
     if parts[:3] == ("src", "third_party", "stb") or relative in {
             "src/common/audio/cdda_vorbis.c", "src/common/audio/cdda_vorbis.h"}:
         return False
     if parts[:2] == ("tools", "static_data"):
         return relative in REQUIRED_SOURCE
     if parts[:3] == ("data", "static", "fd2"):
-        return relative == "data/static/fd2/manifest.json" or (
-            len(parts) == 5 and parts[3] in {"tables", "flows", "stages"} and
-            Path(name).suffix.lower() == ".json")
+        return _static_data_allowed(relative, parts, "fd2")
     if len(parts) == 1:
         return name in {"CMakeLists.txt", "LICENSE", "README.md", ".gitattributes",
                         "THIRD_PARTY_NOTICES", "THIRD_PARTY_NOTICES.md"}
@@ -299,11 +291,13 @@ def _player_readme(target: str) -> bytes:
     if target == "fdpssdl":
         return ("# FDPS-SDL Windows 启动与重建\n\n"
                 "运行需要 Windows x64 和 [Microsoft Visual C++ x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。\n\n"
-                "用 `./play.cmd --setup` 选择安装目录、CD1 和 CD2。默认在安装目录下查找 `cd1` 和 `cd2`。"
+                "用 `./play.cmd --setup` 选择安装目录、CD1 和 CD2，或选择整理好的双盘游戏数据 ZIP（最多 512 MiB）。"
+                "目录模式下默认在安装目录下查找 `cd1` 和 `cd2`。"
                 "两张光盘各有独立的 `PACK.VFS`，音轨从各自的 `audio/` 读取。用 `./play.cmd` 启动游戏。"
                 "默认存档是包根的 `FDE.SAV`，也可在 `fdpssdl.cfg` 的 `[paths]` 中设置 `save_path`。"
                 "游戏资源由玩家自备。从标题选择「新游戏」即可开始序章，无需起始存档。\n\n"
                 "安装清单记录的 Visual Studio C/C++ 工具链、Windows SDK、CMake 和 Python 3.9+ 后，"
+                "使用 Visual Studio 2026 时 CMake 需要 4.2 或更新版本，"
                 "执行 `./rebuild.ps1`。脚本使用 `source/` 和 `sdk/sdl/`，关闭测试与依赖下载。"
                 "第三方许可见 [第三方声明](THIRD_PARTY_NOTICES.md)。\n").encode("utf-8")
     resources = "\n".join(f"- `{name}`" for name in DOCUMENTED_RESOURCE_FILES)

@@ -28,14 +28,10 @@ if(EMSCRIPTEN)
     target_sources(fdps_app PRIVATE src/launcher/folder.c src/launcher/desktop_folder.c)
     add_executable(fdpssdl src/fdps/web.c)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    enable_language(OBJC)
     target_compile_definitions(fdps_app PRIVATE FD2_MOBILE FDPS_MOBILE_ZIP FDPS_IOS_ZIP)
-    target_sources(fdps_app PRIVATE src/launcher/folder.c src/platform/mobile/imports.c src/platform/ios/folder.m)
-    set_source_files_properties(src/platform/ios/folder.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(fdps_app PRIVATE "-framework UIKit" "-framework UniformTypeIdentifiers")
+    target_sources(fdps_app PRIVATE src/launcher/folder.c src/platform/mobile/imports.c)
+    fd_configure_ios_picker(fdps_app)
     add_executable(fdpssdl MACOSX_BUNDLE src/fdps/main.c)
-    set_target_properties(fdpssdl PROPERTIES MACOSX_BUNDLE_INFO_PLIST
-        "${FD2_SRC}/platform/ios/Info.plist.in" XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2")
 elseif(ANDROID)
     target_compile_definitions(fdps_app PRIVATE FD2_MOBILE FDPS_MOBILE_ZIP)
     target_sources(fdps_app PRIVATE src/launcher/folder.c src/platform/mobile/imports.c
@@ -47,11 +43,6 @@ else()
     add_executable(fdpssdl src/fdps/main.c)
 endif()
 if(APPLE)
-    set_target_properties(fdpssdl PROPERTIES MACOSX_BUNDLE TRUE
-        MACOSX_BUNDLE_GUI_IDENTIFIER org.fdpssdl.game
-        MACOSX_BUNDLE_BUNDLE_NAME FDPS-SDL
-        MACOSX_BUNDLE_BUNDLE_VERSION ${FDPSSDL_VERSION}
-        MACOSX_BUNDLE_SHORT_VERSION_STRING ${FDPSSDL_VERSION}
-        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER org.fdpssdl.game)
+    fd_configure_apple_bundle(fdpssdl org.fdpssdl.game FDPS-SDL ${FDPSSDL_VERSION})
 endif()
 target_link_libraries(fdpssdl PRIVATE fdps_app)

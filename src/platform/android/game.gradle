@@ -8,7 +8,8 @@ def stageLicenses = tasks.register('stageLicenses', Sync) {
         if (fdps) {
             include 'THIRD_PARTY_NOTICES-fdps.md', 'src/third_party/stb/LICENSE.stb'
         } else {
-            include 'THIRD_PARTY_NOTICES.md', 'src/third_party/LICENSE.*', 'src/third_party/midiseq/LICENSE.*'
+            include 'THIRD_PARTY_NOTICES.md', 'src/third_party/README.md',
+                    'src/third_party/LICENSE.*', 'src/third_party/midiseq/LICENSE.*'
         }
         into 'licenses'
     }

@@ -14,7 +14,7 @@ endforeach()
 add_library(fdps_media STATIC src/fdps/disc.c src/fdps/profile.c src/fdps/media.c)
 target_link_libraries(fdps_media PUBLIC fdps_vfs fdps_cel fdps_saf fd_settings_core)
 
-if(BUILD_TESTING)
+if(BUILD_TESTING AND fd_desktop)
     add_executable(fdps_vfs_inspect tools/fdps/inspect_vfs.c)
     target_link_libraries(fdps_vfs_inspect PRIVATE fdps_vfs fd_host)
     add_executable(fdps_map_inspect tools/fdps/inspect_map.c)

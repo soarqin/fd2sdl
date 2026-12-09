@@ -54,11 +54,7 @@ if(ANDROID OR fd2_platform STREQUAL "ios")
     if(ANDROID)
         target_sources(fd2_launcher PRIVATE src/platform/android/folder.c)
     else()
-        enable_language(OBJC)
-        target_compile_definitions(fd2_launcher PRIVATE FD2_IOS_LAUNCHER)
-        target_sources(fd2_launcher PRIVATE src/platform/ios/folder.m)
-        set_source_files_properties(src/platform/ios/folder.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-        target_link_libraries(fd2_launcher PRIVATE "-framework UIKit" "-framework UniformTypeIdentifiers")
+        fd_configure_ios_picker(fd2_launcher)
     endif()
 elseif(NOT EMSCRIPTEN)
     target_compile_definitions(fd2_launcher PUBLIC FD2_FOLDER_PICKER)
@@ -153,16 +149,7 @@ if(ANDROID)
     set_target_properties(fd2sdl PROPERTIES OUTPUT_NAME main)
 elseif(APPLE)
     add_executable(fd2sdl MACOSX_BUNDLE ${fd2_app_sources})
-    set_target_properties(fd2sdl PROPERTIES
-        MACOSX_BUNDLE_GUI_IDENTIFIER org.fd2sdl.game
-        MACOSX_BUNDLE_BUNDLE_NAME FD2-SDL
-        MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
-        MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
-        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER org.fd2sdl.game)
-    if(fd2_platform STREQUAL "ios")
-        set_target_properties(fd2sdl PROPERTIES MACOSX_BUNDLE_INFO_PLIST
-            "${FD2_SRC}/platform/ios/Info.plist.in" XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2")
-    endif()
+    fd_configure_apple_bundle(fd2sdl org.fd2sdl.game FD2-SDL ${PROJECT_VERSION})
 else()
     add_executable(fd2sdl ${fd2_app_sources})
 endif()

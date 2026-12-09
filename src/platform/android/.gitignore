@@ -3,7 +3,5 @@
 local.properties
 *.iml
 build/
-app/build/
-app/.cxx/
-fdps/.cxx/
+.cxx/
 app/libs/*.aar

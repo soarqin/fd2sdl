@@ -51,7 +51,7 @@ jobs:
           tar -xzf "dist/$source.tar.gz"
           cd "$source"
           android=src/platform/android
-          python -B "$android/prepare_sdl.py"
+          python -B "$android/prepare_sdl.py" --check-only
           "$android/gradlew" -p "$android" ":$module:assembleRelease" --no-daemon
           apk="$android/$module/build/outputs/apk/release/$module-release-unsigned.apk"
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"

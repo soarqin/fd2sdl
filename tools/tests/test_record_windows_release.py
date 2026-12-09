@@ -113,6 +113,10 @@ class ReleaseRecorderTest(unittest.TestCase):
     def test_fdps_release_binds_target_and_keeps_its_own_rebuild_material(self):
         for name in package.FDPS_REQUIRED_SOURCE - package.REQUIRED_SOURCE:
             self.put(self.source / name, b"FDPS source fixture\n")
+        for name in ("data/static/fdps/tables/attack_terrain.json",
+                     "data/static/fdps/tables/fdps_turn_events.json",
+                     "data/static/fdps/flows/field_turn.json"):
+            self.put(self.source / name, b"{}\n")
         notice = b"[Vorbis](src/third_party/stb/LICENSE.stb)\n"
         self.put(self.source / package.FDPS_NOTICES, notice)
         for name in ("src/fdps/FDE.SAV", "src/fdps/PACK.VFS", "src/fdps/audio/track02.ogg"):

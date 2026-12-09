@@ -1,6 +1,8 @@
 import { readGameData, readGameDirectory, rememberGameData, restoreGameData } from "./game-data.mjs";
 import { withGameSave } from "./game-save.mjs";
 
+const gameId = document.documentElement.dataset.game ?? "fd2sdl";
+const fdps = gameId === "fdpssdl";
 const chooseDirectory = document.querySelector("#choose-directory");
 const chooseZip = document.querySelector("#choose-zip");
 const settings = document.querySelector("#settings");
@@ -10,7 +12,7 @@ const status = document.querySelector("#status");
 const reload = document.querySelector("#reload");
 
 async function setupGame() {
-    const { default: createGame } = await import("./fd2sdl.mjs");
+    const { default: createGame } = await import(`./${gameId}.mjs`);
     const errors = [];
     const game = await createGame({
         canvas,
@@ -22,7 +24,7 @@ async function setupGame() {
     });
     const requiredNames = [];
     for (let index = 0; ; index++) {
-        const name = game.ccall("fd2_web_asset_name", "string", ["number"], [index]);
+        const name = game.ccall(fdps ? "fdps_web_asset_name" : "fd2_web_asset_name", "string", ["number"], [index]);
         if (!name) break;
         requiredNames.push(name);
     }
@@ -77,11 +79,17 @@ async function setupGame() {
         errors.length = 0;
         try {
             game.FS.mkdir("/original_game");
+            if (fdps) {
+                for (const disc of ["cd1", "cd2"]) {
+                    game.FS.mkdir(`/original_game/${disc}`);
+                    game.FS.mkdir(`/original_game/${disc}/audio`);
+                }
+            }
             for (const [name, bytes] of files) {
                 game.FS.writeFile(`/original_game/${name}`, bytes, { canOwn: true });
             }
             files = undefined;
-            const result = await game.ccall("fd2_web_run", "number",
+            const result = await game.ccall(fdps ? "fdps_web_run" : "fd2_web_run", "number",
                 ["string", "number"], [savePath, Number(showSettings)], { async: true });
             status.textContent = result === 0 ? "游戏已结束。" :
                 ["游戏运行失败。", ...errors].join("\n");
@@ -100,7 +108,7 @@ async function setupGame() {
         setBusy(true);
         status.textContent = "正在读取存档……";
         try {
-            await withGameSave(game, (path, persistent) => play(path, persistent, showSettings));
+            await withGameSave(game, (path, persistent) => play(path, persistent, showSettings), gameId);
         } catch (error) {
             console.warn(error);
             status.textContent = error.message;

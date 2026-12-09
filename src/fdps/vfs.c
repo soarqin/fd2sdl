@@ -1,4 +1,5 @@
 /* VFS 1.00 未压缩目录，依据 docs/fdps/data-formats.md 的样本核验。 */
+#include "common/fs/asset_io.h"
 #include "vfs.h"
 #include "le_io.h"
 
@@ -27,9 +28,9 @@ static int by_offset(const void *left, const void *right) {
     return (a->offset > b->offset) - (a->offset < b->offset);
 }
 
-static int read_entry(FILE *file, fdps_vfs_entry *entry, uint64_t start, uint64_t size) {
+static int read_entry(SDL_IOStream *file, fdps_vfs_entry *entry, uint64_t start, uint64_t size) {
     unsigned char raw[26];
-    if (fread(raw, 1, sizeof(raw), file) != sizeof(raw)) return -1;
+    if (SDL_ReadIO(file, raw, sizeof(raw)) != sizeof(raw)) return -1;
     const unsigned char *end = memchr(raw, 0, 13);
     if (!end || end == raw || raw[21]) return -1;
     for (const unsigned char *p = raw; p < end; p++)
@@ -44,17 +45,16 @@ static int read_entry(FILE *file, fdps_vfs_entry *entry, uint64_t start, uint64_
     return 0;
 }
 
-static int open_region(fdps_vfs *index, FILE *file, const fdps_vfs_entry *container) {
+static int open_region(fdps_vfs *index, SDL_IOStream *file, const fdps_vfs_entry *container) {
     unsigned char header[11];
-    if (!index || index->entries || index->count || !file || fseek(file, 0, SEEK_END) != 0)
-        return -1;
-    long file_size = ftell(file);
+    if (!index || index->entries || index->count || !file) return -1;
+    Sint64 file_size = SDL_GetIOSize(file);
     if (file_size < 0) return -1;
     uint32_t base = container ? container->offset : 0;
     uint64_t size = container ? container->size : (uint64_t)file_size;
     if (size < sizeof(header) || (uint64_t)base + size > (uint64_t)file_size ||
-        fseek(file, (long)base, SEEK_SET) != 0 ||
-        fread(header, 1, sizeof(header), file) != sizeof(header) ||
+        SDL_SeekIO(file, (long)base, SDL_IO_SEEK_SET) < 0 ||
+        SDL_ReadIO(file, header, sizeof(header)) != sizeof(header) ||
         memcmp(header, "VFS\x01\0", 5)) return -1;
     long directory = (long)header[5] | ((long)header[6] << 8);
     uint32_t count = read_le32(header + 7);
@@ -62,7 +62,7 @@ static int open_region(fdps_vfs *index, FILE *file, const fdps_vfs_entry *contai
     if (directory < (long)sizeof(header) || start > size ||
         (uint64_t)count * sizeof(fdps_vfs_entry) > SIZE_MAX ||
         (uint64_t)base + (uint64_t)directory > (uint64_t)LONG_MAX ||
-        fseek(file, (long)base + directory, SEEK_SET) != 0) return -1;
+        SDL_SeekIO(file, (long)base + directory, SDL_IO_SEEK_SET) < 0) return -1;
     if (!count) return 0;
 
     fdps_vfs_entry *entries = malloc((size_t)count * sizeof(*entries));
@@ -90,11 +90,11 @@ invalid:
     return -1;
 }
 
-int fdps_vfs_open(fdps_vfs *index, FILE *file) {
+int fdps_vfs_open(fdps_vfs *index, SDL_IOStream *file) {
     return open_region(index, file, NULL);
 }
 
-int fdps_vfs_open_nested(fdps_vfs *index, FILE *file, const fdps_vfs_entry *container) {
+int fdps_vfs_open_nested(fdps_vfs *index, SDL_IOStream *file, const fdps_vfs_entry *container) {
     return container ? open_region(index, file, container) : -1;
 }
 

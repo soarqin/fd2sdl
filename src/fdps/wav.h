@@ -1,6 +1,7 @@
 #ifndef FDPS_WAV_H
 #define FDPS_WAV_H
 
+#include "common/fs/asset_io.h"
 #include "disc.h"
 #include "saf.h"
 #include "vfs.h"
@@ -65,7 +66,7 @@ int fdps_saf_audio_close(fdps_saf_audio *sequence);
 
 /* entry 来自同一流的已校验 VFS 目录。先恢复流位置，再提交已独立持有的样本。
  * 返回值同 fdps_wav_play_sfx。 */
-int fdps_wav_play_vfs_sfx(struct fd2_audio *audio, FILE *file, const fdps_vfs_entry *entry,
+int fdps_wav_play_vfs_sfx(struct fd2_audio *audio, SDL_IOStream *file, const fdps_vfs_entry *entry,
                          float gain, uint64_t *voice_id);
 /* number 为 0 时读安装目录，1 或 2 时只借用对应的已挂载光盘。
  * in_base 为真时查 BASEWAV.VFS，否则查 MISC.VFS 的直接条目。

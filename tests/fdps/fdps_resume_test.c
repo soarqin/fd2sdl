@@ -1,3 +1,4 @@
+#include "common/fs/asset_io.h"
 #include "fdps/battle_config.h"
 #include "fdps/resume.h"
 #include "fdps/profile.h"
@@ -34,11 +35,11 @@ static bool rejects_without_change(fdps_disc *disc, const char *file, fdps_activ
                                    release_state *state, const char *message) {
     unsigned char before[sizeof(*snapshot)];
     memcpy(before, snapshot, sizeof(before));
-    FILE *pack = disc->pack;
+    SDL_IOStream *pack = disc->pack;
     int number = disc->active;
-    long position = ftell(pack);
+    Sint64 position = SDL_TellIO(pack);
     return !fdps_resume_prepare(disc, file, snapshot, release_disc, state) && strstr(SDL_GetError(), message) &&
-           disc->active == number && disc->pack == pack && ftell(pack) == position &&
+           disc->active == number && disc->pack == pack && SDL_TellIO(pack) == position &&
            memcmp(before, snapshot, sizeof(before)) == 0;
 }
 
@@ -159,14 +160,14 @@ static int check_cross_disc(const char *install, const char *cd1, const char *cd
     const int discs[] = {1, 2, 1};
     for (int i = 0; i < 3; ++i) {
         state.expected_disc = disc.active;
-        FILE *pack = disc.pack;
-        if (pack) CHECK(fseek(pack, 7, SEEK_SET) == 0);
+        SDL_IOStream *pack = disc.pack;
+        if (pack) CHECK(SDL_SeekIO(pack, 7, SDL_IO_SEEK_SET) >= 0);
         int target = 0;
         fdps_resume_pending *pending = fdps_resume_begin(&disc, saves[i], &target);
         CHECK(pending && target == discs[i] && disc.active == state.expected_disc && disc.pack == pack);
-        if (pack) CHECK(ftell(pack) == 7);
+        if (pack) CHECK(SDL_TellIO(pack) == 7);
         CHECK(fdps_resume_commit(&pending, &resume, release_disc, &state) == FDPS_DISC_OK && !pending);
-        CHECK(disc.active == target && state.calls == i && ftell(disc.pack) == 0);
+        CHECK(disc.active == target && state.calls == i && SDL_TellIO(disc.pack) == 0);
         const fdps_saved_active_header *header = &resume.snapshot.header;
         printf("stage=%u turn=%u units=%u roster=%u disc=CD%d releases=%d actors=%08" PRIx32 "\n",
                (unsigned)header->stage, (unsigned)header->turn, (unsigned)header->actor_count,
@@ -284,11 +285,11 @@ static bool rejects_without_terrain_change(fdps_disc *disc, const char *file, fd
     const fdps_resume_detail *detail = &resume->detail;
     size_t detail_size = (size_t)detail->width * detail->height;
     uint32_t detail_crc = SDL_crc32(0, detail->cells, detail_size);
-    FILE *pack = disc->pack;
+    SDL_IOStream *pack = disc->pack;
     int number = disc->active;
-    long position = ftell(pack);
+    Sint64 position = SDL_TellIO(pack);
     if (fdps_resume_load(disc, file, resume, release_disc, state) || !strstr(SDL_GetError(), message) ||
-        disc->active != number || disc->pack != pack || ftell(pack) != position ||
+        disc->active != number || disc->pack != pack || SDL_TellIO(pack) != position ||
         memcmp(before, resume, sizeof(before)) != 0) return false;
     for (unsigned i = 0; i < resume->layer_count; ++i) {
         const fdps_resume_layer *layer = &resume->layers[i];
@@ -333,8 +334,8 @@ static int check_pending(void) {
     CHECK(fdps_disc_init(&disc, "install", "cd1", "exchange") == 0);
     CHECK(fdps_resume_load(&disc, "stage17.sav", &resume, release_disc, &state));
     fdps_active_snapshot draft = resume.snapshot;
-    FILE *old_pack = disc.pack;
-    CHECK(disc.active == 1 && state.calls == 0 && fseek(old_pack, 7, SEEK_SET) == 0);
+    SDL_IOStream *old_pack = disc.pack;
+    CHECK(disc.active == 1 && state.calls == 0 && SDL_SeekIO(old_pack, 7, SDL_IO_SEEK_SET) >= 0);
     unsigned char before[sizeof(resume)];
     memcpy(before, &resume, sizeof(before));
     size_t cursor = 0;
@@ -344,13 +345,13 @@ static int check_pending(void) {
     int target = 0;
     CHECK(fdps_resume_begin(&disc, "bad-icon.sav", &target) == NULL && target == 0);
     fdps_resume_pending *pending = fdps_resume_begin(&disc, "stage18.sav", &target);
-    CHECK(pending && target == 2 && disc.pack == old_pack && ftell(old_pack) == 7);
+    CHECK(pending && target == 2 && disc.pack == old_pack && SDL_TellIO(old_pack) == 7);
     const fdps_saved_active_header *target_header = fdps_resume_pending_active_header(pending);
     CHECK(target_header && target_header->stage == 18 && target_header->turn == 5);
     fdps_resume_cancel(&pending);
     CHECK(!fdps_resume_pending_active_header(pending));
     CHECK(!pending && fdps_resume_commit(&pending, &resume, release_disc, &state) == FDPS_DISC_INVALID);
-    CHECK(state.calls == 0 && disc.active == 1 && disc.pack == old_pack && ftell(old_pack) == 7);
+    CHECK(state.calls == 0 && disc.active == 1 && disc.pack == old_pack && SDL_TellIO(old_pack) == 7);
     CHECK(memcmp(&resume, before, sizeof(before)) == 0);
     CHECK(fd2_audio_render_offline(audio, pcm, 1) == 1 && pcm[0] == 0.125f && pcm[1] == pcm[0]);
 
@@ -371,7 +372,7 @@ static int check_pending(void) {
         if (attempts[i].pack) CHECK(insert_test_disc(attempts[i].pack));
         CHECK(fdps_resume_commit(&pending, &resume, release_disc, &state) == attempts[i].result);
         CHECK(pending == staged && state.calls == (attempts[i].result == FDPS_DISC_BUSY));
-        CHECK(disc.active == 1 && disc.pack == old_pack && ftell(old_pack) == 7);
+        CHECK(disc.active == 1 && disc.pack == old_pack && SDL_TellIO(old_pack) == 7);
         CHECK(memcmp(&resume, before, sizeof(before)) == 0);
         CHECK(fd2_audio_music_status(audio) == FD2_AUDIO_MUSIC_PLAYING);
         CHECK(fd2_audio_render_offline(audio, pcm, 1) == 1 && pcm[0] == (float)(i + 2) / 8.0f && pcm[1] == pcm[0]);
@@ -379,7 +380,7 @@ static int check_pending(void) {
 
     state.busy = false;
     CHECK(fdps_resume_commit(&pending, &resume, release_disc, &state) == FDPS_DISC_OK && !pending);
-    CHECK(state.calls == 2 && disc.active == 2 && ftell(disc.pack) == 0 && read_disc_marker(&disc) == '2');
+    CHECK(state.calls == 2 && disc.active == 2 && SDL_TellIO(disc.pack) == 0 && read_disc_marker(&disc) == '2');
     CHECK(matches_snapshot(&resume.snapshot, 18, 67, 1) && resume.icons.count == 16);
     CHECK(matches_layer(&resume.layers[0], 3, 3, 2) && resume.detail.cells[12] == 0);
     char *track = fdps_disc_track_path(&disc, 7);
@@ -389,7 +390,7 @@ static int check_pending(void) {
     CHECK(fd2_audio_render_offline(audio, pcm, 1) == 1 && pcm[0] == 0 && pcm[1] == 0);
 
     old_pack = disc.pack;
-    CHECK(fseek(old_pack, 11, SEEK_SET) == 0);
+    CHECK(SDL_SeekIO(old_pack, 11, SDL_IO_SEEK_SET) >= 0);
     memcpy(before, &resume, sizeof(before));
     draft.header.turn = 9;
     draft.header.cursor = (fdps_saved_cell){3, 2};
@@ -404,7 +405,7 @@ static int check_pending(void) {
     pending = fdps_resume_begin_active(&disc, &expected, &target);
     CHECK(pending && target == 1);
     fdps_resume_cancel(&pending);
-    CHECK(!pending && disc.pack == old_pack && ftell(old_pack) == 11 && state.calls == 2);
+    CHECK(!pending && disc.pack == old_pack && SDL_TellIO(old_pack) == 11 && state.calls == 2);
     CHECK(memcmp(&resume, before, sizeof(before)) == 0);
 
     draft = expected;
@@ -417,7 +418,7 @@ static int check_pending(void) {
     state.expected_disc = 2;
     state.busy = true;
     CHECK(fdps_resume_commit(&pending, &resume, release_disc, &state) == FDPS_DISC_BUSY);
-    CHECK(pending == staged && state.calls == 3 && disc.active == 2 && disc.pack == old_pack && ftell(old_pack) == 11);
+    CHECK(pending == staged && state.calls == 3 && disc.active == 2 && disc.pack == old_pack && SDL_TellIO(old_pack) == 11);
     CHECK(fdps_resume_pending_active_header(pending) == target_header);
     CHECK(memcmp(&resume, before, sizeof(before)) == 0);
     state.busy = false;
@@ -474,8 +475,8 @@ static int check_session(void) {
     session.active.snapshot.actors[1].side = 1;
     CHECK(!fdps_session_begin_route(&session));
     CHECK(fdps_session_move_cursor(&session, -41, -18));
-    FILE *old_pack = disc.pack;
-    CHECK(disc.active == 1 && fseek(old_pack, 7, SEEK_SET) == 0);
+    SDL_IOStream *old_pack = disc.pack;
+    CHECK(disc.active == 1 && SDL_SeekIO(old_pack, 7, SDL_IO_SEEK_SET) >= 0);
     unsigned char before[sizeof(session.active)];
     memcpy(before, &session.active, sizeof(before));
     CHECK(fdps_session_can_begin_route(&session) && fdps_session_begin_route(&session));
@@ -533,7 +534,7 @@ static int check_session(void) {
     CHECK(fdps_session_has_acted_unit(&session) && !fdps_session_can_save(&session, 0));
     CHECK(fdps_session_route_cells(&session, NULL) == 3 && fdps_session_cursor(&session).x == 2);
     CHECK(fdps_session_route_reachable(&session, 2, 2));
-    CHECK(disc.pack == old_pack && ftell(old_pack) == 7);
+    CHECK(disc.pack == old_pack && SDL_TellIO(old_pack) == 7);
     CHECK(!strcmp(fdps_disc_directory(&disc, 2), "cd2"));
     CHECK(memcmp(&session.active, before, sizeof(before)) == 0);
 
@@ -545,7 +546,7 @@ static int check_session(void) {
     CHECK(fdps_session_commit(&session, release_disc, &release) == FDPS_DISC_WRONG_DISC);
     CHECK(session.pending == pending && !strcmp(fdps_resume_selected_directory(pending), "wrong"));
     CHECK(fdps_session_route_cells(&session, NULL) == 3 && fdps_session_cursor(&session).x == 2);
-    CHECK(disc.active == 1 && disc.pack == old_pack && ftell(old_pack) == 7 && release.calls == 0);
+    CHECK(disc.active == 1 && disc.pack == old_pack && SDL_TellIO(old_pack) == 7 && release.calls == 0);
     CHECK(!strcmp(fdps_disc_directory(&disc, 2), "cd2") && memcmp(&session.active, before, sizeof(before)) == 0);
     char directory[] = "replacement CD2";
     CHECK(fdps_resume_select_directory(session.pending, directory));
@@ -554,7 +555,7 @@ static int check_session(void) {
     CHECK(fdps_session_commit(&session, release_disc, &release) == FDPS_DISC_BUSY);
     CHECK(session.pending == pending && session.target_disc == 2 && release.calls == 1);
     CHECK(fdps_session_route_cells(&session, NULL) == 3 && fdps_session_cursor(&session).x == 2);
-    CHECK(disc.pack == old_pack && ftell(old_pack) == 7);
+    CHECK(disc.pack == old_pack && SDL_TellIO(old_pack) == 7);
     CHECK(!strcmp(fdps_disc_directory(&disc, 2), "cd2"));
     CHECK(memcmp(&session.active, before, sizeof(before)) == 0);
     release.busy = false;
@@ -4634,7 +4635,7 @@ static int check_terrain(void) {
     CHECK(fdps_disc_init(&disc, "install", "cd1", "wrong") == 0);
     CHECK(fdps_resume_load(&disc, "stage17.sav", &resume, release_disc, &state));
     CHECK(resume.layer_count == 1 && matches_layer(&resume.layers[0], 3, 3, 0));
-    CHECK(fseek(disc.pack, 5, SEEK_SET) == 0);
+    CHECK(SDL_SeekIO(disc.pack, 5, SDL_IO_SEEK_SET) >= 0);
     CHECK(rejects_without_terrain_change(&disc, "stage18.sav", &resume, &state, "disc number does not match"));
     CHECK(state.calls == 0);
     fdps_disc_close(&disc);
@@ -4684,9 +4685,9 @@ static int check_terrain(void) {
     CHECK(attr && attr->flags == 0x94 && memcmp(attr->bytes_1_3, "\x01\x5a\xa5", 3) == 0);
     CHECK(resume.detail.width == 5 && resume.detail.height == 4 && resume.detail.cells);
     CHECK(resume.detail.cells[0] == 255 && resume.detail.cells[12] == 0 && resume.detail.cells[19] == 0x37);
-    CHECK(fseek(disc.pack, 7, SEEK_SET) == 0);
+    CHECK(SDL_SeekIO(disc.pack, 7, SDL_IO_SEEK_SET) >= 0);
     CHECK(fdps_resume_load(&disc, "stage18-zero.sav", &resume, release_disc, &state));
-    CHECK(disc.active == 2 && state.calls == 2 && ftell(disc.pack) == 7);
+    CHECK(disc.active == 2 && state.calls == 2 && SDL_TellIO(disc.pack) == 7);
     CHECK(resume.snapshot.terrain_state[31] == 0);
     CHECK(resume.layer_count == 2 && matches_layer(&resume.layers[0], 3, 3, 1));
     CHECK(matches_layer(&resume.layers[1], 513, 1, 1));
@@ -4730,12 +4731,12 @@ static int check_terrain(void) {
 static bool rejects_manual_without_change(fdps_disc *disc, unsigned slot, fdps_manual_slot *saved,
                                           release_state *state, const char *message) {
     fdps_manual_slot before = *saved;
-    FILE *pack = disc->pack;
+    SDL_IOStream *pack = disc->pack;
     int number = disc->active;
-    long position = ftell(pack);
+    Sint64 position = SDL_TellIO(pack);
     return !fdps_resume_prepare_manual(disc, "manual.sav", slot, saved, release_disc, state) &&
            strstr(SDL_GetError(), message) && disc->active == number && disc->pack == pack &&
-           ftell(pack) == position && memcmp(&before, saved, sizeof(before)) == 0;
+           SDL_TellIO(pack) == position && memcmp(&before, saved, sizeof(before)) == 0;
 }
 
 static int check_manual(void) {
@@ -4746,30 +4747,30 @@ static int check_manual(void) {
     CHECK(fdps_disc_init(&disc, "install", "cd1", "wrong") == 0);
     CHECK(fdps_resume_prepare_manual(&disc, "manual.sav", 1, &saved, release_disc, &state));
     CHECK(saved.header.stage == 17 && saved.header.roster_count == 0 && disc.active == 1);
-    CHECK(fseek(disc.pack, 7, SEEK_SET) == 0);
+    CHECK(SDL_SeekIO(disc.pack, 7, SDL_IO_SEEK_SET) >= 0);
     CHECK(rejects_manual_without_change(&disc, 2, &saved, &state, "disc number does not match"));
     CHECK(state.calls == 0 && read_disc_marker(&disc) == '1');
     fdps_disc_close(&disc);
 
     CHECK(fdps_disc_init(&disc, "install", "cd1", "cd2") == 0);
     CHECK(fdps_resume_prepare_manual(&disc, "manual.sav", 1, &saved, release_disc, &state));
-    CHECK(fseek(disc.pack, 7, SEEK_SET) == 0);
-    FILE *old_pack = disc.pack;
+    CHECK(SDL_SeekIO(disc.pack, 7, SDL_IO_SEEK_SET) >= 0);
+    SDL_IOStream *old_pack = disc.pack;
     fdps_manual_slot before = saved;
     int target = 0;
     fdps_resume_pending *pending = fdps_resume_begin_manual(&disc, "manual.sav", 2, &target);
-    CHECK(pending && target == 2 && disc.active == 1 && disc.pack == old_pack && ftell(old_pack) == 7);
+    CHECK(pending && target == 2 && disc.active == 1 && disc.pack == old_pack && SDL_TellIO(old_pack) == 7);
     fdps_resume_state active = {0};
     CHECK(fdps_resume_commit(&pending, &active, release_disc, &state) == FDPS_DISC_INVALID);
     CHECK(pending && state.calls == 0 && !active.detail.cells);
     fdps_resume_cancel(&pending);
-    CHECK(!pending && disc.active == 1 && disc.pack == old_pack && ftell(old_pack) == 7);
+    CHECK(!pending && disc.active == 1 && disc.pack == old_pack && SDL_TellIO(old_pack) == 7);
 
     pending = fdps_resume_begin_manual(&disc, "manual.sav", 2, &target);
     CHECK(pending);
     state.busy = true;
     CHECK(fdps_resume_commit_manual(&pending, &saved, release_disc, &state) == FDPS_DISC_BUSY);
-    CHECK(pending && state.calls == 1 && disc.active == 1 && disc.pack == old_pack && ftell(old_pack) == 7);
+    CHECK(pending && state.calls == 1 && disc.active == 1 && disc.pack == old_pack && SDL_TellIO(old_pack) == 7);
     CHECK(memcmp(&before, &saved, sizeof(saved)) == 0);
     state.busy = false;
     CHECK(fdps_resume_commit_manual(&pending, &saved, release_disc, &state) == FDPS_DISC_OK && !pending);
@@ -4834,16 +4835,16 @@ int main(int argc, char **argv) {
     CHECK(snapshot.actors[0].flags == (uint8_t)(13 * 0x12a8 + 17));
     CHECK(snapshot.actors[0].side == (uint8_t)(13 * 0x12a9 + 17));
     CHECK(snapshot.actors[0].icon_id == (uint8_t)(13 * 0x12aa + 17));
-    CHECK(fseek(disc.pack, 5, SEEK_SET) == 0);
+    CHECK(SDL_SeekIO(disc.pack, 5, SDL_IO_SEEK_SET) >= 0);
     CHECK(rejects_without_change(&disc, "stage18.sav", &snapshot, &state, "disc number does not match"));
     CHECK(state.calls == 0 && read_disc_marker(&disc) == '1');
     fdps_disc_close(&disc);
 
     CHECK(fdps_disc_init(&disc, "install", "cd1", "cd2") == 0);
     CHECK(fdps_resume_prepare(&disc, "stage17.sav", &snapshot, release_disc, &state));
-    CHECK(disc.active == 1 && fseek(disc.pack, 6, SEEK_SET) == 0);
+    CHECK(disc.active == 1 && SDL_SeekIO(disc.pack, 6, SDL_IO_SEEK_SET) >= 0);
     CHECK(fdps_resume_prepare(&disc, "stage17.sav", &snapshot, release_disc, &state));
-    CHECK(ftell(disc.pack) == 6 && state.calls == 0);
+    CHECK(SDL_TellIO(disc.pack) == 6 && state.calls == 0);
     CHECK(rejects_without_change(&disc, "stage16.sav", &snapshot, &state, "Invalid scene MAP template extent in MAP16.DAT"));
     CHECK(rejects_without_change(&disc, "bad-map.sav", &snapshot, &state, "Invalid saved MAP template extent"));
     CHECK(rejects_without_change(&disc, "bad-icon.sav", &snapshot, &state, "Actor 66 icon 245 is outside ICON.CEL frame range"));

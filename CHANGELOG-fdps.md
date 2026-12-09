@@ -6,6 +6,8 @@
 
 ### Added
 
+- 支持在启动设置中导入最多 512 MiB 的双盘游戏 ZIP。可从两张 CUE/BIN 一次生成安装目录、36 首 Ogg 音轨和可选 ZIP。使用 ZIP 时自动换盘。
+- 新增 FDPSSDL 的 Web 构建和 iOS ZIP 导入入口。浏览器可以本地导入、保存并重新打开游戏数据。
 - 新增 Android 版，支持 ARM64 和 x86-64。可与 FD2SDL 同时安装，使用独立的双盘资源、配置与存档。
 - 桌面版可用 `fdpssdl --version` 查看版本，macOS 构建生成独立的 `fdpssdl.app`。
 - 桌面启动设置可为游戏缩放选择 GLSL 滤镜，默认关闭。

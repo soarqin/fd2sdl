@@ -3,10 +3,23 @@
 #include <string.h>
 
 /* 安装目录必需文件，依据 docs/fdps/data-formats.md 的只读扫描。 */
-const char *const fdps_hdd_assets[FDPS_HDD_ASSET_COUNT] = {
-    "BACKGRND.VFS", "FIELD.VFS", "FIELD1.VFS", "FIELD2.VFS", "FIGACT.VFS",
+#define FDPS_INSTALL_ASSETS "BACKGRND.VFS", "FIELD.VFS", "FIELD1.VFS", "FIELD2.VFS", "FIGACT.VFS", \
     "FIGHT.VFS", "ICONANI.VFS", "MISC.VFS", "FACE.CEL", "ICON.CEL"
+
+const char *const fdps_hdd_assets[FDPS_HDD_ASSET_COUNT] = {FDPS_INSTALL_ASSETS};
+
+#define CD_FILES(dir) dir "/PACK.VFS", dir "/FD1.VID", dir "/FD1.AUD", \
+    dir "/FD2.VID", dir "/FD2.AUD", dir "/END.VID", dir "/END.AUD"
+#define TRACK(dir, num) dir "/audio/track" #num ".ogg"
+#define COMMON_TRACKS(d) TRACK(d, 02), TRACK(d, 03), TRACK(d, 04), TRACK(d, 05), TRACK(d, 06), \
+    TRACK(d, 07), TRACK(d, 08), TRACK(d, 09), TRACK(d, 10), TRACK(d, 11), \
+    TRACK(d, 12), TRACK(d, 13), TRACK(d, 14), TRACK(d, 15), TRACK(d, 16)
+const char *const fdps_zip_assets[FDPS_ZIP_ASSET_COUNT] = {
+    FDPS_INSTALL_ASSETS, "FDPS.EXE", CD_FILES("cd1"), CD_FILES("cd2"),
+    COMMON_TRACKS("cd1"), TRACK("cd1", 17), TRACK("cd1", 18), TRACK("cd1", 19),
+    TRACK("cd1", 20), TRACK("cd1", 21), TRACK("cd1", 22), COMMON_TRACKS("cd2")
 };
+
 
 const fd_game_profile fdps_game_profile = {
     .name = "fdpssdl",
@@ -129,6 +142,14 @@ static bool serialize_settings(const char *source, SDL_IOStream *out, void *data
     return fd_settings_process(source, out, items, count, &settings->bindings, NULL);
 }
 
+/* ZIP 自身是只读路径；构造输出策略时不必加载其中的文件。 */
+static const char *protected_cd(const fdps_disc *paths, int number) {
+    SDL_PathInfo info;
+    if (SDL_GetPathInfo(paths->roots[0], &info) && info.type == SDL_PATHTYPE_FILE)
+        return paths->roots[0];
+    return paths->roots[number];
+}
+
 fd2_replace_result fdps_settings_write(fd_config_file *file, fdps_settings *settings) {
     const fdps_paths *paths = &settings->paths;
     if (!file->path || file->unreadable) {
@@ -144,13 +165,13 @@ fd2_replace_result fdps_settings_write(fd_config_file *file, fdps_settings *sett
     fdps_disc old = {0}, selected = {0};
     fd2_replace_result result = FD2_REPLACE_FAILED;
     if (!fdps_paths_read(&original, file->source) ||
-        fdps_disc_init(&old, original.game_dir, original.cd1_dir, original.cd2_dir) != 0 ||
-        fdps_disc_init(&selected, paths->game_dir, paths->cd1_dir, paths->cd2_dir) != 0) goto done;
-    const char *before_roots[] = {old.roots[1], old.roots[2]};
+        fdps_disc_init_paths(&old, original.game_dir, original.cd1_dir, original.cd2_dir) != 0 ||
+        fdps_disc_init_paths(&selected, paths->game_dir, paths->cd1_dir, paths->cd2_dir) != 0) goto done;
+    const char *before_roots[] = {protected_cd(&old, 1), protected_cd(&old, 2)};
     const fd2_output_policy before = {old.roots[0], assets, SDL_arraysize(assets), before_roots, 2};
     /* 编辑路径也不能将配置写回此前指向的只读介质。 */
     if (!fd2_can_replace_file_with_policy(file->path, &before)) goto done;
-    const char *selected_roots[] = {selected.roots[1], selected.roots[2]};
+    const char *selected_roots[] = {protected_cd(&selected, 1), protected_cd(&selected, 2)};
     const fd2_output_policy policy = {selected.roots[0], assets, SDL_arraysize(assets), selected_roots, 2};
     result = fd_config_file_write(file, serialize_settings, settings, &policy);
 done:

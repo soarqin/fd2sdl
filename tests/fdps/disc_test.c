@@ -1,3 +1,4 @@
+#include "common/fs/asset_io.h"
 #include "fdps/media.h"
 #include "fdps/wav.h"
 #include "common/audio/audio.h"
@@ -119,32 +120,32 @@ static int test_sound_media(void) {
     CHECK(first_sample(audio, 0.25f) && fd2_audio_stop_bus(audio, FD2_AUDIO_BUS_SFX) == 0);
 
     CHECK(fdps_disc_mount_from(&disc, 1, "sound media/without sound", NULL, NULL) == FDPS_DISC_OK);
-    CHECK(fseek(disc.pack, 3, SEEK_SET) == 0);
-    CHECK(fdps_wav_play_misc_sfx(audio, &disc, 1, true, "CUE.WAV", 1.0f, NULL) == -1 && ftell(disc.pack) == 3);
+    CHECK(SDL_SeekIO(disc.pack, 3, SDL_IO_SEEK_SET) >= 0);
+    CHECK(fdps_wav_play_misc_sfx(audio, &disc, 1, true, "CUE.WAV", 1.0f, NULL) == -1 && SDL_TellIO(disc.pack) == 3);
     CHECK(fdps_disc_mount_from(&disc, 1, "sound media/CD1", NULL, NULL) == FDPS_DISC_OK);
-    FILE *old = disc.pack;
-    CHECK(fseek(old, 3, SEEK_SET) == 0);
-    CHECK(fdps_wav_play_misc_sfx(audio, &disc, 1, true, "MISSING.WAV", 1.0f, NULL) == -1 && ftell(old) == 3);
+    SDL_IOStream *old = disc.pack;
+    CHECK(SDL_SeekIO(old, 3, SDL_IO_SEEK_SET) >= 0);
+    CHECK(fdps_wav_play_misc_sfx(audio, &disc, 1, true, "MISSING.WAV", 1.0f, NULL) == -1 && SDL_TellIO(old) == 3);
     uint64_t old_voice = 0;
     CHECK(fdps_wav_play_misc_sfx(audio, &disc, 1, true, "BROKEN.WAV", 1.0f, &old_voice) == -1);
-    CHECK(!old_voice && ftell(old) == 3);
+    CHECK(!old_voice && SDL_TellIO(old) == 3);
     CHECK(fdps_disc_mount(&disc, 2, NULL, NULL) == FDPS_DISC_WRONG_DISC);
-    CHECK(disc.pack == old && disc.active == 1 && ftell(old) == 3);
+    CHECK(disc.pack == old && disc.active == 1 && SDL_TellIO(old) == 3);
     CHECK(fdps_wav_play_misc_sfx(audio, &disc, 1, true, "CUE.WAV", 0.5f, &old_voice) == 0);
-    CHECK(old_voice && ftell(old) == 3);
+    CHECK(old_voice && SDL_TellIO(old) == 3);
 
     const char *replacement = "sound media/replacement CD2";
     release_state state = {.fail = 1};
     CHECK(fdps_disc_mount_from(&disc, 2, replacement, release_disc, &state) == FDPS_DISC_BUSY);
-    CHECK(state.calls == 1 && disc.pack == old && disc.active == 1 && ftell(old) == 3);
+    CHECK(state.calls == 1 && disc.pack == old && disc.active == 1 && SDL_TellIO(old) == 3);
     CHECK(first_sample(audio, -0.25f));
     state.fail = 0;
     CHECK(fdps_disc_mount_from(&disc, 2, replacement, release_disc, &state) == FDPS_DISC_OK);
-    CHECK(state.calls == 2 && disc.active == 2 && fseek(disc.pack, 5, SEEK_SET) == 0);
-    CHECK(fdps_wav_play_misc_sfx(audio, &disc, 1, true, "CUE.WAV", 1.0f, NULL) == -1 && ftell(disc.pack) == 5);
+    CHECK(state.calls == 2 && disc.active == 2 && SDL_SeekIO(disc.pack, 5, SDL_IO_SEEK_SET) >= 0);
+    CHECK(fdps_wav_play_misc_sfx(audio, &disc, 1, true, "CUE.WAV", 1.0f, NULL) == -1 && SDL_TellIO(disc.pack) == 5);
     uint64_t new_voice = 0;
     CHECK(fdps_wav_play_misc_sfx(audio, &disc, 2, true, "CUE.WAV", 1.0f, &new_voice) == 0);
-    CHECK(new_voice && new_voice != old_voice && ftell(disc.pack) == 5);
+    CHECK(new_voice && new_voice != old_voice && SDL_TellIO(disc.pack) == 5);
     fdps_disc_close(&disc);
     CHECK(first_sample(audio, 0.25f)); /* 两份已提交样本都能脱离盘片播放。 */
     CHECK(fd2_audio_stop_sfx(audio, old_voice) == 1);
@@ -161,7 +162,7 @@ int main(void) {
     CHECK(fdps_disc_init(&disc, ".", NULL, NULL) == 0);
     CHECK(!fdps_disc_path(&disc, "sample.bin") && !fdps_disc_track_path(&disc, 2));
     CHECK(fdps_disc_mount(&disc, 1, release_disc, &state) == FDPS_DISC_OK);
-    CHECK(disc.active == 1 && state.calls == 0 && fgetc(disc.pack) == 'V');
+    CHECK(disc.active == 1 && state.calls == 0 && fd_asset_get_byte(disc.pack) == 'V');
     CHECK(expect_resource(fdps_disc_hdd_path(&disc, "asset.dat"), 'i'));
     CHECK(expect_resource(fdps_disc_path(&disc, "sample.bin"), 'C'));
     CHECK(!fdps_disc_path(&disc, "../asset.dat"));
@@ -171,25 +172,25 @@ int main(void) {
     CHECK(track && strstr(track, "/audio/track22.ogg"));
     SDL_free(track);
 
-    FILE *old = disc.pack;
-    long position = ftell(old);
+    SDL_IOStream *old = disc.pack;
+    Sint64 position = SDL_TellIO(old);
     fdps_media_status status;
     CHECK(!fdps_media_probe(&disc, &status) && status.hdd_files == 0);
     CHECK(status.cd[0].pack == FDPS_DISC_OK && status.cd[1].pack == FDPS_DISC_OK);
-    CHECK(disc.active == 1 && disc.pack == old && ftell(old) == position && state.calls == 0);
+    CHECK(disc.active == 1 && disc.pack == old && SDL_TellIO(old) == position && state.calls == 0);
     const fdps_media_program initial_program = {.battle_tracks = {{2, 3}},
         .terrain = {{.first = 240, .count = 1, .colors = {{0, 1, 2}}}}};
     fdps_media_program program = initial_program;
     CHECK(!fdps_media_load_program(&disc, &program) && SDL_memcmp(&program, &initial_program, sizeof(program)) == 0);
     CHECK(SDL_SaveFile("FDPS.EXE", "MZ", 2));
     CHECK(!fdps_media_load_program(&disc, &program) && SDL_memcmp(&program, &initial_program, sizeof(program)) == 0);
-    CHECK(disc.active == 1 && disc.pack == old && ftell(old) == position);
+    CHECK(disc.active == 1 && disc.pack == old && SDL_TellIO(old) == position);
     state.fail = 1;
     CHECK(fdps_disc_mount(&disc, 2, release_disc, &state) == FDPS_DISC_BUSY);
-    CHECK(disc.active == 1 && disc.pack == old && fgetc(disc.pack) == 'F');
+    CHECK(disc.active == 1 && disc.pack == old && fd_asset_get_byte(disc.pack) == 'F');
     state.fail = 0;
     CHECK(fdps_disc_mount(&disc, 2, release_disc, &state) == FDPS_DISC_OK);
-    CHECK(disc.active == 2 && state.calls == 2 && fgetc(disc.pack) == 'V');
+    CHECK(disc.active == 2 && state.calls == 2 && fd_asset_get_byte(disc.pack) == 'V');
     CHECK(expect_resource(fdps_disc_path(&disc, "sample.bin"), 'c'));
     CHECK(expect_resource(fdps_disc_hdd_path(&disc, "asset.dat"), 'i'));
     CHECK(expect_resource(fdps_disc_path(&disc, "asset.dat"), 'd'));

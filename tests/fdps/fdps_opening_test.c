@@ -1,3 +1,4 @@
+#include "common/fs/asset_io.h"
 #include "fdps/opening_scene.h"
 #include "fdps/field_rng.h"
 #include "fdps/media.h"
@@ -1085,7 +1086,7 @@ static bool match_defeat_presentation(fdps_disc *disc, const char *save, const c
     fdps_vfs index = {0};
     fdps_saf clip;
     uint8_t *bytes = NULL;
-    FILE *misc = NULL, *frames = NULL;
+    SDL_IOStream *misc = NULL, *frames = NULL;
     uint8_t background[VGA_W * VGA_H], expected[sizeof(background)], pixels[sizeof(background)];
     bool ok = false;
     if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
@@ -1094,31 +1095,31 @@ static bool match_defeat_presentation(fdps_disc *disc, const char *save, const c
         !read_frame(directory, "BEFORE-GAME-OVER", background))
         goto done;
     char *path = fdps_disc_hdd_path(disc, "MISC.VFS");
-    if (path) misc = fd2_open_read(path);
+    if (path) misc = fd_open_asset(path);
     SDL_free(path);
     const fdps_vfs_entry *entry = misc && fdps_vfs_open(&index, misc) == 0 ? fdps_vfs_find(&index, "GAMEOVER.SAF") : NULL;
     if (!entry || (uint64_t)entry->offset + entry->size > LONG_MAX || !(bytes = SDL_malloc(entry->size)) ||
-        fseek(misc, (long)entry->offset, SEEK_SET) != 0 || fread(bytes, 1, entry->size, misc) != entry->size ||
+        SDL_SeekIO(misc, (long)entry->offset, SDL_IO_SEEK_SET) < 0 || SDL_ReadIO(misc, bytes, entry->size) != entry->size ||
         fdps_saf_open(&clip, bytes, entry->size) != 0) {
         SDL_SetError("Cannot read original GAMEOVER.SAF");
         goto done;
     }
     path = NULL;
-    if (SDL_asprintf(&path, "%s/defeat-indexed.bin", directory) >= 0) frames = fd2_open_read(path);
+    if (SDL_asprintf(&path, "%s/defeat-indexed.bin", directory) >= 0) frames = fd_open_asset(path);
     SDL_free(path);
     if (!frames) {
         SDL_SetError("Cannot read original defeat frame samples");
         goto done;
     }
-    if (clip.info.entries[FDPS_SAF_FRAMES] != 32 || fseek(frames, 0, SEEK_END) != 0) {
+    if (clip.info.entries[FDPS_SAF_FRAMES] != 32 || SDL_SeekIO(frames, 0, SDL_IO_SEEK_END) < 0) {
         SDL_SetError("Cannot determine original defeat frame coverage");
         goto done;
     }
-    const long length = ftell(frames);
+    const Sint64 length = SDL_TellIO(frames);
     const bool continuous = length == 47 * (long)sizeof(pixels);
     const size_t saf_samples = continuous ? clip.info.entries[FDPS_SAF_FRAMES] - 1u : SDL_arraysize(samples);
     const size_t count = saf_samples + 16;
-    if (length != (long)(count * sizeof(pixels)) || fseek(frames, 0, SEEK_SET) != 0) {
+    if (length != (long)(count * sizeof(pixels)) || SDL_SeekIO(frames, 0, SDL_IO_SEEK_SET) < 0) {
         SDL_SetError("Invalid original defeat frame sample length");
         goto done;
     }
@@ -1126,7 +1127,7 @@ static bool match_defeat_presentation(fdps_disc *disc, const char *save, const c
         const bool fade = i >= saf_samples;
         const unsigned step = fade ? (unsigned)(i - saf_samples) : continuous ? (unsigned)i + 1u : samples[i];
         SDL_memcpy(pixels, background, sizeof(pixels));
-        if (fread(expected, 1, sizeof(expected), frames) != sizeof(expected)) {
+        if (SDL_ReadIO(frames, expected, sizeof(expected)) != sizeof(expected)) {
             SDL_SetError("Missing original defeat %s %u", fade ? "fade" : "frame", step);
             goto done;
         }
@@ -1139,12 +1140,12 @@ static bool match_defeat_presentation(fdps_disc *disc, const char *save, const c
             goto done;
         }
     }
-    ok = fgetc(frames) == EOF;
+    ok = fd_asset_get_byte(frames) == EOF;
     if (ok) printf("Defeat composite: %zu DOSBox-X frames, %zu VGA indices matched\n", count, count * sizeof(pixels));
     else SDL_SetError("Extra original defeat frame samples");
 done:
-    if (frames) fclose(frames);
-    if (misc) fclose(misc);
+    if (frames) SDL_CloseIO(frames);
+    if (misc) SDL_CloseIO(misc);
     fdps_vfs_close(&index);
     SDL_free(bytes);
     fdps_opening_scene_close(scene);
@@ -2530,11 +2531,11 @@ static bool match_final_victory_script(fdps_disc *disc, const char *save, const 
     return ok;
 }
 
-static uint8_t *read_reference_saf(FILE *file, const fdps_vfs *archive, const char *name, fdps_saf *saf) {
+static uint8_t *read_reference_saf(SDL_IOStream *file, const fdps_vfs *archive, const char *name, fdps_saf *saf) {
     const fdps_vfs_entry *entry = fdps_vfs_find(archive, name);
     uint8_t *bytes = NULL;
     if (entry && (uint64_t)entry->offset + entry->size <= LONG_MAX && (bytes = SDL_malloc(entry->size)) &&
-        fseek(file, (long)entry->offset, SEEK_SET) == 0 && fread(bytes, 1, entry->size, file) == entry->size &&
+        SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) >= 0 && SDL_ReadIO(file, bytes, entry->size) == entry->size &&
         fdps_saf_open(saf, bytes, entry->size) == 0) return bytes;
     SDL_free(bytes);
     SDL_SetError("Cannot read original %s", name);
@@ -2645,7 +2646,7 @@ static bool match_field_ai_attack(fdps_disc *disc, const char *save, const char 
     fdps_saved_unit after[FDPS_SAVE_ACTOR_CAPACITY];
     fdps_field_attack_timing timing = {.settle = 12};
     const fdps_saved_unit *duel[2];
-    FILE *file = NULL;
+    SDL_IOStream *file = NULL;
     bool ok = false;
     char action_name[32], start_name[32], counter_name[32], after_name[32];
     SDL_snprintf(action_name, sizeof(action_name), "%s-ACTION", label);
@@ -2680,7 +2681,7 @@ static bool match_field_ai_attack(fdps_disc *disc, const char *save, const char 
         goto done;
     }
     char *path = fdps_disc_hdd_path(disc, "FIGACT.VFS");
-    if (path) file = fd2_open_read(path);
+    if (path) file = fd_open_asset(path);
     SDL_free(path);
     if (!file || fdps_vfs_open(&action, file) != 0) {
         SDL_SetError("Cannot read original FIGACT.VFS");
@@ -2744,7 +2745,7 @@ static bool match_field_ai_attack(fdps_disc *disc, const char *save, const char 
                      match_field_ai_reward(&session, scene, directory, &exchange, SDL_Swap32LE(clocks[1][attack_clock])));
 done:
     fdps_vfs_close(&action);
-    if (file) fclose(file);
+    if (file) SDL_CloseIO(file);
     fdps_opening_scene_close(scene);
     fdps_session_close(&session);
     return ok;
@@ -2823,14 +2824,14 @@ static bool match_defeat_prelude(fdps_disc *disc, const char *save, const char *
     fdps_vfs misc = {0}, base = {0};
     fdps_saf poison, explosion;
     uint8_t *poison_bytes = NULL, *explosion_bytes = NULL;
-    FILE *file = NULL;
+    SDL_IOStream *file = NULL;
     uint8_t pixels[VGA_W * VGA_H], background[sizeof(pixels)], expected[sizeof(pixels)];
     unsigned total = 0, differences = 0;
     bool ok = false;
     if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
         !(scene = fdps_opening_scene_create(disc)) || !fdps_opening_scene_dialogue(scene, 0, 15)) goto done;
     char *path = fdps_disc_hdd_path(disc, "MISC.VFS");
-    if (path) file = fd2_open_read(path);
+    if (path) file = fd_open_asset(path);
     SDL_free(path);
     if (!file || fdps_vfs_open(&misc, file) != 0 ||
         fdps_vfs_open_nested(&base, file, fdps_vfs_find(&misc, "BASEANI.VFS")) != 0) {
@@ -2916,7 +2917,7 @@ done:
     SDL_free(explosion_bytes);
     fdps_vfs_close(&base);
     fdps_vfs_close(&misc);
-    if (file) fclose(file);
+    if (file) SDL_CloseIO(file);
     fdps_opening_scene_close(scene);
     fdps_session_close(&session);
     return ok;
@@ -3987,12 +3988,12 @@ static bool match_event_loss_frame(fdps_session *session, fdps_opening_scene *sc
     fdps_vfs misc = {0};
     fdps_saf clip;
     char *path = fdps_disc_hdd_path(session->disc, "MISC.VFS");
-    FILE *file = path ? fd2_open_read(path) : NULL;
+    SDL_IOStream *file = path ? fd_open_asset(path) : NULL;
     SDL_free(path);
     if (!file) return SDL_SetError("Cannot open original loss archive");
     uint8_t *bytes = fdps_vfs_open(&misc, file) == 0 ? read_reference_saf(file, &misc, "GAMEOVER.SAF", &clip) : NULL;
     fdps_vfs_close(&misc);
-    fclose(file);
+    SDL_CloseIO(file);
     if (!bytes) return SDL_SetError("Cannot read original loss animation");
     const bool drawn = fdps_opening_scene_field_saf(scene, &clip, 1, 0, 0, false, pixels, NULL);
     SDL_free(bytes);

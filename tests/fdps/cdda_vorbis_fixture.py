@@ -4,6 +4,7 @@ from shutil import copyfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from disc_fixture import pack
+from game_zip_fixture import members, write_zip
 
 
 def encode_track(ffmpeg, output, *, seconds=0.1, alternate=False, frequencies=(440, 660)):
@@ -26,6 +27,8 @@ def run(ffmpeg, test, build):
         corrupt = b"invalid Vorbis stream"
         (work / "corrupt.ogg").write_bytes(corrupt)
         (work / "replacement CD2/audio/track04.ogg").write_bytes(corrupt)
+        write_zip(work / "media.zip", members((work / "测试.ogg").read_bytes(),
+                                              (work / "replacement CD2/audio/track02.ogg").read_bytes()))
         result = subprocess.run([test], cwd=work, capture_output=True)
         print(result.stdout.decode("utf-8"), end="")
         print(result.stderr.decode("utf-8"), end="")

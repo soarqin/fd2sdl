@@ -14,6 +14,7 @@
  * sub_27C20（0x27c20）读取偏移 0x03 的射程码，sub_285C0（0x285c0）按 0x05 扣除 MP。
  * 手工槽经 sub_24490（0x24490）进入 sub_31210（0x31210），
  * 在关卡入口之后经 0x31522 核对盘号。 */
+#include "common/fs/asset_io.h"
 #include "resume.h"
 #include "cel.h"
 #include "field_rng.h"
@@ -65,11 +66,11 @@ static const fdps_vfs_entry *require_entry(const fdps_vfs *indexes, unsigned arc
 #define read_le16 fdps_read_le16
 #define read_le_i16 fdps_read_le_i16
 
-static bool read_at(FILE *file, uint64_t offset, void *data, size_t bytes) {
-    return offset <= LONG_MAX && fseek(file, (long)offset, SEEK_SET) == 0 && fread(data, 1, bytes, file) == bytes;
+static bool read_at(SDL_IOStream *file, uint64_t offset, void *data, size_t bytes) {
+    return offset <= LONG_MAX && SDL_SeekIO(file, (long)offset, SDL_IO_SEEK_SET) >= 0 && SDL_ReadIO(file, data, bytes) == bytes;
 }
 
-static bool read_palette(const fdps_vfs *indexes, FILE *misc, uint8_t components[FD2_PALETTE_SIZE]) {
+static bool read_palette(const fdps_vfs *indexes, SDL_IOStream *misc, uint8_t components[FD2_PALETTE_SIZE]) {
     const fdps_vfs_entry *entry = require_entry(indexes, MISC_VFS, "FDE.PAL", FD2_PALETTE_SIZE);
     if (!entry) return false;
     if (!read_at(misc, entry->offset, components, FD2_PALETTE_SIZE))
@@ -79,7 +80,7 @@ static bool read_palette(const fdps_vfs *indexes, FILE *misc, uint8_t components
     return true;
 }
 
-static bool read_movement_costs(const fdps_vfs *misc, FILE *file, fdps_resume_state *out) {
+static bool read_movement_costs(const fdps_vfs *misc, SDL_IOStream *file, fdps_resume_state *out) {
     const fdps_vfs_entry *entry = fdps_vfs_find(misc, "PROMAP.DAT");
     if (!entry) return true;
     uint8_t records[FDPS_MOVEMENT_CLASS_COUNT + 1][10];
@@ -102,12 +103,12 @@ enum { ITEM_BYTES = 23, WEAPON_TYPE_MIN = 1, WEAPON_TYPE_MAX = 21 };
 enum { EQUIPMENT_CLASSES = 36, EQUIPMENT_CATEGORIES = 6 };
 enum { GROWTH_BYTES = 11, GROWTH_LOWER = 0, GROWTH_UPPER = 1 };
 
-static FILE *open_misc(const fdps_disc *disc, fdps_vfs *index) {
+static SDL_IOStream *open_misc(const fdps_disc *disc, fdps_vfs *index) {
     char *path = fdps_disc_hdd_path(disc, "MISC.VFS");
-    FILE *file = path ? fd2_open_read(path) : NULL;
+    SDL_IOStream *file = path ? fd_open_asset(path) : NULL;
     SDL_free(path);
     if (file && fdps_vfs_open(index, file) == 0) return file;
-    if (file) fclose(file);
+    if (file) SDL_CloseIO(file);
     SDL_SetError("Cannot open installation MISC.VFS");
     return NULL;
 }
@@ -118,7 +119,7 @@ bool fdps_resume_enemy_reward(const fdps_disc *disc, unsigned icon, unsigned *re
     if (icon < ENEMY_FIRST_ICON || icon - ENEMY_FIRST_ICON >= ENEMY_ROWS)
         return SDL_SetError("Invalid enemy icon %u for experience", icon);
     fdps_vfs index = {0};
-    FILE *file = open_misc(disc, &index);
+    SDL_IOStream *file = open_misc(disc, &index);
     if (!file) return false;
     const fdps_vfs_entry *entry = fdps_vfs_find(&index, "ENEMYDAT.DAT");
     uint8_t value;
@@ -126,7 +127,7 @@ bool fdps_resume_enemy_reward(const fdps_disc *disc, unsigned icon, unsigned *re
               read_at(file, (uint64_t)entry->offset + (icon - ENEMY_FIRST_ICON) * ENEMY_BYTES + 9,
                       &value, sizeof(value));
     fdps_vfs_close(&index);
-    fclose(file);
+    SDL_CloseIO(file);
     if (!ok) return SDL_SetError("Missing or invalid ENEMYDAT.DAT in MISC.VFS");
     *reward = value;
     return true;
@@ -134,13 +135,13 @@ bool fdps_resume_enemy_reward(const fdps_disc *disc, unsigned icon, unsigned *re
 
 bool fdps_resume_read_spell_parameters(const fdps_disc *disc, fdps_spell_parameters parameters[FDPS_SAVE_SPELL_COUNT]) {
     fdps_vfs index = {0};
-    FILE *file = open_misc(disc, &index);
+    SDL_IOStream *file = open_misc(disc, &index);
     if (!file) return false;
     uint8_t records[FDPS_SAVE_SPELL_COUNT][7];
     const fdps_vfs_entry *entry = fdps_vfs_find(&index, "MAGICDAT.DAT");
     const bool ok = entry && entry->size == sizeof(records) && read_at(file, entry->offset, records, sizeof(records));
     fdps_vfs_close(&index);
-    fclose(file);
+    SDL_CloseIO(file);
     if (!ok) return SDL_SetError("Missing or invalid MAGICDAT.DAT in MISC.VFS");
     for (unsigned i = 0; i < FDPS_SAVE_SPELL_COUNT; ++i)
         parameters[i] = (fdps_spell_parameters){.power = (int16_t)read_le_i16(records[i]), .hit_chance = records[i][2],
@@ -156,7 +157,7 @@ static const fdps_vfs_entry *item_table(const fdps_vfs *index, bool required) {
     return NULL;
 }
 
-static bool read_item(FILE *file, const fdps_vfs_entry *table, unsigned id, uint8_t row[ITEM_BYTES]) {
+static bool read_item(SDL_IOStream *file, const fdps_vfs_entry *table, unsigned id, uint8_t row[ITEM_BYTES]) {
     return id < FDPS_ITEM_COUNT && read_at(file, (uint64_t)table->offset + id * ITEM_BYTES, row, ITEM_BYTES);
 }
 
@@ -173,7 +174,7 @@ static fdps_item_parameters item_parameters(const uint8_t row[ITEM_BYTES]) {
 bool fdps_resume_read_items(const fdps_disc *disc, const fdps_saved_unit *unit,
                             fdps_item_parameters parameters[FDPS_SAVED_ITEM_SLOTS]) {
     fdps_vfs index = {0};
-    FILE *file = open_misc(disc, &index);
+    SDL_IOStream *file = open_misc(disc, &index);
     if (!file) return false;
     const fdps_vfs_entry *table = item_table(&index, true);
     fdps_item_parameters next[FDPS_SAVED_ITEM_SLOTS] = {0};
@@ -187,7 +188,7 @@ bool fdps_resume_read_items(const fdps_disc *disc, const fdps_saved_unit *unit,
         else SDL_SetError("Cannot read item %u in slot %zu", (unsigned)item->id, i + 1);
     }
     fdps_vfs_close(&index);
-    fclose(file);
+    SDL_CloseIO(file);
     if (ok) SDL_memcpy(parameters, next, sizeof(next));
     return ok;
 }
@@ -199,7 +200,7 @@ bool fdps_resume_read_village_stock(const fdps_disc *disc, unsigned stage, unsig
     char name[14];
     SDL_snprintf(name, sizeof(name), "SHOP%02u.DAT", stage);
     char *path = fdps_disc_hdd_path(disc, "FIELD.VFS");
-    FILE *field = path ? fd2_open_read(path) : NULL;
+    SDL_IOStream *field = path ? fd_open_asset(path) : NULL;
     SDL_free(path);
     if (!field) return SDL_SetError("Cannot open installation FIELD.VFS");
     fdps_vfs index = {0};
@@ -208,10 +209,10 @@ bool fdps_resume_read_village_stock(const fdps_disc *disc, unsigned stage, unsig
     const fdps_vfs_entry *entry = ok ? fdps_vfs_find(&index, name) : NULL;
     ok = entry && entry->size == sizeof(data) && read_at(field, entry->offset, data, sizeof(data));
     fdps_vfs_close(&index);
-    fclose(field);
+    SDL_CloseIO(field);
     if (!ok) return SDL_SetError("Missing or invalid FIELD.VFS/%s", name);
 
-    FILE *misc = open_misc(disc, &index);
+    SDL_IOStream *misc = open_misc(disc, &index);
     if (!misc) return false;
     const fdps_vfs_entry *table = item_table(&index, true);
     fdps_village_stock selected = {0};
@@ -227,7 +228,7 @@ bool fdps_resume_read_village_stock(const fdps_disc *disc, unsigned stage, unsig
         } else SDL_SetError("Invalid item %u in %s group %u", id, name, group);
     }
     fdps_vfs_close(&index);
-    fclose(misc);
+    SDL_CloseIO(misc);
     if (ok) *stock = selected;
     return ok;
 }
@@ -238,7 +239,7 @@ static int32_t scaled_combat_stat(int32_t value) {
     return (int32_t)product;
 }
 
-static bool refresh_combat_stats(FILE *file, const fdps_vfs_entry *table, fdps_saved_unit *unit) {
+static bool refresh_combat_stats(SDL_IOStream *file, const fdps_vfs_entry *table, fdps_saved_unit *unit) {
     const fdps_base_stats base = fdps_save_unit_base_stats(unit);
     const int32_t accuracy = (int32_t)base.accuracy + (unit->accuracy_boost ? 15 : 0);
     fdps_combat_stats stats = {base.attack, base.defense, accuracy, accuracy};
@@ -262,7 +263,7 @@ static bool refresh_combat_stats(FILE *file, const fdps_vfs_entry *table, fdps_s
 
 bool fdps_resume_refresh_combat_stats_batch(const fdps_disc *disc, fdps_saved_unit *units, unsigned count) {
     fdps_vfs index = {0};
-    FILE *file = open_misc(disc, &index);
+    SDL_IOStream *file = open_misc(disc, &index);
     if (!file) return false;
     const fdps_vfs_entry *table = item_table(&index, false);
     bool refreshed = true;
@@ -273,7 +274,7 @@ bool fdps_resume_refresh_combat_stats_batch(const fdps_disc *disc, fdps_saved_un
         }
     }
     fdps_vfs_close(&index);
-    fclose(file);
+    SDL_CloseIO(file);
     return refreshed;
 }
 
@@ -289,7 +290,7 @@ static bool valid_weapon_range(const uint8_t row[ITEM_BYTES]) {
     return row[12] >= FDPS_ATTACK_AXIAL_RANGE || row[11] <= row[12];
 }
 
-static bool read_class_categories(FILE *file, const fdps_vfs *index, unsigned class_id,
+static bool read_class_categories(SDL_IOStream *file, const fdps_vfs *index, unsigned class_id,
                                   uint8_t categories[EQUIPMENT_CATEGORIES]) {
     if (class_id >= EQUIPMENT_CLASSES) return SDL_SetError("Class is outside PROEQU.DAT");
     const fdps_vfs_entry *entry = fdps_vfs_find(index, "PROEQU.DAT");
@@ -306,7 +307,7 @@ bool fdps_resume_village_equipment(const fdps_disc *disc, const fdps_saved_unit 
     if (!item->type || item->type > 39) return true;
 
     fdps_vfs index = {0};
-    FILE *file = open_misc(disc, &index);
+    SDL_IOStream *file = open_misc(disc, &index);
     if (!file) return false;
     uint8_t categories[EQUIPMENT_CATEGORIES];
     const fdps_vfs_entry *table = item_table(&index, true);
@@ -342,7 +343,7 @@ bool fdps_resume_village_equipment(const fdps_disc *disc, const fdps_saved_unit 
         }
     }
     fdps_vfs_close(&index);
-    fclose(file);
+    SDL_CloseIO(file);
     return ok;
 }
 
@@ -351,7 +352,7 @@ bool fdps_resume_village_equipment(const fdps_disc *disc, const fdps_saved_unit 
 fdps_weapon_range_status fdps_resume_weapon_range(const fdps_disc *disc, const fdps_saved_unit *unit,
                                                  fdps_weapon_range *range) {
     fdps_vfs index = {0};
-    FILE *file = open_misc(disc, &index);
+    SDL_IOStream *file = open_misc(disc, &index);
     if (!file) return FDPS_WEAPON_RANGE_ERROR;
     fdps_weapon_range_status result = FDPS_WEAPON_RANGE_ERROR;
     fdps_weapon_range found;
@@ -379,7 +380,7 @@ fdps_weapon_range_status fdps_resume_weapon_range(const fdps_disc *disc, const f
     result = FDPS_WEAPON_RANGE_NONE;
 done:
     fdps_vfs_close(&index);
-    fclose(file);
+    SDL_CloseIO(file);
     if (result == FDPS_WEAPON_RANGE_OK) *range = found;
     return result;
 }
@@ -391,7 +392,7 @@ bool fdps_resume_equip_weapon(const fdps_disc *disc, fdps_saved_unit *unit, unsi
     if (unit->class_id >= EQUIPMENT_CLASSES) return SDL_SetError("Class is outside PROEQU.DAT");
 
     fdps_vfs index = {0};
-    FILE *file = open_misc(disc, &index);
+    SDL_IOStream *file = open_misc(disc, &index);
     if (!file) return false;
     bool equipped = false;
     const fdps_vfs_entry *table = item_table(&index, true);
@@ -429,7 +430,7 @@ bool fdps_resume_equip_weapon(const fdps_disc *disc, fdps_saved_unit *unit, unsi
     equipped = true;
 done:
     fdps_vfs_close(&index);
-    fclose(file);
+    SDL_CloseIO(file);
     return equipped;
 }
 
@@ -452,7 +453,7 @@ static bool apply_growth(fdps_saved_unit *unit, const uint8_t row[GROWTH_BYTES],
     return true;
 }
 
-static bool read_growth_row(FILE *file, const fdps_vfs *index, unsigned icon, uint8_t row[GROWTH_BYTES]) {
+static bool read_growth_row(SDL_IOStream *file, const fdps_vfs *index, unsigned icon, uint8_t row[GROWTH_BYTES]) {
     const fdps_vfs_entry *entry = fdps_vfs_find(index, "FRILEVUP.DAT");
     if (!entry || entry->size != FDPS_GROWTH_RECORD_COUNT * GROWTH_BYTES || icon >= FDPS_GROWTH_RECORD_COUNT ||
         !read_at(file, (uint64_t)entry->offset + icon * GROWTH_BYTES, row, GROWTH_BYTES))
@@ -461,7 +462,7 @@ static bool read_growth_row(FILE *file, const fdps_vfs *index, unsigned icon, ui
 }
 
 /* sub_1DD30 @0x1dd30 在新等级匹配时调用 sub_282B0 @0x282b0 设置对应位。 */
-static bool learn_level_spells(FILE *file, const fdps_vfs *index, unsigned row, fdps_saved_unit *unit) {
+static bool learn_level_spells(SDL_IOStream *file, const fdps_vfs *index, unsigned row, fdps_saved_unit *unit) {
     enum { LEARNING_ROWS = 60, LEARNING_BYTES = 12 };
     if (row == UINT8_MAX) return true;
     uint8_t data[LEARNING_BYTES];
@@ -484,7 +485,7 @@ static bool learn_level_spells(FILE *file, const fdps_vfs *index, unsigned row, 
 static bool grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool learn_spells, uint32_t *random,
                        fd_growth_mode mode) {
     fdps_vfs index = {0};
-    FILE *file = open_misc(disc, &index);
+    SDL_IOStream *file = open_misc(disc, &index);
     if (!file) return false;
     uint8_t row[GROWTH_BYTES];
     fdps_saved_unit projected = *unit;
@@ -521,7 +522,7 @@ static bool grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool learn_
     grown = true;
 done:
     fdps_vfs_close(&index);
-    fclose(file);
+    SDL_CloseIO(file);
     return grown;
 }
 
@@ -574,7 +575,7 @@ bool fdps_resume_sync_victory(const fdps_disc *disc, fdps_active_snapshot *snaps
 }
 
 static bool project_promotion_unit(fdps_saved_unit *unit, const uint8_t rank[3], const uint8_t growth[GROWTH_BYTES],
-                                   FILE *file, const fdps_vfs_entry *items, const uint8_t categories[EQUIPMENT_CATEGORIES]) {
+                                   SDL_IOStream *file, const fdps_vfs_entry *items, const uint8_t categories[EQUIPMENT_CATEGORIES]) {
     const unsigned movement = unit->movement_points + rank[2];
     if (movement > UINT8_MAX || !apply_growth(unit, growth, GROWTH_UPPER))
         return SDL_SetError("Promotion stats are out of range");
@@ -602,7 +603,7 @@ bool fdps_resume_project_promotion(const fdps_disc *disc, unsigned slot,
     if (slot >= FDPS_PROMOTION_SLOT_COUNT || character >= RANK_ROWS || before[1].character_id != character)
         return SDL_SetError("The unit has no such promotion slot");
     fdps_vfs index = {0};
-    FILE *file = open_misc(disc, &index);
+    SDL_IOStream *file = open_misc(disc, &index);
     if (!file) return false;
     bool ok = false;
     uint8_t rank[3], growth[GROWTH_BYTES], categories[EQUIPMENT_CATEGORIES];
@@ -628,7 +629,7 @@ bool fdps_resume_project_promotion(const fdps_disc *disc, unsigned slot,
     ok = true;
 done:
     fdps_vfs_close(&index);
-    fclose(file);
+    SDL_CloseIO(file);
     return ok;
 }
 
@@ -649,7 +650,7 @@ bool fdps_resume_project_church_rank(const fdps_disc *disc, const fdps_saved_uni
         }
     }
     fdps_vfs index = {0};
-    FILE *file = open_misc(disc, &index);
+    SDL_IOStream *file = open_misc(disc, &index);
     if (!file) return false;
     uint8_t ranks[FDPS_PROMOTION_SLOT_COUNT][3], growth[GROWTH_BYTES];
     const fdps_vfs_entry *entry = fdps_vfs_find(&index, "RANKUP.DAT");
@@ -667,12 +668,12 @@ bool fdps_resume_project_church_rank(const fdps_disc *disc, const fdps_saved_uni
              project_promotion_unit(&next, ranks[slot], growth, file, item_table(&index, false), NULL);
     }
     fdps_vfs_close(&index);
-    fclose(file);
+    SDL_CloseIO(file);
     if (ok) *after = next;
     return ok;
 }
 
-static uint8_t *read_preview_cel(FILE *file, uint64_t offset, size_t size, const char *name, fdps_cel *image) {
+static uint8_t *read_preview_cel(SDL_IOStream *file, uint64_t offset, size_t size, const char *name, fdps_cel *image) {
     uint8_t *bytes = SDL_malloc(size);
     if (!bytes) {
         SDL_OutOfMemory();
@@ -714,7 +715,7 @@ static bool decode_preview(const fdps_cel *image, unsigned frame, const char *na
     return true;
 }
 
-static bool prepare_icon_previews(FILE *file, size_t size, const uint8_t *palette, fdps_resume_icons *index) {
+static bool prepare_icon_previews(SDL_IOStream *file, size_t size, const uint8_t *palette, fdps_resume_icons *index) {
     fdps_cel image;
     uint8_t *encoded = read_preview_cel(file, 0, size, "ICON.CEL", &image);
     if (!encoded) return false;
@@ -737,14 +738,14 @@ done:
 static bool prepare_unit_icons(const fdps_disc *disc, const fdps_saved_unit *units, unsigned count,
                                const char *kind, const uint8_t *palette, fdps_resume_icons *index) {
     char *path = fdps_disc_hdd_path(disc, "ICON.CEL");
-    FILE *file = path ? fd2_open_read(path) : NULL;
+    SDL_IOStream *file = path ? fd_open_asset(path) : NULL;
     SDL_free(path);
     if (!file) return SDL_SetError("Cannot read installation ICON.CEL");
 
     fdps_cel_info cel;
-    long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+    Sint64 size = SDL_GetIOSize(file);
     bool ok = false;
-    if (size < 0 || fseek(file, 0, SEEK_SET) != 0 || fdps_cel_inspect_file(&cel, file, (size_t)size) != 0) {
+    if (size < 0 || SDL_SeekIO(file, 0, SDL_IO_SEEK_SET) < 0 || fdps_cel_inspect_file(&cel, file, (size_t)size) != 0) {
         SDL_SetError("Invalid installation ICON.CEL index");
         goto done;
     }
@@ -773,7 +774,7 @@ static bool prepare_unit_icons(const fdps_disc *disc, const fdps_saved_unit *uni
     }
     ok = !index || !index->count || prepare_icon_previews(file, (size_t)size, palette, index);
 done:
-    fclose(file);
+    SDL_CloseIO(file);
     return ok;
 }
 
@@ -804,7 +805,7 @@ bool fdps_resume_replace_actor(fdps_resume_state *state, const fdps_disc *disc, 
     return true;
 }
 
-static bool read_grid(const fdps_vfs *indexes, FILE *field1, const char *name,
+static bool read_grid(const fdps_vfs *indexes, SDL_IOStream *field1, const char *name,
                       bool detail, scene_grid *grid) {
     const char *magic = detail ? "DTL\0\1\x0e\0" : "MPL\0\1\x0b\0";
     unsigned data_start = detail ? 16u : 11u;
@@ -845,7 +846,7 @@ static bool resolve_layer_tile(const fdps_tile_attribute *attrs, unsigned tile_l
     return true;
 }
 
-static bool read_layer_tiles(FILE *field1, const scene_grid *layer, const scene_grid *detail,
+static bool read_layer_tiles(SDL_IOStream *field1, const scene_grid *layer, const scene_grid *detail,
                              const fdps_tile_attribute *attrs, unsigned tile_limit, const uint8_t *state,
                              uint16_t *resolved, uint8_t *resolved_details) {
     uint8_t tiles[2 * GRID_CHUNK_CELLS], details[GRID_CHUNK_CELLS];
@@ -877,7 +878,7 @@ static bool read_layer_tiles(FILE *field1, const scene_grid *layer, const scene_
     return true;
 }
 
-static bool prepare_tile_previews(FILE *file, const fdps_vfs_entry *entry, const uint8_t *palette,
+static bool prepare_tile_previews(SDL_IOStream *file, const fdps_vfs_entry *entry, const uint8_t *palette,
                                   unsigned limit, const fdps_resume_layer *layer, fdps_resume_state *out) {
     fdps_cel image;
     uint8_t *encoded = read_preview_cel(file, entry->offset, entry->size, entry->name, &image);
@@ -918,7 +919,7 @@ bool fdps_resume_set_terrain_state(fdps_resume_state *scene, const fdps_disc *di
     SDL_snprintf(mpl_name, sizeof(mpl_name), "M%02u0.MPL", stage);
     SDL_snprintf(dtl_name, sizeof(dtl_name), "M%02u.DTL", stage);
     char *path = fdps_disc_hdd_path(disc, archive_names[FIELD1_VFS]);
-    FILE *file = path ? fd2_open_read(path) : NULL;
+    SDL_IOStream *file = path ? fd_open_asset(path) : NULL;
     SDL_free(path);
     if (!file) return SDL_SetError("Cannot open installation archive %s", archive_names[FIELD1_VFS]);
 
@@ -941,7 +942,7 @@ bool fdps_resume_set_terrain_state(fdps_resume_state *scene, const fdps_disc *di
     }
     const fdps_vfs_entry *frames = fdps_vfs_find(&archive, name);
     fdps_cel_info cel;
-    if (!frames || fseek(file, (long)frames->offset, SEEK_SET) != 0 ||
+    if (!frames || SDL_SeekIO(file, (long)frames->offset, SDL_IO_SEEK_SET) < 0 ||
         fdps_cel_inspect_file(&cel, file, frames->size) != 0) {
         SDL_SetError("Invalid scene CEL index in %s", name);
         goto done;
@@ -965,7 +966,7 @@ bool fdps_resume_set_terrain_state(fdps_resume_state *scene, const fdps_disc *di
          prepare_tile_previews(file, frames, scene->palette, limit, &next.layers[0], &next);
 done:
     fdps_vfs_close(&archive);
-    fclose(file);
+    SDL_CloseIO(file);
     if (!ok) {
         SDL_free(next.layers[0].tiles);
         SDL_free(next.detail.cells);
@@ -978,10 +979,10 @@ done:
     return true;
 }
 
-static bool prepare_layer(const fdps_vfs *indexes, FILE *const *files, unsigned stage, unsigned group,
+static bool prepare_layer(const fdps_vfs *indexes, SDL_IOStream *const *files, unsigned stage, unsigned group,
                           const scene_grid *detail, const uint8_t *state, const uint8_t *palette,
                           fdps_resume_state *out) {
-    FILE *field1 = files[FIELD1_VFS], *field2 = files[FIELD2_VFS];
+    SDL_IOStream *field1 = files[FIELD1_VFS], *field2 = files[FIELD2_VFS];
     char name[14];
     scene_grid layer;
     SDL_snprintf(name, sizeof(name), "M%02u%u.MPL", stage, group);
@@ -993,7 +994,7 @@ static bool prepare_layer(const fdps_vfs *indexes, FILE *const *files, unsigned 
     const fdps_vfs_entry *frames = require_entry(indexes, FIELD1_VFS, name, 1);
     if (!frames) return false;
     fdps_cel_info cel;
-    if (fseek(field1, (long)frames->offset, SEEK_SET) != 0 || fdps_cel_inspect_file(&cel, field1, frames->size) != 0)
+    if (SDL_SeekIO(field1, (long)frames->offset, SDL_IO_SEEK_SET) < 0 || fdps_cel_inspect_file(&cel, field1, frames->size) != 0)
         return SDL_SetError("Invalid scene CEL index in %s", name);
 
     SDL_snprintf(name, sizeof(name), "ATTR%02u%u.DAT", stage, group);
@@ -1048,11 +1049,11 @@ done:
 static bool prepare_scene(const fdps_disc *disc, unsigned stage, const uint8_t *terrain_state,
                           uint8_t palette[FD2_PALETTE_SIZE], fdps_resume_state *out) {
     fdps_vfs indexes[ARCHIVE_COUNT] = {0};
-    FILE *files[ARCHIVE_COUNT] = {0};
+    SDL_IOStream *files[ARCHIVE_COUNT] = {0};
     bool ok = false;
     for (unsigned i = 0; i < ARCHIVE_COUNT; ++i) {
         char *path = fdps_disc_hdd_path(disc, archive_names[i]);
-        files[i] = path ? fd2_open_read(path) : NULL;
+        files[i] = path ? fd_open_asset(path) : NULL;
         SDL_free(path);
         if (!files[i] || fdps_vfs_open(&indexes[i], files[i]) != 0) {
             SDL_SetError("Cannot open installation archive %s", archive_names[i]);
@@ -1061,12 +1062,12 @@ static bool prepare_scene(const fdps_disc *disc, unsigned stage, const uint8_t *
     }
 
     char name[14];
-    FILE *field = files[FIELD_VFS];
+    SDL_IOStream *field = files[FIELD_VFS];
     SDL_snprintf(name, sizeof(name), "MAP%02u.DAT", stage);
     const fdps_vfs_entry *map = require_entry(indexes, FIELD_VFS, name, 3);
     if (!map) goto done;
     fdps_map_info metadata;
-    if (fseek(field, (long)map->offset, SEEK_SET) != 0 || fdps_map_inspect_file(&metadata, field, map->size) != 0) {
+    if (SDL_SeekIO(field, (long)map->offset, SDL_IO_SEEK_SET) < 0 || fdps_map_inspect_file(&metadata, field, map->size) != 0) {
         SDL_SetError("Invalid scene MAP template extent in %s", name);
         goto done;
     }
@@ -1076,7 +1077,7 @@ static bool prepare_scene(const fdps_disc *disc, unsigned stage, const uint8_t *
         const fdps_vfs_entry *entry = require_entry(indexes, FIELD_VFS, name, 9);
         if (!entry) goto done;
         fdps_cod cod;
-        if (fseek(field, (long)entry->offset, SEEK_SET) != 0 || fdps_cod_open(&cod, field, entry->size) != 0) {
+        if (SDL_SeekIO(field, (long)entry->offset, SDL_IO_SEEK_SET) < 0 || fdps_cod_open(&cod, field, entry->size) != 0) {
             SDL_SetError("Invalid scene COD records in %s", name);
             goto done;
         }
@@ -1134,7 +1135,7 @@ static bool prepare_scene(const fdps_disc *disc, unsigned stage, const uint8_t *
 done:
     for (unsigned i = 0; i < ARCHIVE_COUNT; ++i) {
         fdps_vfs_close(&indexes[i]);
-        if (files[i]) fclose(files[i]);
+        if (files[i]) SDL_CloseIO(files[i]);
     }
     return ok;
 }

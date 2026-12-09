@@ -1,6 +1,7 @@
 #ifndef FDPS_CEL_H
 #define FDPS_CEL_H
 
+#include "common/fs/asset_io.h"
 #include "common/video/indexed_rle.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -24,7 +25,7 @@ typedef struct {
 /* 检查 CEL 1.00 帧索引。失败时保留 out。 */
 int fdps_cel_inspect(fdps_cel_info *out, const uint8_t *data, size_t size);
 /* 从当前流位置检查 size 字节范围内的索引。只读取头和偏移表，失败保留 out。 */
-int fdps_cel_inspect_file(fdps_cel_info *out, FILE *file, size_t size);
+int fdps_cel_inspect_file(fdps_cel_info *out, SDL_IOStream *file, size_t size);
 
 /* 检查索引并借用只读缓冲区。失败时保留 out。 */
 int fdps_cel_open(fdps_cel *out, const uint8_t *data, size_t size);

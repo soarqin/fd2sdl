@@ -1,5 +1,6 @@
 /* FDPS.EXE 的 sub_1FF60（LE VA 0x1ff60）读取片段和控制字。
  * 字模槽宽度来自 sub_29660（0x29660），字模索引见 sub_1FD80（0x1fd80）。 */
+#include "common/fs/asset_io.h"
 #include "text.h"
 #include "common/font/glyph16.h"
 
@@ -21,9 +22,9 @@ size_t fdps_text_font_slots(const fdps_vfs *archive) {
     return font->size / FD_GLYPH16_SIZE;
 }
 
-static bool read_word(FILE *file, unsigned *word) {
+static bool read_word(SDL_IOStream *file, unsigned *word) {
     uint8_t bytes[2];
-    if (fread(bytes, 1, sizeof(bytes), file) != sizeof(bytes)) return false;
+    if (SDL_ReadIO(file, bytes, sizeof(bytes)) != sizeof(bytes)) return false;
     *word = (unsigned)bytes[0] | ((unsigned)bytes[1] << 8);
     return true;
 }
@@ -32,7 +33,7 @@ static bool speaker_control(unsigned word) {
     return word == FDPS_TEXT_SPEAKER_ID || word == FDPS_TEXT_SPEAKER_INDEX;
 }
 
-static bool read_fragment(fdps_text_info *info, fdps_text_run *run, FILE *file, const char *name,
+static bool read_fragment(fdps_text_info *info, fdps_text_run *run, SDL_IOStream *file, const char *name,
                           size_t fragment, size_t remaining, size_t glyph_slots) {
     size_t capacity = 0;
     while (remaining) {
@@ -69,13 +70,13 @@ static bool read_fragment(fdps_text_info *info, fdps_text_run *run, FILE *file, 
     return SDL_SetError("%s fragment %zu is unterminated", name, fragment);
 }
 
-static bool read_text(fdps_text_info *out, fdps_text_run *run, FILE *file, const fdps_vfs_entry *entry,
+static bool read_text(fdps_text_info *out, fdps_text_run *run, SDL_IOStream *file, const fdps_vfs_entry *entry,
                       size_t glyph_slots, size_t selected) {
     if (!file || !entry || !glyph_slots) return SDL_SetError("Invalid text inspection input");
     const char *name = entry->name;
     unsigned first;
     if (entry->size < 4 || entry->size % 2u || (uint64_t)entry->offset + entry->size > LONG_MAX ||
-        fseek(file, (long)entry->offset, SEEK_SET) != 0 || !read_word(file, &first) ||
+        SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) < 0 || !read_word(file, &first) ||
         first < 2 || first > INT16_MAX || first % 2u || first >= entry->size)
         return SDL_SetError("Invalid %s offset table", name);
 
@@ -88,14 +89,14 @@ static bool read_text(fdps_text_info *out, fdps_text_run *run, FILE *file, const
         size_t end = entry->size;
         if (fragment + 1u < info.fragments) {
             unsigned next;
-            if (fseek(file, at + (long)(2u * (fragment + 1u)), SEEK_SET) != 0 ||
+            if (SDL_SeekIO(file, at + (long)(2u * (fragment + 1u)), SDL_IO_SEEK_SET) < 0 ||
                 !read_word(file, &next) || next > INT16_MAX || next % 2u || next >= entry->size)
                 return SDL_SetError("Invalid %s offset for fragment %zu", name, fragment + 1u);
             end = next;
         }
         if (end <= start) return SDL_SetError("Invalid %s extent for fragment %zu", name, fragment);
         if (!run || fragment == selected) {
-            if (fseek(file, at + (long)start, SEEK_SET) != 0)
+            if (SDL_SeekIO(file, at + (long)start, SDL_IO_SEEK_SET) < 0)
                 return SDL_SetError("Cannot seek to %s fragment %zu", name, fragment);
             if (!read_fragment(&info, run, file, name, fragment, (end - start) / 2u, glyph_slots)) return false;
             if (run) return true;
@@ -106,13 +107,13 @@ static bool read_text(fdps_text_info *out, fdps_text_run *run, FILE *file, const
     return true;
 }
 
-bool fdps_text_inspect(fdps_text_info *out, FILE *file, const fdps_vfs_entry *entry, size_t glyph_slots) {
+bool fdps_text_inspect(fdps_text_info *out, SDL_IOStream *file, const fdps_vfs_entry *entry, size_t glyph_slots) {
     return read_text(out, NULL, file, entry, glyph_slots, 0);
 }
 
 typedef struct {
     fdps_text_dialogue dialogue;
-    FILE *file;
+    SDL_IOStream *file;
     const fdps_vfs *archive;
     const fdps_text_values *values;
     size_t glyph_slots;
@@ -206,7 +207,7 @@ void fdps_text_close_dialogue(fdps_text_dialogue *dialogue) {
     *dialogue = (fdps_text_dialogue){0};
 }
 
-bool fdps_text_load_dialogue(fdps_text_dialogue *out, FILE *file, const fdps_vfs *archive,
+bool fdps_text_load_dialogue(fdps_text_dialogue *out, SDL_IOStream *file, const fdps_vfs *archive,
                             const char *name, size_t fragment, const fdps_text_values *values) {
     if (!out || !file || !archive || !name) return SDL_SetError("Invalid dialogue input");
     const fdps_vfs_entry *entry = fdps_vfs_find(archive, name);
@@ -222,7 +223,7 @@ bool fdps_text_load_dialogue(fdps_text_dialogue *out, FILE *file, const fdps_vfs
     return true;
 }
 
-bool fdps_text_load_fragment(fdps_text_run *out, FILE *file, const fdps_vfs *archive,
+bool fdps_text_load_fragment(fdps_text_run *out, SDL_IOStream *file, const fdps_vfs *archive,
                              const char *name, size_t fragment) {
     const fdps_vfs_entry *entry = fdps_vfs_find(archive, name);
     if (!entry) return SDL_SetError("Missing %s in FIELD.VFS", name);

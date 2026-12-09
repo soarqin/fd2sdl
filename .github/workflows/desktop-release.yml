@@ -172,11 +172,11 @@ jobs:
           python -B tools/record_windows_release.py snapshot --source-root "$PWD" --target "$GAME" --output build/source.json
           jq -r '.source_files[].path' build/source.json > build/source-paths.txt
           mapfile -t paths < build/source-paths.txt
-          paths+=(tools/rebuild_release.sh docs/build.md docs/tools/portable-release.md docs/tools/platforms.md
+          paths+=(CMake/Web.cmake src/platform/{web,mobile,ios} src/platform/android/{folder.c,import.h,shared} tools/rebuild_release.sh docs/build.md docs/tools/portable-release.md docs/tools/platforms.md
             .github/workflows/{android-release,desktop-release,publish-release}.yml
             src/platform/android/{AndroidManifest.xml,game.gradle,settings.gradle,gradle,gradlew,gradlew.bat,prepare_sdl.py})
           if [[ "$GAME" == fd2sdl ]]; then
-            paths+=(CMake/Web.cmake src/platform/{ios,linux,macos,mobile,posix,web} src/platform/android/{app,folder.c,main.c}
+            paths+=(src/platform/{linux,macos,posix} src/platform/android/{app,main.c}
               docs/user-guide.md .github/workflows/release.yml)
           else
             paths+=(.github/workflows/release-fdps.yml src/platform/android/fdps src/platform/posix/{files.c,sync.c,sync.h,user_directory.h}
@@ -186,13 +186,11 @@ jobs:
           git -C build/sdl-source archive "$SDL_COMMIT" -- . ':!test' ':!src/test' ':!examples' |
             tar -xf - -C "$root/vendor/SDL"
 
-          if [[ "$GAME" == fd2sdl ]]; then
-            # Same zip.js package and digest as CMake/Web.cmake.
-            mkdir "$root/vendor/zip.js"
-            curl -fsSL --retry 3 'https://registry.npmjs.org/@zip.js/zip.js/-/zip.js-2.25.0.tgz' -o build/zip-js.tgz
-            echo 'ef2e62d9c6f2fda0c2443d4b5e35beb47aa183c460737aa79eeb841bc9286a79  build/zip-js.tgz' | sha256sum --check
-            tar -xzf build/zip-js.tgz --strip-components=1 -C "$root/vendor/zip.js"
-          fi
+          # Same zip.js package and digest as CMake/Web.cmake.
+          mkdir "$root/vendor/zip.js"
+          curl -fsSL --retry 3 'https://registry.npmjs.org/@zip.js/zip.js/-/zip.js-2.25.0.tgz' -o build/zip-js.tgz
+          echo 'ef2e62d9c6f2fda0c2443d4b5e35beb47aa183c460737aa79eeb841bc9286a79  build/zip-js.tgz' | sha256sum --check
+          tar -xzf build/zip-js.tgz --strip-components=1 -C "$root/vendor/zip.js"
           python -B "$root/src/platform/android/prepare_sdl.py"
           printf '%s %s\nSDL %s\n' "$GAME" "$commit" "$SDL_COMMIT" > "$root/SOURCE-REVISIONS.txt"
 

@@ -1,10 +1,11 @@
+#include "common/fs/asset_io.h"
 #include "fdps/text.h"
 #include "common/fs/host_files.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
-static bool inspect(FILE *file, const fdps_vfs *archive) {
+static bool inspect(SDL_IOStream *file, const fdps_vfs *archive) {
     size_t slots = fdps_text_font_slots(archive);
     if (!slots) return false;
     printf("FDETXT.FON glyphs=%zu\n", slots);
@@ -29,12 +30,12 @@ int main(int argc, char **argv) {
         fputs("usage: fdps_text_inspect FIELD.VFS\n", stderr);
         return 2;
     }
-    FILE *file = fd2_open_read(argv[1]);
+    SDL_IOStream *file = fd_open_asset(argv[1]);
     fdps_vfs archive = {0};
     bool ok = file && fdps_vfs_open(&archive, file) == 0
               ? inspect(file, &archive) : SDL_SetError("Cannot read VFS directory");
     if (!ok) fprintf(stderr, "%s\n", SDL_GetError());
     fdps_vfs_close(&archive);
-    if (file && fclose(file) != 0) ok = false;
+    if (file && !SDL_CloseIO(file)) ok = false;
     return ok ? 0 : 1;
 }

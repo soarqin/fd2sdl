@@ -1,5 +1,6 @@
 /* CEL 1.00：索引和格式 1 依据样本，格式 2 依据 FDPS.EXE 的 sub_56A0D（LE VA 0x56a0d）。
  * 范围与样本见 docs/fdps/data-formats.md。 */
+#include "common/fs/asset_io.h"
 #include "cel.h"
 #include "le_io.h"
 #include "fdps_cel.inc"
@@ -59,21 +60,21 @@ int fdps_cel_inspect(fdps_cel_info *out, const uint8_t *data, size_t size) {
     return 0;
 }
 
-int fdps_cel_inspect_file(fdps_cel_info *out, FILE *file, size_t size) {
+int fdps_cel_inspect_file(fdps_cel_info *out, SDL_IOStream *file, size_t size) {
     if (!out || !file || size < HEADER_SIZE) return -1;
-    long start = ftell(file);
+    Sint64 start = SDL_TellIO(file);
     uint8_t header[HEADER_SIZE];
     fdps_cel_info info;
-    if (start < 0 || size > (size_t)(LONG_MAX - start) ||
-        fread(header, 1, sizeof(header), file) != sizeof(header) ||
+    if (start < 0 || size > (uint64_t)(INT64_MAX - start) ||
+        SDL_ReadIO(file, header, sizeof(header)) != sizeof(header) ||
         parse_header(&info, header, size) != 0) return -1;
 
     size_t bytes = INDEX_STRIDE * ((size_t)info.frames + 1u);
     uint8_t *index = malloc(bytes);
     if (!index) return -1;
     int result = -1;
-    if (fseek(file, start + (long)info.index_offset, SEEK_SET) == 0 &&
-        fread(index, 1, bytes, file) == bytes)
+    if (SDL_SeekIO(file, start + info.index_offset, SDL_IO_SEEK_SET) >= 0 &&
+        SDL_ReadIO(file, index, bytes) == bytes)
         result = parse_index(&info, index, size);
     free(index);
     if (!result) *out = info;

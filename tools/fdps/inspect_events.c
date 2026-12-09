@@ -1,4 +1,5 @@
 /* FDPS.EXE 在 0x21c26 读取换图编号，sub_22750（0x22750）将编号传给地图加载入口。 */
+#include "common/fs/asset_io.h"
 #include "fdps/icon_script.h"
 #include "fdps/vfs.h"
 #include "common/fs/host_files.h"
@@ -37,7 +38,7 @@ static bool inspect_script(const fdps_vfs_entry *entry, const uint8_t *data, con
     return false;
 }
 
-static bool inspect_events(FILE *file, const fdps_vfs *scripts, const fdps_vfs *field) {
+static bool inspect_events(SDL_IOStream *file, const fdps_vfs *scripts, const fdps_vfs *field) {
     script_counts counts = {0};
     for (size_t i = 0; i < scripts->count; ++i) {
         const fdps_vfs_entry *entry = &scripts->entries[i];
@@ -47,8 +48,8 @@ static bool inspect_events(FILE *file, const fdps_vfs *scripts, const fdps_vfs *
         uint8_t *data = SDL_malloc(entry->size);
         if (!data) return SDL_SetError("Cannot allocate script %s", entry->name);
         bool ok;
-        if (entry->offset > (uint32_t)LONG_MAX || fseek(file, (long)entry->offset, SEEK_SET) != 0 ||
-            fread(data, 1, entry->size, file) != entry->size)
+        if (entry->offset > (uint32_t)LONG_MAX || SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) < 0 ||
+            SDL_ReadIO(file, data, entry->size) != entry->size)
             ok = SDL_SetError("Cannot read script %s", entry->name);
         else ok = inspect_script(entry, data, field, &counts);
         SDL_free(data);
@@ -67,8 +68,8 @@ int main(int argc, char **argv) {
               "       fdps_events_inspect PACK.VFS\n", stderr);
         return 2;
     }
-    FILE *file = fd2_open_read(argv[1]);
-    FILE *field_file = argc == 3 ? fd2_open_read(argv[2]) : file;
+    SDL_IOStream *file = fd_open_asset(argv[1]);
+    SDL_IOStream *field_file = argc == 3 ? fd_open_asset(argv[2]) : file;
     fdps_vfs archive = {0}, nested = {0}, field = {0};
     bool ok = false;
     if (!file || fdps_vfs_open(&archive, file) != 0) {
@@ -85,7 +86,7 @@ int main(int argc, char **argv) {
     fdps_vfs_close(&nested);
     fdps_vfs_close(&archive);
     if (!ok) fprintf(stderr, "%s\n", SDL_GetError());
-    if (argc == 3 && field_file && fclose(field_file) != 0) ok = false;
-    if (file && fclose(file) != 0) ok = false;
+    if (argc == 3 && field_file && !SDL_CloseIO(field_file)) ok = false;
+    if (file && !SDL_CloseIO(file)) ok = false;
     return ok ? 0 : 1;
 }

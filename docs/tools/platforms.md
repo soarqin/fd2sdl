@@ -1,6 +1,6 @@
 # 跨平台构建与命令约定
 
-项目提供 Windows、Linux、macOS、Android、iOS 和 Web（WebAssembly）构建入口。除非另有说明，工作目录均为项目根目录。FD2SDL 支持上述平台，FDPSSDL 支持桌面平台和 Android。两款游戏的构建入口见[构建指南](../build.md)，测试入口见[工具速查](README.md)，成品下载与重建见[跨平台发布](portable-release.md)。
+项目提供 Windows、Linux、macOS、Android、iOS 和 Web（WebAssembly）构建入口。除非另有说明，工作目录均为项目根目录。FDPSSDL 的 iOS 构建入口待设备验证。两款游戏的构建入口见[构建指南](../build.md)，测试入口见[工具速查](README.md)，成品下载与重建见[跨平台发布](portable-release.md)。
 
 ## 解释器与构建目录
 
@@ -70,6 +70,8 @@ adb -s $device shell am start -n org.fdpssdl.game/.GameActivity
 adb -s $device push game-data/. /sdcard/Android/data/org.fdpssdl.game/files/
 ```
 
+FDPSSDL 也可从「选择游戏数据 ZIP」打开 Android 系统文件选择器，直接选择下载目录中的游戏 ZIP。应用保留压缩包供以后使用。[准备双盘 ZIP](../fdps/cd-and-audio.md#从双盘镜像准备资源)
+
 ## macOS 与 iOS
 
 两个目标共用 CMake、宿主 Python 和固定版本的 SDL 源码。Apple 应用包默认静态链接 SDL，首次下载依赖需要网络。
@@ -97,6 +99,8 @@ build/macos-xcode/Debug/fd2sdl.app/Contents/MacOS/fd2sdl --setup
 ```
 
 Finder 和终端各启动一次。在「路径」页选择原版文件夹，验证取消、保存和启动到标题。若要随 CTest 运行依赖本地原版文件的用例，将原版目录放在仓库的 `original_game/`，并在配置时加 `-DFD2SDL_TEST_ORIGINAL=ON`。
+
+构建 FDPSSDL 时在下面的 iOS 配置命令中加上 `-DFD_BUILD_FD2=OFF -DFD_BUILD_FDPS=ON`，构建目标改为 `fdpssdl`。
 
 **iOS** 需要完整 Xcode 和 iOS SDK，默认最低部署版本为 iOS 15.0。先用 `xcodebuild -version` 核对工具链。运行模拟器还需要对应的运行时，可用 `xcrun simctl list runtimes` 查看，缺少时用 `xcodebuild -downloadPlatform iOS` 安装。
 
@@ -131,9 +135,11 @@ python -m http.server 8000 --bind 127.0.0.1 --directory build/wasm/web
 
 Bash 下使用已安装的 `python3` 或虚拟环境中的 `python`。打开 `http://127.0.0.1:8000/`。服务器应使用 `application/wasm` 提供 `.wasm`，用 JavaScript MIME 类型提供 `.mjs`。Web 版需要支持 WebGL 和原始 Deflate 解压流的浏览器。`web/` 包含运行文件和许可文本。对外分发时还须提供与该构建匹配的源码及重新链接材料，见[许可与第三方声明](../../THIRD_PARTY_NOTICES.md)。
 
-选择直接包含[必需资源](../user-guide.md#游戏资源和启动模式)的目录，或选择 ZIP。ZIP 中的必需资源可放在根目录或任意同一子目录。资源文件名忽略 ASCII 大小写。校验通过后启用「开始游戏」，并用 IndexedDB 保存这 12 个文件，刷新后自动恢复。再次选择目录或 ZIP 可更换数据。浏览器无法保存时，本次导入仅在当前页面可用。
+FD2SDL 可选择直接包含[必需资源](../user-guide.md#游戏资源和启动模式)的目录，或选择 ZIP。ZIP 中的必需资源可放在根目录或任意同一子目录。资源文件名忽略 ASCII 大小写。校验通过后启用「开始游戏」，并用 IndexedDB 保存这 12 个文件，刷新后自动恢复。再次选择目录或 ZIP 可更换数据。浏览器无法保存时，本次导入仅在当前页面可用。
 
-Web 版使用默认规则和节奏。点击画布后用方向键、Enter 和 Esc 操作。浏览器占用 F1 或 F2 时，可用 Page Up 或 Home 执行相同的游戏操作。
+FDPSSDL 使用独立的 `web-fdps/` 页面。它接收准备好的双盘目录或 ZIP，在浏览器内保留 61 个游戏资源，与 FD2SDL 分开保存数据和存档。[FDPSSDL 构建命令](../build.md#移动端与浏览器版) · [双盘目录与容量限制](../fdps/cd-and-audio.md#从双盘镜像准备资源)
+
+FD2SDL Web 版使用默认规则和节奏。点击画布后用方向键、Enter 和 Esc 操作。浏览器占用 F1 或 F2 时，可用 Page Up 或 Home 执行相同的游戏操作。
 
 在 HTTPS 或本机回环地址上，浏览器可通过 Web Locks 独占同一来源的 `FD2.SAV`，并在游戏保存时写入 IndexedDB。另一标签页提示存档被占用时，先退出正在运行的游戏，再点「开始游戏」，即可读取最新进度。存档按浏览器配置和来源（协议、主机、端口）保存。浏览器无法使用 Web Locks 或 IndexedDB 时会提示本次存档仅在当前页面保留。
 

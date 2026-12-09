@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-Hans">
+<html lang="zh-Hans" data-game="@web_game@">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>炎龙骑士团 2 · Web</title>
+    <title>@web_title@ · Web</title>
     <style>
         :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
         body { margin: 0; }
@@ -19,7 +19,7 @@
 </head>
 <body>
     <main>
-        <h1>炎龙骑士团 2：黄金城传说</h1>
+        <h1>@web_title@</h1>
         <div id="setup">
             <button id="choose-directory" type="button" aria-describedby="data-help" disabled hidden>选择游戏数据目录</button>
             <button id="choose-zip" type="button" aria-describedby="data-help" disabled>选择游戏数据 ZIP</button>
@@ -27,7 +27,7 @@
             <input id="game-zip" type="file" accept=".zip,application/zip" hidden>
             <button id="settings" type="button" disabled>启动设置</button>
             <button id="start" type="button" disabled>开始游戏</button>
-            <p id="data-help">必需文件须放在同一目录。导入的游戏数据保存在当前浏览器。</p>
+            <p id="data-help">@web_help@导入的游戏数据保存在当前浏览器。</p>
         </div>
         <p id="status" role="status">正在加载游戏程序……请通过 HTTP 或 HTTPS 打开本页。</p>
         <p id="save-warning" role="alert" hidden>浏览器存档不可用。本次存档仅在当前页面保留。</p>

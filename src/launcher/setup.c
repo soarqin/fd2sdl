@@ -104,7 +104,15 @@ static void text(setup *ui, int x, int y, int width, SDL_Color color, const char
 }
 
 static bool inspect_assets(setup *ui, const char *path, bool start_game) {
-    if (ui->profile->inspect) return ui->profile->inspect(ui->profile->data, start_game);
+    if (ui->profile->inspect) {
+#ifdef FD2_FOLDER_PICKER
+        ui->source_is_zip = ui->profile->zip && fd2_asset_source_is_file(path);
+#endif
+        bool ok = ui->profile->inspect(ui->profile->data, path, start_game);
+        if (!ok) SDL_strlcpy(ui->missing, SDL_GetError(), sizeof(ui->missing));
+        else ui->missing[0] = 0;
+        return ok;
+    }
     const fd_game_profile *game = ui->profile->game;
     ui->invalid_pack = false;
 #ifdef FD2_FOLDER_PICKER
@@ -138,10 +146,8 @@ static void open_page(setup *ui, enum page page) {
     ui->index = ui->top = ui->count = 0;
     ui->status[0] = 0;
 #ifdef FD2_FOLDER_PICKER
-    if (page == PATHS && ui->profile->zip) {
-        append_row(ui, (row){FOLDER, setting(ui, "game_dir"), NULL});
-        append_row(ui, (row){.kind = ZIP_FILE});
-    }
+    /* 单盘安装目录或双盘的三个目录之后，提供整包导入。 */
+    const char *last_directory = setting(ui, "cd2_dir") ? "cd2_dir" : "game_dir";
 #endif
     static const char *const sections[] = {"paths", "video", "audio", "keyboard", "input", "pacing"};
     const fd_setting *settings = ui->profile->items;
@@ -149,7 +155,13 @@ static void open_page(setup *ui, enum page page) {
         const char *key = settings[i].key;
 #ifdef FD2_FOLDER_PICKER
         if (!strcmp(key, "game_dir") || !strcmp(key, "cd1_dir") || !strcmp(key, "cd2_dir")) {
-            if (page == PATHS && !ui->profile->zip) append_row(ui, (row){FOLDER, &settings[i], NULL});
+            if (page == PATHS) {
+#ifndef FDPS_IOS_ZIP
+                append_row(ui, (row){FOLDER, &settings[i], NULL});
+#endif
+                if (ui->profile->zip && !strcmp(key, last_directory))
+                    append_row(ui, (row){.kind = ZIP_FILE});
+            }
             continue;
         }
 #endif
@@ -260,7 +272,7 @@ static void row_text(setup *ui, const row *r, char label[96], char *value, size_
     case SHADER_OFF: SDL_strlcpy(label, tr(ui, "关闭 GLSL", "關閉 GLSL"), 96); break;
     case FOLDER:
     case ZIP_FILE:
-        if (ui->profile->zip) {
+        if (ui->profile->zip && (r->kind == ZIP_FILE || (!ui->profile->inspect && !strcmp(r->setting->key, "game_dir")))) {
             SDL_strlcpy(label, r->kind == FOLDER ? tr(ui, "选择游戏数据目录", "選擇遊戲資料目錄") :
                         tr(ui, "选择游戏数据 ZIP", "選擇遊戲資料 ZIP"), 96);
 #if defined(FD2_FOLDER_PICKER) && !defined(FD2_MOBILE)
@@ -683,7 +695,7 @@ static void perform(setup *ui, enum action action) {
     if (ui->config->path) {
         fd2_replace_result result = ui->profile->write(ui->config, ui->profile->data);
 #ifdef FD2_FOLDER_PICKER
-        if (ui->profile->zip && action == START && result != FD2_REPLACE_OK) fd2_zip_unmount();
+        if (ui->profile->zip && !ui->profile->inspect && action == START && result != FD2_REPLACE_OK) fd2_zip_unmount();
 #endif
 #ifdef FD2_MOBILE
         const char *directory = game_dir(ui);

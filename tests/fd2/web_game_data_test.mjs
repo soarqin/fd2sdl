@@ -71,3 +71,16 @@ await assert.rejects(readGameDirectory([ani, map, directoryFile("原版/ANI.DAT"
 await assert.rejects(readGameDirectory([ani, {
     name: "FDFIELD.DAT", webkitRelativePath: "原版/FDFIELD.DAT", size: 128 * 1024 * 1024
 }], required), /总大小超过 128 MiB/);
+
+
+// 双盘同名文件须来自同一安装根，未选中的条目即使损坏也不读取。
+const discNames = ["FDPS.EXE", "cd1/PACK.VFS", "cd2/PACK.VFS", "cd1/audio/track02.ogg"];
+const discFiles = discNames.map(name => ["备份/Game/" + name.toLowerCase(), name]);
+discFiles.push(["备份/Game/cd2/PACK1.VFS", "ignored PACK1 payload"]);
+const discZip = await makeZip(discFiles);
+discZip[Buffer.from(discZip).indexOf("ignored PACK1 payload")] ^= 1;
+const selected = await readGameData(new Blob([discZip]), discNames, zip, 512);
+assert.deepEqual([...selected.keys()], discNames);
+await assert.rejects(readGameData({size: 512 * 1024 * 1024 + 1}, discNames, zip, 512), /ZIP 超过 512 MiB/);
+await assert.rejects(readGameData(new Blob([await makeZip([["disk.cue", "cue"], ["disk.bin", "bin"]])]),
+    discNames, zip, 512), /缺少必需文件/);

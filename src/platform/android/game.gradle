@@ -32,6 +32,7 @@ android {
         }
     }
     buildFeatures { prefab true }
+    sourceSets.main.java.srcDir rootProject.file('shared/java')
     sourceSets.main.manifest.srcFile rootProject.file('AndroidManifest.xml')
     sourceSets.main.assets.srcDir licenseAssets
     externalNativeBuild.cmake {

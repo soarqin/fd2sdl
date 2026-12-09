@@ -54,6 +54,8 @@ def prepare_cue(directory, number, marker=None):
              "FD1.VID": b"first-video" * 250, "FD1.AUD": b"first-audio",
              "FD2.VID": b"second-video", "FD2.AUD": b"second-audio",
              "END.VID": b"end-video", "END.AUD": b"end-audio", "INSTALL.EXE": b"not an output"}
+    if number == 1:
+        files.update({name: name.encode() for name in cdda.INSTALL_FILES})
     if number == 2:
         files["PACK1.VFS"] = b"additional archive"
 
@@ -92,6 +94,7 @@ def prepare_cue(directory, number, marker=None):
     cue.write_text("\n".join(lines), encoding="utf-8")
     cue.with_suffix(".bin").write_bytes(b"".join(sectors))
     del files["INSTALL.EXE"]
+    files.pop("PACK1.VFS", None)
     return cue, files
 
 
@@ -204,7 +207,7 @@ class DumpCdAudioTest(unittest.TestCase):
         second_pcm = PCM[::-1]
         second = self.create_disc(self.root / "second", second_pcm)
         result = self.run_tool("--cd1-cue", self.cue, "--cd2-cue", second,
-                               "--game-dir", self.out, "--manifest")
+                               "--game-dir", self.out, "--audio-only", "--manifest")
         self.assertEqual(result, (0, ""))
         for index, (cue, pcm) in enumerate(((self.cue, PCM), (second, second_pcm)), 1):
             audio = self.out / f"cd{index}" / "audio"
@@ -229,7 +232,7 @@ class DumpCdAudioTest(unittest.TestCase):
 
         with patch.object(cdda, "encode_track", side_effect=fail_second):
             result, error = self.run_tool("--cd1-cue", self.cue, "--cd2-cue", second,
-                                          "--game-dir", self.out, "--manifest")
+                                          "--game-dir", self.out, "--audio-only", "--manifest")
         self.assertEqual(result, 1)
         self.assertIn("encoder failed", error)
         for disc in ("cd1", "cd2"):
@@ -244,8 +247,18 @@ class DumpCdAudioTest(unittest.TestCase):
     def test_extract_data_prepares_both_layouts_with_physical_audio_numbers(self, _which, _encode):
         cd1, files1 = prepare_cue(self.root / "first", 1)
         cd2, files2 = prepare_cue(self.root / "second", 2)
-        self.assertEqual(self.run_extractor(cd1, cd2, "--manifest"), (0, ""))
+        archive = self.root / "packages" / "game.zip"
+        self.assertEqual(self.run_tool("--cd1-cue", cd1, "--cd2-cue", cd2,
+                                       "--game-dir", self.out, "--manifest", "--zip", archive), (0, ""))
+        with cdda.zipfile.ZipFile(archive) as package:
+            self.assertEqual(len(package.namelist()), 61)
+            self.assertNotIn("cd2/PACK1.VFS", package.namelist())
+            self.assertEqual(package.read("FDPS.EXE"), b"FDPS.EXE")
+            self.assertEqual(package.read("cd2/audio/track16.ogg"), bytes([16]) * 2352)
         for number, cue, expected, last in ((1, cd1, files1, 22), (2, cd2, files2, 16)):
+            if number == 1:
+                for name in cdda.INSTALL_FILES:
+                    self.assertEqual((self.out / name).read_bytes(), expected.pop(name))
             root = self.out / f"cd{number}"
             self.assertEqual({path.name: path.read_bytes() for path in root.iterdir() if path.is_file()},
                              expected)
@@ -297,7 +310,7 @@ class DumpCdAudioTest(unittest.TestCase):
         copy = cdda.shutil.copyfileobj
 
         def fail_on_cd2(source, target):
-            if Path(target.name).name == "PACK1.VFS":
+            if Path(target.name).parts[-2:] == ("cd2", "FD1.VID"):
                 target.write(b"partial copy")
                 raise OSError("copy failed")
             copy(source, target)

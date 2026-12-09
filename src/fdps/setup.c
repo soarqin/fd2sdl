@@ -6,6 +6,7 @@ typedef struct {
     fdps_settings staged;
     fdps_settings *saved;
     fdps_media_status media;
+    fdps_disc checked;
 } setup_data;
 
 static void reset(void *data, bool no_config) {
@@ -23,14 +24,15 @@ static fd2_replace_result write_settings(fd_config_file *config, void *data) {
     return result;
 }
 
-static bool inspect(void *data, bool start) {
+static bool inspect(void *data, const char *path, bool start) {
     setup_data *setup = data;
     const fdps_paths *paths = &setup->staged.paths;
-    fdps_disc disc = {0};
+    fdps_disc *disc = &setup->checked;
+    if (!disc->zip || SDL_strcmp(disc->roots[0], path)) fdps_disc_close(disc);
     setup->media = (fdps_media_status){.cd = {{.pack = FDPS_DISC_UNAVAILABLE}, {.pack = FDPS_DISC_UNAVAILABLE}}};
-    if (fdps_disc_init(&disc, paths->game_dir, paths->cd1_dir, paths->cd2_dir) != 0) return false;
-    fdps_media_probe(&disc, &setup->media);
-    fdps_disc_close(&disc);
+    if (!disc->roots[0] && fdps_disc_init(disc, path, paths->cd1_dir, paths->cd2_dir) != 0) return false;
+    bool complete = fdps_media_probe(disc, &setup->media);
+    if (disc->zip && !complete) return SDL_SetError("Invalid CD1 or CD2 PACK.VFS in ZIP");
     /* 正常启动使用 CD1。CD2 可在游戏请求换盘时再选择。 */
     return !start || (setup->media.hdd_files == FDPS_HDD_ASSET_COUNT && setup->media.cd[0].pack == FDPS_DISC_OK);
 }
@@ -82,8 +84,11 @@ int fdps_setup_run(fd_config_file *config, fdps_settings *settings) {
     const fd_setup_profile profile = {
         .game = &fdps_game_profile, .title = "FDPS-SDL", .version = FDPSSDL_VERSION, .items = items,
         .count = fdps_settings_table(&data.staged, items), .bindings = &data.staged.bindings,
-        .data = &data, .keep_sdl = true, .reset = reset, .write = write_settings, .inspect = inspect, .describe = describe
+        .data = &data, .zip = true, .keep_sdl = true, .reset = reset, .write = write_settings, .inspect = inspect, .describe = describe
     };
-    SDL_Window *unused;
-    return fd_setup_run(&profile, config, &unused);
+    SDL_Window *window;
+    int result = fd_setup_run(&profile, config, &window);
+    if (window) SDL_DestroyWindow(window);
+    fdps_disc_close(&data.checked);
+    return result;
 }

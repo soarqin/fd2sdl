@@ -1,14 +1,14 @@
 package org.fdpssdl.game;
 
 import android.app.AlertDialog;
-import org.libsdl.app.SDLActivity;
+import org.fdports.game.DataActivity;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
-public final class GameActivity extends SDLActivity {
+public final class GameActivity extends DataActivity {
     private long pending;
     private static native void finishPath(long request, byte[] path, String error);
 

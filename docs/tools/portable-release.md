@@ -17,7 +17,7 @@ Android 会拒绝以不同签名覆盖同包名的调试 APK。如需迁移既�
 
 ## 重建
 
-Windows ZIP 中包含源码、匹配的 SDL SDK 和 `rebuild.ps1`。其余平台从同一游戏、同一版本的 `source.tar.gz` 重建。`SOURCE-REVISIONS.txt` 记录应用和 SDL 的提交。两款源码包均含 Android 的 SDL AAR。FD2SDL 源码包另含 Web 版的 zip.js，可修改 `src/third_party/nukedopl3.c` 后重新链接。[Windows 离线重建](windows-release.md)
+Windows ZIP 中包含源码、匹配的 SDL SDK 和 `rebuild.ps1`。其余平台从同一游戏、同一版本的 `source.tar.gz` 重建。`SOURCE-REVISIONS.txt` 记录应用和 SDL 的提交。两款源码包均含 Android 的 SDL AAR 和 Web 版的 zip.js。FD2SDL 可修改 `src/third_party/nukedopl3.c` 后重新链接。[Windows 离线重建](windows-release.md)
 
 核对归档的 SHA-256，解包后在源码包根目录执行对应命令。需要 CMake 3.21+、Python 3.9+、Ninja 和目标平台的编译器。
 
@@ -29,11 +29,12 @@ Windows ZIP 中包含源码、匹配的 SDL SDK 和 `rebuild.ps1`。其余平台
 | FDPSSDL | macOS | `bash tools/rebuild_release.sh macos fdpssdl` | `build/macos/fdpssdl.app` |
 | FD2SDL | Android | `src/platform/android/gradlew -p src/platform/android :app:assembleRelease` | `src/platform/android/app/build/outputs/apk/release/app-release-unsigned.apk` |
 | FDPSSDL | Android | `src/platform/android/gradlew -p src/platform/android :fdps:assembleRelease` | `src/platform/android/fdps/build/outputs/apk/release/fdps-release-unsigned.apk` |
+| FDPSSDL | Web | `bash tools/rebuild_release.sh web fdpssdl` | `build/web/web-fdps/` |
 | FD2SDL | Web | `bash tools/rebuild_release.sh web` | `build/web/web/` |
 
 Linux 发布构建关闭 SDL 的 XTest 扩展，所需开发包列在桌面工作流的 `Install Linux build dependencies` 步骤中。macOS 需要 Xcode Command Line Tools。Web 需要激活 Emscripten SDK 7.0.1。[桌面打包工作流](../../.github/workflows/desktop-release.yml)
 
-Android 使用项目指定的 SDK、NDK、CMake 与 JDK。Windows PowerShell 将表中的 `gradlew` 换为 `gradlew.bat`。本地安装时使用自己的密钥签名。FD2SDL 的 iOS 版使用 Xcode 构建。[Android 工具链](platforms.md#android) · [Apple 构建步骤](platforms.md#macos-与-ios)
+Android 使用项目指定的 SDK、NDK、CMake 与 JDK。Windows PowerShell 将表中的 `gradlew` 换为 `gradlew.bat`。本地安装时使用自己的密钥签名。iOS 版使用 Xcode 构建。[Android 工具链](platforms.md#android) · [Apple 构建步骤](platforms.md#macos-与-ios)
 
 ## 发布流程
 

@@ -1,6 +1,7 @@
 /* 空档开局依据 FDPS.EXE sub_20E90（LE VA 0x20e90）。
  * sub_23BC0 创建名册，sub_22750 / sub_22BE0 加载地图和部署槽。
  * sub_23830 / sub_232B0 按分组加入模板，sub_21650 从 ICONANI.VFS 执行序章。 */
+#include "common/fs/asset_io.h"
 #include "opening.h"
 #include "opening_data.h"
 #include "cel.h"
@@ -18,7 +19,7 @@ enum { TILE = 24, FRAME_WALK_STEPS = 6, PALETTE_STEPS = 16 };
 enum { WALK_DOWN, WALK_LEFT, WALK_UP, WALK_RIGHT, WALK_DIRECTIONS };
 
 typedef struct {
-    FILE *file;
+    SDL_IOStream *file;
     fdps_vfs entries;
 } opening_archive;
 
@@ -59,9 +60,9 @@ static int signed_byte(uint8_t raw) {
     return raw <= INT8_MAX ? raw : (int)raw - 0x100;
 }
 
-static FILE *install_file(const fdps_disc *disc, const char *name) {
+static SDL_IOStream *install_file(const fdps_disc *disc, const char *name) {
     char *path = fdps_disc_hdd_path(disc, name);
-    FILE *file = path ? fd2_open_read(path) : NULL;
+    SDL_IOStream *file = path ? fd_open_asset(path) : NULL;
     SDL_free(path);
     if (!file) SDL_SetError("Cannot open installation %s", name);
     return file;
@@ -75,17 +76,17 @@ static bool open_archive(opening_archive *archive, const fdps_disc *disc, const 
 
 static void close_archive(opening_archive *archive) {
     fdps_vfs_close(&archive->entries);
-    if (archive->file) fclose(archive->file);
+    if (archive->file) SDL_CloseIO(archive->file);
 }
 
 static bool seek_entry(const opening_archive *archive, const fdps_vfs_entry *entry) {
-    return entry->offset <= LONG_MAX && fseek(archive->file, (long)entry->offset, SEEK_SET) == 0;
+    return entry->offset <= LONG_MAX && SDL_SeekIO(archive->file, (long)entry->offset, SDL_IO_SEEK_SET) >= 0;
 }
 
 static bool read_table(const opening_archive *archive, const char *name, void *bytes, size_t size) {
     const fdps_vfs_entry *entry = fdps_vfs_find(&archive->entries, name);
     if (entry && entry->size == size && seek_entry(archive, entry) &&
-        fread(bytes, 1, size, archive->file) == size) return true;
+        SDL_ReadIO(archive->file, bytes, size) == size) return true;
     return SDL_SetError("Missing or invalid opening table %s", name);
 }
 
@@ -100,14 +101,14 @@ static bool read_unit_tables(fdps_opening *opening) {
 }
 
 static bool read_icon_groups(fdps_opening *opening) {
-    FILE *file = install_file(opening->disc, "ICON.CEL");
+    SDL_IOStream *file = install_file(opening->disc, "ICON.CEL");
     if (!file) return false;
-    long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+    Sint64 size = SDL_GetIOSize(file);
     fdps_cel_info icons;
-    const bool ok = size > 0 && fseek(file, 0, SEEK_SET) == 0 &&
+    const bool ok = size > 0 && SDL_SeekIO(file, 0, SDL_IO_SEEK_SET) >= 0 &&
                     fdps_cel_inspect_file(&icons, file, (size_t)size) == 0 &&
                     icons.width == TILE && icons.height == TILE && icons.frames / 12 > 0;
-    fclose(file);
+    SDL_CloseIO(file);
     if (!ok) return SDL_SetError("Invalid opening ICON.CEL");
     opening->icon_groups = icons.frames / 12;
     return true;
@@ -269,7 +270,7 @@ static bool read_map(const opening_archive *field, unsigned stage, fdps_active_s
     SDL_snprintf(name, sizeof(name), "MAP%02u.DAT", stage);
     const fdps_vfs_entry *entry = fdps_vfs_find(&field->entries, name);
     if (!entry || entry->size > sizeof(snapshot->stage_metadata) || !seek_entry(field, entry) ||
-        fread(snapshot->stage_metadata, 1, entry->size, field->file) != entry->size ||
+        SDL_ReadIO(field->file, snapshot->stage_metadata, entry->size) != entry->size ||
         fdps_map_inspect(map, snapshot->stage_metadata, entry->size) != 0)
         return SDL_SetError("Missing or invalid opening %s", name);
     return read_cod(field, stage, map, positions);
@@ -349,7 +350,7 @@ static bool read_script(fdps_opening *opening) {
     if (!entry || !entry->size) return SDL_SetError("Missing scene script %s", opening->script_name);
     opening->script = SDL_malloc(entry->size);
     if (!opening->script || !seek_entry(archive, entry) ||
-        fread(opening->script, 1, entry->size, archive->file) != entry->size)
+        SDL_ReadIO(archive->file, opening->script, entry->size) != entry->size)
         return SDL_SetError("Cannot read scene script %s", opening->script_name);
     opening->script_size = entry->size;
     return true;

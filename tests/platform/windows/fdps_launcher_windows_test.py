@@ -159,6 +159,50 @@ void main() { pixel = vec4(1, texture(Texture, uv).gb, 1); }
             report["intro_audio"] = check_fmv_audio_source(log, cd1 / "FD1.AUD")
             assert f"CD1/02 " in log.read_text(encoding="utf-8", errors="replace")
         assert not save.exists() and config.read_bytes() == saved
+        zip_path = os.environ.get("FDPSSDL_TEST_GAME_ZIP")
+        if zip_path:
+            archive = Path(zip_path).resolve(strict=True)
+            with launch("game-zip.log", "--setup") as process:
+                controls = controls_for(process)
+                frame(process, "zip-picker", (214, 255, "选择游戏数据 ZIP"))
+                keys(controls, "ENTER", "DOWN", "DOWN", "DOWN", "ENTER")
+                select_path(process, report["picker"], archive)
+                frame(process, "zip-selected", (464, 255, archive.drive), (206, 380, "安装文件 10/10"))
+                keys(controls, "TAB", "ENTER")
+                log = work / "game-zip.log"
+                skip_opening(controls, log, timeout=22)
+                time.sleep(.7)
+                zipped_title = frame(process, "zip-title", size=(960, 720))
+                report["zip_title_peak_working_set"] = int(subprocess.check_output(
+                    ["powershell.exe", "-NoProfile", "-Command", f"(Get-Process -Id {process.pid}).PeakWorkingSet64"],
+                    timeout=8))
+                # 标题菜单中央保持静态，使用同一启动设置对照目录与 ZIP。
+                region = (260, 215, 700, 415)
+                assert not ImageChops.difference(title.crop(region), zipped_title.crop(region)).getbbox()
+                output = log.read_text(encoding="utf-8").replace(chr(92), "/")
+                assert f"FDPS FMV audio source {archive.as_posix()}/cd1/FD1.AUD" in output
+                assert f"CD1/02 {archive.as_posix()}/cd1/audio/track02.ogg" in output
+            values.read(config, encoding="utf-8")
+            assert Path(values["paths"]["game_dir"]) == archive
+            cd2_save = ROOT / "build/test-artifacts/dosbox-reference/fdps/cd2-field/dos/FDE.SAV"
+            if cd2_save.is_file():
+                save.write_bytes(cd2_save.read_bytes())
+                with launch("zip-continue.log") as process:
+                    log = work / "zip-continue.log"
+                    controls = controls_for(process)
+                    skip_opening(controls, log, timeout=22)
+                    time.sleep(.7)
+                    frame(process, "zip-continue-title", size=(960, 720))
+                    keys(controls, "A", "A", "ENTER")
+                    deadline = time.monotonic() + 12
+                    while "FDPS CD source CD2/07 " not in log.read_text(encoding="utf-8"):
+                        if process.poll() is not None or time.monotonic() >= deadline:
+                            raise AssertionError("Continue did not start the stage 18 CD2 track")
+                        time.sleep(.08)
+                    assert "FDPS disc prompt" not in log.read_text(encoding="utf-8")
+                    frame(process, "zip-cd2-field", size=(960, 720))
+                    report["automatic_cd2"] = fact(cd2_save)
+                save.unlink()
         report["passed"] = True
     finally:
         try:

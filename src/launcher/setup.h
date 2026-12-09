@@ -15,7 +15,7 @@ typedef struct {
     fd2_replace_result (*write)(fd_config_file *config, void *data);
     bool (*quit_requested)(void);
     /* 双盘游戏提供自己的介质检查，dir/ZIP 单资源检查由引导页处理。 */
-    bool (*inspect)(void *data, bool start);
+    bool (*inspect)(void *data, const char *path, bool start);
     void (*describe)(void *data, const fd_setting *selected, bool traditional, char detail[2][256]);
 } fd_setup_profile;
 

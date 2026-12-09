@@ -1,3 +1,4 @@
+#include "common/fs/asset_io.h"
 #include "fdps/wav.h"
 #include "common/audio/audio.h"
 #include "common/fs/host_files.h"
@@ -135,7 +136,7 @@ static int probe_vfs(const char *path, int component_count, char **components, u
     const fd_audio_config config = {.sample_rate = 48000};
     fdps_vfs index = {0};
     fd2_audio *audio = NULL;
-    FILE *file = fd2_open_read(path);
+    SDL_IOStream *file = fd_open_asset(path);
     int ok = 0;
     if (!file || fdps_vfs_open(&index, file) != 0) goto done;
     for (int i = 0; i < component_count - 1; ++i) {
@@ -145,17 +146,17 @@ static int probe_vfs(const char *path, int component_count, char **components, u
         index = nested;
     }
     audio = fd_audio_create_with_output(&config, NULL);
-    long position = ftell(file);
+    Sint64 position = SDL_TellIO(file);
     const fdps_vfs_entry *entry = fdps_vfs_find(&index, components[component_count - 1]);
     if (!audio || position < 0 || fdps_wav_play_vfs_sfx(audio, file, entry, 1.0f, NULL) != 0 ||
-        ftell(file) != position) goto done;
-    int close_result = fclose(file);
+        SDL_TellIO(file) != position) goto done;
+    int close_result = SDL_CloseIO(file) ? 0 : -1;
     file = NULL;
     fdps_vfs_close(&index);
     if (close_result == 0) ok = write_pcm(audio, frames);
 done:
     fdps_vfs_close(&index);
-    if (file) fclose(file);
+    if (file) SDL_CloseIO(file);
     fd2_audio_destroy(audio);
     if (!ok) fprintf(stderr, "Cannot mix %s from %s\n", components[component_count - 1], path);
     return !ok;
@@ -170,10 +171,10 @@ static int probe_media(char *const paths[], int number, bool in_base, const char
     if (fdps_disc_init(&disc, paths[0], paths[1], paths[2]) == 0 &&
         (!number || fdps_disc_mount(&disc, number, NULL, NULL) == FDPS_DISC_OK)) {
         audio = fd_audio_create_with_output(&config, NULL);
-        long position = disc.pack ? ftell(disc.pack) : 0;
+        Sint64 position = disc.pack ? SDL_TellIO(disc.pack) : 0;
         submitted = audio && position >= 0 &&
                     fdps_wav_play_misc_sfx(audio, &disc, number, in_base, name, 1.0f, NULL) == 0 &&
-                    (!disc.pack || ftell(disc.pack) == position);
+                    (!disc.pack || SDL_TellIO(disc.pack) == position);
     }
     fdps_disc_close(&disc);
     bool ok = submitted && write_pcm(audio, frames);
@@ -418,20 +419,20 @@ static int test_full_bus(void) {
 
 enum { TEST_VFS_ENTRY_OFFSET = 37 };
 
-static int put_one_vfs_header(FILE *file, const char *name, uint8_t size) {
+static int put_one_vfs_header(SDL_IOStream *file, const char *name, uint8_t size) {
     uint8_t header[TEST_VFS_ENTRY_OFFSET] = {'V', 'F', 'S', 1, 0, 11, 0, 1, 0, 0, 0};
     memcpy(header + 11, name, strlen(name));
     header[24] = header[28] = size;
     header[33] = TEST_VFS_ENTRY_OFFSET;
-    return fwrite(header, 1, sizeof(header), file) == sizeof(header);
+    return SDL_WriteIO(file, header, sizeof(header)) == sizeof(header);
 }
 
 static int test_vfs_playback(void) {
-    FILE *file = tmpfile();
+    SDL_IOStream *file = SDL_IOFromDynamicMem();
     CHECK(file);
     CHECK(put_one_vfs_header(file, "BASEWAV.VFS", TEST_VFS_ENTRY_OFFSET + sizeof(sample)));
     CHECK(put_one_vfs_header(file, "SAMPLE.WAV", sizeof(sample)));
-    CHECK(fwrite(sample, 1, sizeof(sample), file) == sizeof(sample));
+    CHECK(SDL_WriteIO(file, sample, sizeof(sample)) == sizeof(sample));
     fdps_vfs misc = {0}, base = {0};
     CHECK(fdps_vfs_open(&misc, file) == 0);
     CHECK(fdps_vfs_open_nested(&base, file, fdps_vfs_find(&misc, "BASEWAV.VFS")) == 0);
@@ -440,20 +441,20 @@ static int test_vfs_playback(void) {
     const fd_audio_config config = {.sample_rate = 48000};
     fd2_audio *audio = fd_audio_create_with_output(&config, NULL);
     CHECK(audio);
-    CHECK(fseek(file, 4, SEEK_SET) == 0);
+    CHECK(SDL_SeekIO(file, 4, SDL_IO_SEEK_SET) >= 0);
     for (unsigned i = 0; i < 8; ++i)
-        CHECK(fdps_wav_play_vfs_sfx(audio, file, entry, 0.0625f, NULL) == 0 && ftell(file) == 4);
-    CHECK(fdps_wav_play_vfs_sfx(audio, file, entry, 1.0f, NULL) == 1 && ftell(file) == 4);
-    CHECK(fdps_wav_play_vfs_sfx(audio, file, fdps_vfs_find(&base, "MISSING.WAV"), 1.0f, NULL) == -1 && ftell(file) == 4);
+        CHECK(fdps_wav_play_vfs_sfx(audio, file, entry, 0.0625f, NULL) == 0 && SDL_TellIO(file) == 4);
+    CHECK(fdps_wav_play_vfs_sfx(audio, file, entry, 1.0f, NULL) == 1 && SDL_TellIO(file) == 4);
+    CHECK(fdps_wav_play_vfs_sfx(audio, file, fdps_vfs_find(&base, "MISSING.WAV"), 1.0f, NULL) == -1 && SDL_TellIO(file) == 4);
     fdps_vfs_entry truncated = *entry;
     truncated.size++;
-    CHECK(fdps_wav_play_vfs_sfx(audio, file, &truncated, 1.0f, NULL) == -1 && ftell(file) == 4);
-    CHECK(fseek(file, (long)entry->offset, SEEK_SET) == 0 && fputc('X', file) == 'X');
-    CHECK(fseek(file, 4, SEEK_SET) == 0);
-    CHECK(fdps_wav_play_vfs_sfx(audio, file, entry, 1.0f, NULL) == -1 && ftell(file) == 4);
+    CHECK(fdps_wav_play_vfs_sfx(audio, file, &truncated, 1.0f, NULL) == -1 && SDL_TellIO(file) == 4);
+    CHECK(SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) >= 0 && SDL_WriteU8(file, 'X'));
+    CHECK(SDL_SeekIO(file, 4, SDL_IO_SEEK_SET) >= 0);
+    CHECK(fdps_wav_play_vfs_sfx(audio, file, entry, 1.0f, NULL) == -1 && SDL_TellIO(file) == 4);
     fdps_vfs_close(&base);
     fdps_vfs_close(&misc);
-    CHECK(fclose(file) == 0);
+    CHECK(SDL_CloseIO(file));
     float stereo[2];
     CHECK(fd2_audio_render_offline(audio, stereo, 1) == 1 && stereo[0] == -0.5f && stereo[1] == stereo[0]);
     fd2_audio_destroy(audio);

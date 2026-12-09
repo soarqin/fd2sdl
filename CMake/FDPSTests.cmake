@@ -25,6 +25,10 @@ add_test(NAME fdps_disc COMMAND ${Python3_EXECUTABLE} -B
     "$<TARGET_FILE:fdps_disc_test>" "$<TARGET_FILE:fdps_vfs_inspect>"
     "$<TARGET_FILE:fdps_media_check>" "${CMAKE_BINARY_DIR}")
 set_tests_properties(fdps_disc PROPERTIES TIMEOUT 30)
+add_test(NAME fdps_game_zip COMMAND ${Python3_EXECUTABLE} -B
+    "${PROJECT_SOURCE_DIR}/tests/fdps/game_zip_fixture.py" "$<TARGET_FILE:fdps_media_check>"
+    "${PROJECT_SOURCE_DIR}/build/test-artifacts")
+set_tests_properties(fdps_game_zip PROPERTIES TIMEOUT 30)
 add_test(NAME fdps_save COMMAND ${Python3_EXECUTABLE} -B
     "${PROJECT_SOURCE_DIR}/tests/fdps/fdps_save_fixture.py"
     "$<TARGET_FILE:fdpssdl>" "${CMAKE_BINARY_DIR}")

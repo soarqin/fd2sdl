@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dump CD-DA tracks and optionally prepare FDPS disc data from CUE/BIN images."""
+"""Prepare a playable FDPS directory and optional ZIP from two CUE/BIN discs, or export Ogg tracks."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 
 SECTOR_BYTES = 2352
@@ -24,6 +25,10 @@ CHUNK_BYTES = 256 * SECTOR_BYTES
 ISO_BLOCK_BYTES = 2048
 MODE1_SYNC = b"\0" + b"\xff" * 10 + b"\0"
 CD_FILES = ("PACK.VFS", "FD1.VID", "FD1.AUD", "FD2.VID", "FD2.AUD", "END.VID", "END.AUD")
+# INSTALL.BAT 从 CD1 根目录复制这些安装资源，盘内 PACK.VFS 有不同版本。
+INSTALL_FILES = ("BACKGRND.VFS", "FIELD.VFS", "FIELD1.VFS", "FIELD2.VFS", "FIGACT.VFS",
+                 "FIGHT.VFS", "ICONANI.VFS", "MISC.VFS", "FACE.CEL", "ICON.CEL", "FDPS.EXE")
+ZIP_LIMIT = 512 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -162,7 +167,7 @@ def iso_extent(record: bytes, blocks: int) -> tuple[int, int]:
     return lba, size
 
 
-def iso_files(source, track: Track) -> dict[str, tuple[int, int]]:
+def iso_files(source, track: Track, required=CD_FILES) -> dict[str, tuple[int, int]]:
     # ECMA-119 volume descriptors and records, using the primary ISO 9660 directory.
     primary = None
     for lba in range(track.start_lba + 16, track.end_lba):
@@ -184,7 +189,7 @@ def iso_files(source, track: Track) -> dict[str, tuple[int, int]]:
     if root[0] != len(root) or not root[25] & 2 or root[32:] != b"\x01\0":
         raise ValueError("invalid ISO 9660 root directory record")
     first, size = iso_extent(root, blocks)
-    supported = {name.encode("ascii"): name for name in (*CD_FILES, "PACK1.VFS")}
+    supported = {name.encode("ascii"): name for name in required}
     files = {}
     for block in range(iso_blocks(size)):
         data = next(read_mode1(source, track.start_lba + first + block,
@@ -203,10 +208,10 @@ def iso_files(source, track: Track) -> dict[str, tuple[int, int]]:
                 raise ValueError(f"ambiguous ISO 9660 file {name}")
             start, size_bytes = iso_extent(record, blocks)
             files[name] = track.start_lba + start, size_bytes
-    for name in CD_FILES:
+    for name in required:
         if name not in files:
             raise ValueError(f"ISO 9660 directory is missing {name}")
-    return {name: files[name] for name in supported.values() if name in files}
+    return {name: files[name] for name in required}
 
 
 def verify_pack_disc(path: Path, number: int) -> None:
@@ -311,16 +316,26 @@ def prepare_disc(disc: Disc, stage: Path, audio_dir: Path, encoder: str, executa
 
 
 def dump(discs: list[tuple[Disc, Path]], encoder: str, quality: float, manifest: bool,
-         protect_roots: list[Path], extract_data: bool = False) -> None:
+         protect_roots: list[Path], extract_data: bool = False, zip_path: Path | None = None) -> None:
     if not 0 <= quality <= 10:
         raise ValueError("quality must be between 0 and 10")
     protected = [root.resolve(strict=True) for root in protect_roots]
     protected.extend(root for disc, _ in discs for root in disc.protected_dirs)
+    if zip_path is not None:
+        if not extract_data:
+            raise ValueError("ZIP requires full game data")
+        if zip_path.is_symlink() or zip_path.exists():
+            raise ValueError(f"output file already exists: {zip_path}")
+        zip_path = zip_path.resolve()
+        if any(zip_path.is_relative_to(root) for root in protected):
+            raise ValueError("ZIP output is inside a read-only source directory")
     outputs = []
     audio_subdir = Path("audio") if extract_data else Path()
     for number, (disc, path) in enumerate(discs, 1):
         resolved_audio = path.resolve()
         output = path.parent.resolve() if extract_data else resolved_audio
+        if extract_data and output != path.parent.parent.resolve() / f"cd{number}":
+            raise ValueError(f"disc output path changed or is inside a read-only source directory: {output}")
         audio = output / audio_subdir
         if any(directory.is_relative_to(root) for directory in (output, resolved_audio) for root in protected):
             raise ValueError(f"output is inside a read-only source directory: {output}")
@@ -343,12 +358,12 @@ def dump(discs: list[tuple[Disc, Path]], encoder: str, quality: float, manifest:
                 raise ValueError(f"{disc.cue}: CD{number} requires audio tracks 02 through {last_track:02d}")
             try:
                 with disc.image.open("rb") as source:
-                    files = iso_files(source, disc.data_track)
+                    files = iso_files(source, disc.data_track, CD_FILES + INSTALL_FILES if number == 1 else CD_FILES)
             except ValueError as exc:
                 raise ValueError(f"{disc.image}: {exc}") from exc
             names.extend(Path(name) for name in files)
         for name in names:
-            target = output / name
+            target = (output.parent if name.name in INSTALL_FILES else output) / name
             if target.exists() or target.is_symlink():
                 raise ValueError(f"output file already exists: {target}")
         outputs.append((disc, output, names, files))
@@ -366,7 +381,27 @@ def dump(discs: list[tuple[Disc, Path]], encoder: str, quality: float, manifest:
             stage_audio = stage / audio_subdir
             stage_audio.mkdir(exist_ok=True)
             prepare_disc(disc, stage, stage_audio, encoder, executable, quality, manifest, files, number)
-            staged.extend((stage / name, output / name) for name in names)
+            for name in names:
+                destination = output.parent if name.name in INSTALL_FILES else output
+                staged.append((stage / name, destination / name))
+        if zip_path is not None:
+            game_root = outputs[0][1].parent
+            resources = [(source, target.relative_to(game_root)) for source, target in staged
+                         if target.name != "tracks.json"]
+            if sum(source.stat().st_size for source, _ in resources) > ZIP_LIMIT:
+                raise ValueError("Uncompressed game resources exceed 512 MiB")
+            if any(zip_path.is_relative_to(target) or target.is_relative_to(zip_path) for _, target in staged):
+                raise ValueError("ZIP output overlaps a game file")
+            archive = stage / "prepared.zip"
+            with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as package:
+                for source, relative in resources:
+                    package.write(source, relative.as_posix())
+            if archive.stat().st_size > ZIP_LIMIT:
+                raise ValueError("ZIP exceeds 512 MiB")
+            if zip_path.parent.resolve() != zip_path.parent:
+                raise ValueError(f"ZIP output path changed during preparation: {zip_path}")
+            zip_path.parent.mkdir(parents=True, exist_ok=True)
+            staged.append((archive, zip_path))
         written = []
         try:
             for _, output, _, _ in outputs:
@@ -375,10 +410,12 @@ def dump(discs: list[tuple[Disc, Path]], encoder: str, quality: float, manifest:
                     raise ValueError(f"output path changed during preparation: {audio}")
                 audio.mkdir(exist_ok=True)
             for source, target in staged:
+                if target.parent.resolve() != target.parent or target.is_symlink():
+                    raise ValueError(f"output path changed during preparation: {target}")
                 with source.open("rb") as stream, target.open("xb") as result:
                     written.append(target)
                     shutil.copyfileobj(stream, result)
-        except (OSError, KeyboardInterrupt):
+        except (OSError, ValueError, KeyboardInterrupt):
             for target in reversed(written):
                 target.unlink()
             raise
@@ -395,11 +432,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--encoder", choices=("ffmpeg", "oggenc"), default="ffmpeg")
     parser.add_argument("--quality", type=float, default=6)
     parser.add_argument("--manifest", action="store_true", help="write tracks.json beside the Ogg files")
-    parser.add_argument("--extract-data", action="store_true",
-                        help="also extract the two FDPS data tracks to cd1 and cd2")
+    parser.add_argument("--zip", type=Path, metavar="FILE", help="prepare the complete game directory and package it as a ZIP")
+    layout = parser.add_mutually_exclusive_group()
+    layout.add_argument("--extract-data", action="store_true", help="prepare a complete game directory (two-disc default)")
+    layout.add_argument("--audio-only", action="store_true", help="export only the Ogg tracks")
     parser.add_argument("--protect-root", type=Path, action="append", default=[],
                         help="additional read-only directory, such as the source installation")
     args = parser.parse_args(argv)
+    if args.zip is not None and (args.cue is not None or args.audio_only):
+        parser.error("--zip requires both discs and the complete game directory")
+    if args.cd1_cue is not None:
+        args.extract_data = not args.audio_only
     if args.cue is not None:
         if args.extract_data:
             parser.error("--extract-data requires two disc mode")
@@ -413,7 +456,7 @@ def main(argv: list[str] | None = None) -> int:
                  (args.cd2_cue, args.game_dir / "cd2" / "audio")]
     try:
         discs = [(load_cue(cue), output) for cue, output in paths]
-        dump(discs, args.encoder, args.quality, args.manifest, args.protect_root, args.extract_data)
+        dump(discs, args.encoder, args.quality, args.manifest, args.protect_root, args.extract_data, args.zip)
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"{parser.prog}: {exc}", file=sys.stderr)
         return 1
@@ -421,6 +464,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{disc.cue.name}: {len(disc.tracks)} tracks -> {output.resolve()}")
         if args.extract_data:
             print(f"{disc.cue.name}: disc data -> {output.parent.resolve()}")
+    if args.zip is not None:
+        print(f"ZIP -> {args.zip.resolve()}")
     return 0
 
 

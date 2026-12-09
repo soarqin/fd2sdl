@@ -37,12 +37,12 @@ int main(int argc, char **argv) {
     fdps_paths paths;
     fdps_disc disc = {0};
     if (argc > 2 || (argc == 2 && argv[1][0] == '-')) {
-        fputs("usage: fdps_media_check [--config FILE | --no-config] [GAME_DIR]\n", stderr);
+        fputs("usage: fdps_media_check [--config FILE | --no-config] [GAME_DIR_OR_ZIP]\n", stderr);
     } else if (config.unreadable) {
         fprintf(stderr, "Cannot examine media using unreadable configuration %s\n", config.path);
     } else if (!fdps_paths_read(&paths, config.source) ||
                fdps_disc_init(&disc, argc == 2 ? argv[1] : paths.game_dir, paths.cd1_dir, paths.cd2_dir) != 0) {
-        fputs("Cannot initialize media paths\n", stderr);
+        fprintf(stderr, "Cannot initialize media paths: %s\n", SDL_GetError());
     } else {
         printf("Save path: %s\n", fdps_save_path(&paths));
         fdps_media_status status;

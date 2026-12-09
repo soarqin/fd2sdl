@@ -1,4 +1,5 @@
 #include "media.h"
+#include "common/fs/asset_io.h"
 
 typedef struct {
     uint8_t stage, first, count;
@@ -14,7 +15,7 @@ bool fdps_media_load_program(const fdps_disc *disc, fdps_media_program *program)
     enum { EXE_BYTES = 373301, TRACK_TABLE_OFFSET = 0x2f6a0 };
     _Static_assert(sizeof(program->battle_tracks) == 60, "Original stage track table size");
     char *path = fdps_disc_hdd_path(disc, "FDPS.EXE");
-    SDL_IOStream *file = path ? SDL_IOFromFile(path, "rb") : NULL;
+    SDL_IOStream *file = path ? fd_open_asset(path) : NULL;
     SDL_free(path);
     if (!file) return false;
 
@@ -79,8 +80,7 @@ const fdps_cutscene *fdps_media_cutscene(const char *name) {
 }
 
 static bool nonempty_file(char *path) {
-    SDL_PathInfo info;
-    bool present = path && SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE && info.size;
+    bool present = path && fd_asset_present(path);
     SDL_free(path);
     return present;
 }

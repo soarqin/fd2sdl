@@ -33,6 +33,8 @@ fd2_replace_result fdps_settings_write(fd_config_file *file, fdps_settings *sett
 bool fdps_settings_gameplay_is_default(fdps_settings *settings);
 
 extern const fd_game_profile fdps_game_profile;
+enum { FDPS_ZIP_ASSET_COUNT = FDPS_HDD_ASSET_COUNT + 1 + 2 * 7 + 36 };
+extern const char *const fdps_zip_assets[FDPS_ZIP_ASSET_COUNT];
 extern const char *const fdps_hdd_assets[FDPS_HDD_ASSET_COUNT];
 
 bool fdps_paths_read(fdps_paths *paths, const char *source);

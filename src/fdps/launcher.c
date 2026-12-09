@@ -2,6 +2,8 @@
  * 活动读档在 0x241c0 调用 sub_1EB00 @0x1eb00，从 MISC.VFS 读取 PLYPHASE.SAF。
  * sub_1ECF0 @0x1ecf0 逐帧重铺背景，显示以 (24,24) 为起点的 320×200 区域。
  * sub_18D60 @0x18d60 用活动单位 +7 的图标号查询 FIGACT.VFS 的动作 SAF。 */
+#include "common/fs/asset_io.h"
+#include "common/fs/game_zip.h"
 #include "battle_config.h"
 #include "cel.h"
 #include "cd_audio.h"
@@ -3191,40 +3193,55 @@ static bool stop_scene_phase(setup *ui) {
     return stopped;
 }
 
-static uint8_t *read_archive_entry(FILE *file, const fdps_vfs_entry *entry) {
+static uint8_t *read_archive_entry(SDL_IOStream *file, const fdps_vfs_entry *entry) {
     if (!entry || !entry->size || (uint64_t)entry->offset + entry->size > LONG_MAX ||
-        fseek(file, (long)entry->offset, SEEK_SET) != 0) return NULL;
+        SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) < 0) return NULL;
     uint8_t *bytes = SDL_malloc(entry->size);
-    if (bytes && fread(bytes, 1, entry->size, file) == entry->size) return bytes;
+    if (bytes && SDL_ReadIO(file, bytes, entry->size) == entry->size) return bytes;
     SDL_free(bytes);
     return NULL;
 }
 
 typedef struct {
-    FILE *file;
+    SDL_IOStream *file;
     fdps_vfs entries;
     char *root;
 } install_archive;
 
 static bool close_install_archive(install_archive *archive) {
     fdps_vfs_close(&archive->entries);
-    bool ok = !archive->file || fclose(archive->file) == 0;
+    bool ok = !archive->file || SDL_CloseIO(archive->file);
     SDL_free(archive->root);
     *archive = (install_archive){0};
     return ok;
 }
 
+/* 保护资源所在的真实目录或 ZIP，同时保留可打开的成员路径。 */
+static char *resolve_asset(const char *path, char **root) {
+    if (!path) return NULL;
+#ifndef SDL_PLATFORM_EMSCRIPTEN
+    const char *container = fd_zip_container(path);
+    if (container) {
+        *root = SDL_strdup(container);
+        return SDL_strdup(path);
+    }
+#endif
+    bool missing;
+    char *resolved = fd2_resolved_path(path, &missing);
+    if (!resolved) return NULL;
+    *root = fd2_parent_directory(resolved);
+    char *file = SDL_strdup(resolved);
+    free(resolved);
+    return file;
+}
+
 static bool open_install_archive(install_archive *archive, const fdps_disc *disc, const char *name) {
     if (archive->file) return true;
     char *path = fdps_disc_hdd_path(disc, name);
-    bool missing;
-    char *resolved = path ? fd2_resolved_path(path, &missing) : NULL;
+    char *file = resolve_asset(path, &archive->root);
     SDL_free(path);
-    if (resolved) {
-        archive->root = fd2_parent_directory(resolved);
-        archive->file = fd2_open_read(resolved);
-        free(resolved);
-    }
+    if (file) archive->file = fd_open_asset(file);
+    SDL_free(file);
     if (!archive->root || !archive->file || fdps_vfs_open(&archive->entries, archive->file) != 0) {
         (void)close_install_archive(archive);
         return SDL_SetError("Cannot open installation archive %s", name);
@@ -4912,13 +4929,21 @@ static void check_stage_after_action(setup *ui) {
         ui->stage_state = SCENE_STAGE_CHECK;
 }
 
+static bool disc_ready_to_switch(const setup *ui) {
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    return true; /* 浏览器导入器已准备两盘。 */
+#else
+    return ui->disc.zip || ui->session.target_disc == ui->disc.active;
+#endif
+}
+
 static void open_stage_confirmation(setup *ui) {
     ui->stage_state = SCENE_STAGE_RETRY;
     ui->page = DESKTOP_NEXT_STAGE;
     ui->selected = SNAPSHOT_LOAD;
     snapshot_status(ui, NULL, false);
     update_title(ui);
-    if (ui->session.target_disc == ui->disc.active) commit_snapshot(ui);
+    if (disc_ready_to_switch(ui)) commit_snapshot(ui);
 }
 
 static void close_ending_media(scene_ending *ending) {
@@ -5177,7 +5202,7 @@ static void activate_snapshot(setup *ui) {
         if (ui->config->unreadable) SDL_SetError("Cannot read configuration %s", ui->config->path);
         else ready = fdps_session_begin_load(session, source, ui->save_entry);
         snapshot_status(ui, ready ? NULL : tr(ui, "无法读取存档", "無法讀取存檔"), !ready);
-        if (ready && snapshot_starts_scene(ui) && session->target_disc == ui->disc.active) {
+        if (ready && snapshot_starts_scene(ui) && disc_ready_to_switch(ui)) {
             commit_snapshot(ui);
         } else if (ready && ui->page == DESKTOP_CONTINUE && ui->title) {
             const fdps_resume_state *pending = fdps_resume_pending_scene(session->pending);
@@ -10261,10 +10286,7 @@ static desktop_result run_desktop(fd_config_file *config, fdps_settings *setting
         SDL_SetError("Cannot read configuration %s", config->path);
         goto done;
     }
-    if (!inspect(&ui, &settings->paths)) {
-        SDL_SetError("Cannot initialize media paths");
-        goto done;
-    }
+    if (!inspect(&ui, &settings->paths)) goto done;
     if (starting_disc && !mount_starting_disc(&ui.disc, starting_disc)) goto done;
     bool intro_failed = false;
     bool automatic_intro = menu && (entry == DESKTOP_FIRST_ENTRY || entry == DESKTOP_ATTRACT_INTRO) &&
@@ -10467,7 +10489,7 @@ static fmv_window_result play_fmv(const fdps_disc *disc, const char *video_path,
     char *video_root = NULL, *wave_root = NULL;
     uint8_t *video = NULL, *wave = NULL;
     size_t video_size, wave_size;
-    bool missing, finished = false;
+    bool finished = false;
     const bool starts_game = game && boot_logo;
     bool clock_paused = game && !boot_logo;
     SDL_Scancode skip_key = SDL_SCANCODE_UNKNOWN;
@@ -10481,16 +10503,10 @@ static fmv_window_result play_fmv(const fdps_disc *disc, const char *video_path,
     }
 
     /* 用实际文件的父目录保护取证路径，涵盖输入文件自身为链接的情况。 */
-    char *video_file = fd2_resolved_path(video_path, &missing);
-    char *wave_file = fd2_resolved_path(wave_path, &missing);
-    if (video_file) {
-        video_root = fd2_parent_directory(video_file);
-        video = fd2_read_asset_file(video_file, UINT32_MAX, &video_size);
-    }
-    if (wave_file) {
-        wave_root = fd2_parent_directory(wave_file);
-        wave = fd2_read_asset_file(wave_file, UINT32_MAX, &wave_size);
-    }
+    char *video_file = resolve_asset(video_path, &video_root);
+    char *wave_file = resolve_asset(wave_path, &wave_root);
+    if (video_file) video = fd2_read_asset_file(video_file, UINT32_MAX, &video_size);
+    if (wave_file) wave = fd2_read_asset_file(wave_file, UINT32_MAX, &wave_size);
     if (!video || !wave || !video_root || !wave_root) {
         SDL_SetError("cannot read AFM/WAV pair: %s / %s", video_path, wave_path);
         goto done;
@@ -10647,8 +10663,8 @@ done:
     SDL_free(wave);
     SDL_free(video_root);
     SDL_free(wave_root);
-    free(video_file);
-    free(wave_file);
+    SDL_free(video_file);
+    SDL_free(wave_file);
     if (clock_paused) {
         fdps_game_clock *clock = &game->field.clock;
         clock->last_tick_ns = SDL_GetTicksNS();
@@ -10730,7 +10746,11 @@ static int run_desktop_app(fd_config_file *config, const char *game_dir, desktop
     if (page != DESKTOP_MENU)
         return run_desktop(config, &settings, page, DESKTOP_RETURN, NULL, NULL, 0) == DESKTOP_ERROR;
 
-    if (config->setup || (!intro && !starting_disc && config->path && (!config->found || settings.show_on_start))) {
+    bool show_setup = config->setup;
+#ifndef SDL_PLATFORM_EMSCRIPTEN
+    show_setup |= !intro && !starting_disc && config->path && (!config->found || settings.show_on_start);
+#endif
+    if (show_setup) {
         int setup_result = fdps_setup_run(config, &settings);
         if (setup_result <= 0) return setup_result < 0;
     }
@@ -11094,16 +11114,16 @@ static int save_command(const fd_config_file *config, const char *base, const ch
 int fdps_run(int argc, char **argv, const fdps_battle_rules *rules) {
     fd_config_file config;
     int result = 2;
-    static const char usage[] = "Usage: fdpssdl [--config FILE | --no-config] [--setup | --cd-audio | --intro] [GAME_DIR]\n"
+    static const char usage[] = "Usage: fdpssdl [--config FILE | --no-config] [--setup | --cd-audio | --intro] [GAME_DIR_OR_ZIP]\n"
                                 "       fdpssdl --version\n"
-                                "       fdpssdl [--config FILE | --no-config] --insert-disc {1|2} [GAME_DIR]\n"
+                                "       fdpssdl [--config FILE | --no-config] --insert-disc {1|2} [GAME_DIR_OR_ZIP]\n"
                                 "       fdpssdl [--config FILE | --no-config] --fmv VIDEO AUDIO\n"
                                 "       fdpssdl [--config FILE | --no-config] --cd-fmv {1|2} {FD1|FD2|END}\n"
                                 "       fdpssdl [--config FILE | --no-config] --battle-saf BANK/ENTRY [BANK/ENTRY ...]\n"
                                 "       fdpssdl [--config FILE | --no-config] --check-save [FILE]\n"
                                 "       fdpssdl [--config FILE | --no-config] --check-resume [FILE]\n"
                                 "       fdpssdl [--config FILE | --no-config] --check-slot SLOT [FILE]\n"
-                                "       fdpssdl [--config FILE] --check-campaign [GAME_DIR]\n"
+                                "       fdpssdl [--config FILE] --check-campaign [GAME_DIR_OR_ZIP]\n"
                                 "       fdpssdl [--config FILE | --no-config] --merge-save BASE SOURCE ENTRY OUTPUT\n"
                                 "       fdpssdl [--config FILE | --no-config] --update-save SOURCE ENTRY [FILE]";
     SDL_SetAppMetadata("FDPS-SDL", FDPSSDL_VERSION, "org.fdpssdl.game");

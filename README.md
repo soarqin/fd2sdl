@@ -4,7 +4,7 @@
 
 本项目将汉堂国际的《炎龙骑士团 2：黄金城传说》和《炎龙骑士团外传：风之纹章》移植到 SDL3。`fd2sdl` 和 `fdpssdl` 是两个独立程序，直接读取玩家自备的原版数据。发行包不含原版游戏文件。
 
-《黄金城传说》已提供桌面、Android 和浏览器版本。《风之纹章》目前可从源码构建桌面版和 Android 版，完整游戏流程仍待验收。[FD2SDL 更新日志](CHANGELOG.md) · [FDPSSDL 更新日志](CHANGELOG-fdps.md)
+《黄金城传说》已提供桌面、Android 和浏览器版本。《风之纹章》可从源码构建桌面、Android 和浏览器版，iOS 构建入口待设备验证。完整游戏流程仍待验收。[FD2SDL 更新日志](CHANGELOG.md) · [FDPSSDL 更新日志](CHANGELOG-fdps.md)
 
 ## 使用方法
 
@@ -20,9 +20,9 @@
 
 ### 风之纹章（fdpssdl）
 
-首次运行 `fdpssdl` 后，在「路径」页选择原版安装目录。两张光盘分别放在安装目录下的 `cd1/` 和 `cd2/`，也可以在设置中分别指定路径。每张盘的音乐放在各自的 `audio/` 目录。[从双盘镜像准备资源](docs/fdps/cd-and-audio.md#从双盘镜像准备资源)
+用自备的两张 CUE/BIN 生成游戏目录或 ZIP。准备工具会复制安装文件、整理两张盘的过场，并把 36 首 CD 音轨转成 Ogg。桌面、Android 或 iOS 在「路径」页选择「选择游戏数据 ZIP」，Web 版在启动页选择 ZIP。压缩包上限为 512 MiB。[从双盘镜像准备资源](docs/fdps/cd-and-audio.md#从双盘镜像准备资源)
 
-Android 版首次启动后，将安装文件及 `cd1/`、`cd2/` 复制到设备的 `Android/data/org.fdpssdl.game/files/`。可通过电脑运行 `adb push game-data/. /sdcard/Android/data/org.fdpssdl.game/files/` 传入整理好的文件。重新打开游戏，在「路径」页核对双盘，进入标题后使用外接键盘或手柄操作。
+桌面和 Android 也可选择安装目录。两张光盘可放在目录下的 `cd1/`、`cd2/`，或分别指定路径。Android 可通过 `adb push game-data/. /sdcard/Android/data/org.fdpssdl.game/files/` 传入整理好的目录。
 
 在标题画面用方向键选择，按 Enter 确认。「新游戏」从序章开始，无需起始存档。「继续」读取 `FDE.SAV` 中的活动快照，「读档」选择手工槽。按 F5 或使用 `--setup` 可重开设置。要保留原有进度，可在设置中指定可写的存档副本。
 

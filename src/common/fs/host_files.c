@@ -1,5 +1,6 @@
 /* 宿主文件边界。配置、存档和取证共用路径保护。 */
 #include "host_files.h"
+#include "asset_io.h"
 #include "platform/host.h"
 #include <SDL3/SDL.h>
 #ifndef SDL_PLATFORM_EMSCRIPTEN
@@ -8,6 +9,24 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+
+SDL_IOStream *fd_open_asset(const char *path) {
+#ifndef SDL_PLATFORM_EMSCRIPTEN
+    size_t length;
+    const void *bytes = fd2_zip_asset(path, &length);
+    if (bytes) return SDL_IOFromConstMem(bytes, length);
+#endif
+    return SDL_IOFromFile(path, "rb");
+}
+
+bool fd_asset_present(const char *path) {
+#ifndef SDL_PLATFORM_EMSCRIPTEN
+    size_t length;
+    if (fd2_zip_asset(path, &length)) return length != 0;
+#endif
+    SDL_PathInfo info;
+    return SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE && info.size;
+}
 
 void *fd2_read_asset_file(const char *path, size_t maximum, size_t *size) {
     if (!path || !size) { errno = EINVAL; return NULL; }
@@ -75,6 +94,10 @@ static bool outside_game(const char *directory, const char *existing, const fd2_
                            policy->read_only_roots[i - SDL_arraysize(roots)];
         if (i >= SDL_arraysize(roots) && (!path || !*path)) return false;
         bool missing;
+#ifndef SDL_PLATFORM_EMSCRIPTEN
+        const char *zip = fd_zip_container(path);
+        if (zip) path = zip;
+#endif
         char *root = fd2_resolved_path(path, &missing);
         bool ok = root ? !fd2_path_within(directory, root) && (!existing || !fd2_path_within(existing, root)) : missing;
         if (!ok && root && i == 1) {

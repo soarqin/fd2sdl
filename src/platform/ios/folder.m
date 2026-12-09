@@ -2,7 +2,9 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/runtime.h>
 #include "launcher/folder.h"
+#ifndef FDPS_MOBILE_ZIP
 #include "settings.h"
+#endif
 #include "common/fs/game_zip.h"
 
 @interface FD2FolderPicker : NSObject <UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate>
@@ -16,19 +18,27 @@ static NSString *copyFile(NSURL *source, NSURL *destination, NSArray *keys, bool
     unsigned long long size = [info[NSURLFileSizeKey] unsignedLongLongValue];
     if (![info[NSURLIsRegularFileKey] boolValue] || [info[NSURLIsSymbolicLinkKey] boolValue] || !size)
         return [@"Invalid file: " stringByAppendingString:source.lastPathComponent];
-    if (zip && size > FD2_GAME_ZIP_MAX_BYTES) return @"ZIP exceeds 128 MiB";
+#ifdef FDPS_MOBILE_ZIP
+    const unsigned limit = FDPS_GAME_ZIP_MAX_BYTES;
+#else
+    const unsigned limit = FD2_GAME_ZIP_MAX_BYTES;
+#endif
+    if (zip && size > limit) return [NSString stringWithFormat:@"ZIP exceeds %u MiB", limit >> 20];
     if (![[NSFileManager defaultManager] copyItemAtURL:source toURL:destination error:&error])
         return error.localizedDescription ?: @"Cannot copy resource";
     return nil;
 }
 
 static NSString *copyResources(NSURL *selected, fd2_folder_request *request) {
-    NSFileManager *files = [NSFileManager defaultManager];
-    NSError *error = nil;
     NSArray *keys = @[NSURLIsRegularFileKey, NSURLIsSymbolicLinkKey, NSURLFileSizeKey];
     NSURL *destination = [NSURL fileURLWithPath:[NSString stringWithUTF8String:request->staging]
                                     isDirectory:request->kind == FD2_PICK_DIRECTORY];
     if (request->kind == FD2_PICK_ZIP) return copyFile(selected, destination, keys, true);
+#ifdef FDPS_MOBILE_ZIP
+    return @"Select a prepared game ZIP";
+#else
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSError *error = nil;
     NSArray<NSURL *> *children = [files contentsOfDirectoryAtURL:selected includingPropertiesForKeys:keys
                                                          options:0 error:&error];
     if (!children) return error.localizedDescription ?: @"Cannot read directory";
@@ -45,6 +55,7 @@ static NSString *copyResources(NSURL *selected, fd2_folder_request *request) {
         if (failure) return failure;
     }
     return nil;
+#endif
 }
 
 @implementation FD2FolderPicker

@@ -5,10 +5,11 @@ import { pathToFileURL } from "node:url";
 const { withGameSave } = await import(pathToFileURL(resolve(process.argv[2], "game-save.mjs")));
 const events = [];
 let held = false;
+let expectedLock = "/fd2sdl-save";
 let readError;
 Object.defineProperty(navigator, "locks", { configurable: true, value: {
     async request(name, options, enter) {
-        assert.equal(name, "/fd2sdl-save");
+        assert.equal(name, expectedLock);
         assert.equal(options.ifAvailable, true);
         if (held) return enter(null);
         held = true;
@@ -22,6 +23,14 @@ const game = { FS: {
     syncfs(populate, done) { assert.ok(held && populate); events.push("load"); done(readError); },
     unmount() { assert.ok(held); events.push("unmount"); }
 } };
+
+expectedLock = "/fdpssdl-save";
+await withGameSave(game, (path, persistent) => {
+    assert.equal(path, "/fdpssdl-save/FDE.SAV");
+    assert.ok(persistent);
+}, "fdpssdl");
+events.length = 0;
+expectedLock = "/fd2sdl-save";
 
 const exit = Promise.withResolvers();
 const first = withGameSave(game, (path, persistent) => {

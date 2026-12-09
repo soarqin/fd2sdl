@@ -20,7 +20,6 @@ case "$platform" in
         ;;
     macos) flags+=('-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0) ;;
     web)
-        if [[ "$game" != fd2sdl ]]; then echo "Web builds require fd2sdl" >&2; exit 2; fi
         configure=(emcmake cmake)
         app_flags+=("-DFETCHCONTENT_SOURCE_DIR_FD2_ZIPJS=$PWD/vendor/zip.js")
         ;;

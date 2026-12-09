@@ -29,7 +29,7 @@ COMMON_SOURCE = {"LICENSE", "README.md", "CMakeLists.txt", "CMake/StaticData.cma
                    "src/common/font/glyph16.c", "src/common/font/glyph16.h",
                    "src/common/save/save_crypto.c", "src/common/save/save_crypto.h",
                    "src/common/fs/game_zip.c", "src/common/fs/game_zip.h",
-                   "src/common/fs/host_files.c", "src/common/fs/host_files.h",
+                   "src/common/fs/host_files.c", "src/common/fs/host_files.h", "src/common/fs/asset_io.h",
                    "src/common/settings/ini.c", "src/common/settings/ini.h",
                    "src/common/settings/settings_core.c", "src/common/settings/settings_core.h",
                    "src/common/settings/settings_text.c", "src/common/settings/settings_text.h",

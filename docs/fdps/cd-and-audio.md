@@ -1,6 +1,6 @@
 # CD 镜像与音轨工具
 
-[`dump_cd_audio.py`](../../tools/fdps/dump_cd_audio.py) 将自备的 CUE/BIN 音轨转成 Ogg Vorbis。工具需要 Python 3.9 或更新版本，以及 PATH 中带 `libvorbis` 的 `ffmpeg` 或 `oggenc`。
+[`dump_cd_audio.py`](../../tools/fdps/dump_cd_audio.py) 直接读取自备的两张 CUE/BIN，生成 FDPSSDL 可用的安装目录，将 CD 音轨转成 Ogg Vorbis，也可以生成 ZIP。整个过程无需挂载光盘。工具需要 Python 3.9 或更新版本，以及 PATH 中带 `libvorbis` 的 `ffmpeg` 或 `oggenc`。
 
 ## 转储音轨
 
@@ -13,7 +13,7 @@ python tools/fdps/dump_cd_audio.py --cue media/sample.cue --output build/audio -
 双盘模式分别输出到 `cd1/audio/` 和 `cd2/audio/`。可重复指定 `--protect-root`，将整个原始安装目录也列为只读区。
 
 ```text
-python tools/fdps/dump_cd_audio.py --cd1-cue media/first.cue --cd2-cue media/second.cue --game-dir build/game-data --protect-root media --manifest
+python tools/fdps/dump_cd_audio.py --cd1-cue media/first.cue --cd2-cue media/second.cue --game-dir build/game-data --audio-only --protect-root media --manifest
 ```
 
 输入为 UTF-8 CUE 和一个 `BINARY` 文件，扇区大小为 2,352 字节。支持首轨 `MODE1/2352` 及 `AUDIO` 轨。音轨从自身 `INDEX 01` 开始，在下一轨的 `INDEX 00` 或 `INDEX 01` 处结束，末轨读到 BIN 文件尾。`--quality` 可设为 0 至 10，默认 6。`--encoder oggenc` 选择备用编码器。可选清单记录 CUE 和 BIN 摘要、轨道范围、原始 PCM 摘要与编码参数。
@@ -26,17 +26,26 @@ Windows x64 上将两份合成 CUE/BIN 编码为 4 首 Ogg，再用 FFmpeg 解�
 
 ## 从双盘镜像准备资源
 
-双盘模式加 `--extract-data` 会把首轨的数据文件与音轨整理为 `cd1/` 和 `cd2/`。`--game-dir` 指向可写的游戏目录，安装版的 10 个必需文件仍需放在该目录中。安装文件为 `BACKGRND.VFS`、`FIELD.VFS`、`FIELD1.VFS`、`FIELD2.VFS`、`FIGACT.VFS`、`FIGHT.VFS`、`ICONANI.VFS`、`MISC.VFS`、`FACE.CEL` 和 `ICON.CEL`。启动时可分别指定安装目录和两张光盘目录。[桌面启动设置](data-formats.md#桌面启动设置)
+将两张 CUE 按 CD1、CD2 顺序传给脚本。以下命令同时生成可直接运行的目录和一个可导入的 ZIP。只要目录时省略 `--zip`。旧命令中的 `--extract-data` 仍然有效。
 
 ```text
-python tools/fdps/dump_cd_audio.py --cd1-cue media/first.cue --cd2-cue media/second.cue --game-dir build/game-data --protect-root media --extract-data --manifest
+python tools/fdps/dump_cd_audio.py --cd1-cue media/FDPS1.cue --cd2-cue media/FDPS2.cue --game-dir build/game-data --zip build/fdps-game.zip
 ```
 
-工具从 `TRACK 01 MODE1/2352` 的 ISO 9660 根目录提取 `PACK.VFS`、`FD1`、`FD2` 和 `END` 的 `.VID` 与 `.AUD` 文件。镜像内有 `PACK1.VFS` 时也会提取。数据范围须位于首轨内，归档的 `PASS.DAT` 按目标目录核对盘号，物理音轨须连续覆盖 CD1 的 02 至 22 和 CD2 的 02 至 16。[ECMA-119](https://ecma-international.org/wp-content/uploads/ECMA-119_5th_edition_december_2024.pdf)
+| 位置 | 脚本写入的文件 |
+|---|---|
+| 安装根目录 | 从 CD1 复制 `FDPS.EXE`、8 份安装版 VFS 和 `FACE.CEL`、`ICON.CEL` |
+| `cd1/`、`cd2/` | 各自的 `PACK.VFS`，以及 `FD1`、`FD2`、`END` 的 3 对 VID/AUD 过场文件 |
+| `cd1/audio/` | CD1 的 02–22 轨，转码为 `track02.ogg` 至 `track22.ogg` |
+| `cd2/audio/` | CD2 的 02–16 轨，转码为 `track02.ogg` 至 `track16.ogg` |
 
-两张盘的数据和音轨都准备成功后才写入目标文件。目标文件须不存在，写入失败时清理本批次已创建的文件。源安装目录与镜像保持只读。
+脚本读取首轨的 ISO 9660 目录，按 `PACK.VFS` 内的 `PASS.DAT` 核对盘号。安装程序、DOS 驱动、存档和未使用的 `PACK1.VFS` 均跳过。两盘的数据和音轨全部准备成功后才写入目标文件。已有同名文件时会停止。加 `--manifest` 可在两个音轨目录保留转码记录，ZIP 只包含上述 61 个游戏文件。[双盘资源格式](data-formats.md)
 
-Windows x64 用两张参照盘验证，CD1 的 7 个和 CD2 的 8 个数据文件均与镜像中的字节一致。`fdps_media_check` 核验了盘号、12 个影片文件和 36 首音轨，生产音频后端以 48 kHz 双声道解码了全部音轨。两组 CUE/BIN 的 SHA-256 前后一致。其他平台和 `oggenc` 待验。
+桌面启动设置中选择「选择游戏数据 ZIP」，也可以运行 `fdpssdl --no-config build/fdps-game.zip`。Android 和 iOS 从系统文件选择器导入 ZIP，应用保留一份压缩包供下次启动使用。Web 版通过「选择游戏数据 ZIP」在本地读取，刷新后从当前浏览器的 IndexedDB 恢复。存档独立保存。ZIP 中的安装根可以带任意外层目录，内部须保留上表的相对路径。含多套完整安装或只有 CUE/BIN 的 ZIP 无法导入。
+
+压缩包和选中资源的解压总量均以 512 MiB（536,870,912 字节）为上限。原生版只将清单内的文件解压到内存，通过只读接口访问，读取过程中不产生解包文件。使用完整 ZIP 或 Web 导入的双盘数据时，游戏在需要切换时核验目标盘并自动切换。目录模式仍可分别指定两张光盘的位置。[启动设置](data-formats.md#桌面启动设置)
+
+在 Windows x64 上，用默认音质从两张参照盘生成的 ZIP 为 252.0 MiB，61 个游戏文件解压后共 425.4 MiB。`fdps_media_check` 读取这份 ZIP 时进程峰值工作集为 434.6 MiB。游戏以 960 × 720 窗口和 GLSL 滤镜从 ZIP 播放片头并进入标题时，进程峰值工作集为 559.7 MiB。后两项包含各自进程的其他内存开销。
 
 ## 桌面试听与换盘
 

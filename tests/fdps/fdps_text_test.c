@@ -1,4 +1,5 @@
 /* 以合成文字表核对过关对白的读入、插入和光标。 */
+#include "common/fs/asset_io.h"
 #include "common/fs/host_files.h"
 #include "fdps/text.h"
 
@@ -19,7 +20,7 @@ static bool expect_words(const fdps_text_dialogue *dialogue, const uint16_t *exp
     return expect_token(dialogue, &cursor, FDPS_TEXT_END, FDPS_TEXT_NO_SPEAKER);
 }
 
-static bool rejects(fdps_text_dialogue *dialogue, FILE *file, const fdps_vfs *archive,
+static bool rejects(fdps_text_dialogue *dialogue, SDL_IOStream *file, const fdps_vfs *archive,
                     const char *name, const fdps_text_values *values, const char *message) {
     const fdps_text_run before = dialogue->runs[0];
     if (fdps_text_load_dialogue(dialogue, file, archive, name, 0, values))
@@ -29,7 +30,7 @@ static bool rejects(fdps_text_dialogue *dialogue, FILE *file, const fdps_vfs *ar
     return SDL_strstr(SDL_GetError(), message) != NULL;
 }
 
-static bool check_speakers(FILE *file, const fdps_vfs *archive) {
+static bool check_speakers(SDL_IOStream *file, const fdps_vfs *archive) {
     static const fdps_text_speaker_binding speakers[] = {{0xfffc, 1}, {9, 0}};
     static const fdps_text_speaker_binding ambiguous[] = {{0xfffc, 1}, {0xfffc, 2}};
     static const fdps_text_token expected[] = {
@@ -61,7 +62,7 @@ static bool check_speakers(FILE *file, const fdps_vfs *archive) {
     return ok;
 }
 
-static bool check(FILE *file, const fdps_vfs *archive) {
+static bool check(SDL_IOStream *file, const fdps_vfs *archive) {
     static const uint16_t digits[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
     static const uint16_t invalid_digits[] = {16, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
     static const uint16_t expected[] = {
@@ -96,13 +97,13 @@ static bool check(FILE *file, const fdps_vfs *archive) {
 
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
-    FILE *file = fd2_open_read(argv[1]);
+    SDL_IOStream *file = fd_open_asset(argv[1]);
     fdps_vfs archive = {0};
     bool ok = file && fdps_vfs_open(&archive, file) == 0
               ? check(file, &archive) : SDL_SetError("Cannot open dialogue fixture");
     if (!ok) fprintf(stderr, "%s\n", SDL_GetError());
     fdps_vfs_close(&archive);
-    if (file && fclose(file) != 0) ok = false;
+    if (file && !SDL_CloseIO(file)) ok = false;
     if (ok) puts("fdps_text: nested inserts, INT32_MIN, speaker bindings and boundary checks preserve state");
     return ok ? 0 : 1;
 }

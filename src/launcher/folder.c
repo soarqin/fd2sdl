@@ -27,7 +27,12 @@ fd2_folder_request *fd2_folder_open(SDL_Window *window, fd2_picker_kind kind, co
     SDL_SetAtomicInt(&request->references, 2);
     request->kind = kind;
 #ifdef FD2_MOBILE
-    if (!fd2_create_import(request->staging, sizeof(request->staging), kind == FD2_PICK_ZIP)) {
+#ifdef FDPS_MOBILE_ZIP
+    bool import = kind == FD2_PICK_ZIP;
+#else
+    bool import = true;
+#endif
+    if (import && !fd2_create_import(request->staging, sizeof(request->staging), kind == FD2_PICK_ZIP)) {
         fd2_folder_complete(request, NULL, "Cannot create import directory");
         return request;
     }

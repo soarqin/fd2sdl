@@ -1,6 +1,7 @@
 #ifndef FDPS_TEXT_H
 #define FDPS_TEXT_H
 
+#include "common/fs/asset_io.h"
 #include "vfs.h"
 #include <stdbool.h>
 
@@ -58,13 +59,13 @@ typedef struct {
 size_t fdps_text_font_slots(const fdps_vfs *archive);
 
 /* 只读取指定文本条目。失败保留 out，并通过 SDL_GetError 报告位置。 */
-bool fdps_text_inspect(fdps_text_info *out, FILE *file, const fdps_vfs_entry *entry, size_t glyph_slots);
+bool fdps_text_inspect(fdps_text_info *out, SDL_IOStream *file, const fdps_vfs_entry *entry, size_t glyph_slots);
 /* 读取未绑定的单个片段，保留每条说话人指令。调用方用 SDL_free 释放 words。 */
-bool fdps_text_load_fragment(fdps_text_run *out, FILE *file, const fdps_vfs *archive,
+bool fdps_text_load_fragment(fdps_text_run *out, SDL_IOStream *file, const fdps_vfs *archive,
                              const char *name, size_t fragment);
 
 /* 预检所选片段及其插入项，成功时交接所有权，失败保留 out。values 仅在加载期间借用。 */
-bool fdps_text_load_dialogue(fdps_text_dialogue *out, FILE *file, const fdps_vfs *archive,
+bool fdps_text_load_dialogue(fdps_text_dialogue *out, SDL_IOStream *file, const fdps_vfs *archive,
                             const char *name, size_t fragment, const fdps_text_values *values);
 void fdps_text_close_dialogue(fdps_text_dialogue *dialogue);
 

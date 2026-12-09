@@ -41,11 +41,19 @@ Windows 和 Linux 优先使用目标平台已安装的 SDL3，找不到时会下
 ## 移动端与浏览器版
 
 - 两款游戏的 Android APK 都包含 ARM64 和 x86-64。使用项目的 Gradle Wrapper，FD2SDL 的发行构建任务是 `:app:assembleRelease`，FDPSSDL 的是 `:fdps:assembleRelease`。[Android 工具链与安装步骤](tools/platforms.md#android)
-- FD2SDL 的 iOS 版使用 Xcode，模拟器与 iPhoneOS 分别构建。真机安装需要签名。[Apple 构建步骤](tools/platforms.md#macos-与-ios)
-- FD2SDL 的 Web 版使用 Emscripten 和 Ninja。激活 Emscripten 环境后执行以下命令，通过本地 HTTP 服务打开浏览器版。[Web 构建与本地预览](tools/platforms.md#web-构建与本地预览)
+- iOS 版使用 Xcode，模拟器与 iPhoneOS 分别构建。真机安装需要签名。[Apple 构建步骤](tools/platforms.md#macos-与-ios)
+- Web 版使用 Emscripten 和 Ninja。以下示例构建 FD2SDL。激活 Emscripten 环境后执行以下命令，通过本地 HTTP 服务打开浏览器版。[Web 构建与本地预览](tools/platforms.md#web-构建与本地预览)
 
 ```text
 emcmake cmake -S . -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/wasm --target fd2sdl --parallel
 python -m http.server 8000 --bind 127.0.0.1 --directory build/wasm/web
+```
+
+构建 FDPSSDL 浏览器版时使用独立的构建目录。
+
+```text
+emcmake cmake -S . -B build/wasm-fdps -G Ninja -DCMAKE_BUILD_TYPE=Release -DFD_BUILD_FD2=OFF -DFD_BUILD_FDPS=ON
+cmake --build build/wasm-fdps --target fdpssdl --parallel
+python -m http.server 8000 --bind 127.0.0.1 --directory build/wasm-fdps/web-fdps
 ```

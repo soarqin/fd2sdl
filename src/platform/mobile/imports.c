@@ -1,5 +1,8 @@
 #include "imports.h"
+#include <SDL3/SDL.h>
+#ifndef FDPS_MOBILE_ZIP
 #include "settings.h"
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -42,8 +45,10 @@ static bool import_directory(const char *path, char name[12]) {
 static void remove_files(int root, const char *name) {
     int directory = openat(root, name, O_RDONLY | O_NOFOLLOW | O_DIRECTORY);
     if (directory < 0) return;
+#ifndef FDPS_MOBILE_ZIP
     for (int i = 0; i < FD2_ASSET_COUNT; ++i)
         unlinkat(directory, fd2_asset_names[i], 0);
+#endif
     unlinkat(directory, FD2_IMPORT_ZIP, 0);
     close(directory);
     unlinkat(root, name, AT_REMOVEDIR);

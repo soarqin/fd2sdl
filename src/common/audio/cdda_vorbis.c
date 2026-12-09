@@ -2,6 +2,12 @@
 #include "common/fs/host_files.h"
 
 #include <stdlib.h>
+#include <string.h>
+#include <limits.h>
+#include <SDL3/SDL_platform_defines.h>
+#ifndef SDL_PLATFORM_EMSCRIPTEN
+#include "common/fs/game_zip.h"
+#endif
 
 #define STB_VORBIS_HEADER_ONLY
 #include "../../third_party/stb/stb_vorbis.c"
@@ -10,6 +16,7 @@ enum { CD_RATE = 44100, CD_CHANNELS = 2, DECODE_FRAMES = 1024 };
 
 typedef struct {
     stb_vorbis *decoder;
+    void *track_bytes;
     float decoded[DECODE_FRAMES * CD_CHANNELS];
     float current[CD_CHANNELS], next[CD_CHANNELS];
     int offset, count, loop, active, have_next;
@@ -64,13 +71,32 @@ static void retire(void *userdata, fd2_audio_retire_reason reason) {
     (void)reason;
     cdda_stream *stream = userdata;
     stb_vorbis_close(stream->decoder);
+    free(stream->track_bytes);
     free(stream);
 }
 
-static stb_vorbis *open_stereo_track(const char *path) {
-    FILE *file = path ? fd2_open_read(path) : NULL;
-    if (!file) return NULL;
-    stb_vorbis *decoder = stb_vorbis_open_file(file, 1, NULL, NULL);
+static stb_vorbis *open_stereo_track(const char *path, void **owned) {
+    stb_vorbis *decoder = NULL;
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    (void)owned;
+#else
+    size_t size = 0;
+    const void *bytes = path ? fd2_zip_asset(path, &size) : NULL;
+    if (bytes) {
+        if (size > INT_MAX) return NULL;
+        /* 播放可延续到旧盘关闭后，只有当前音轨需要独立持有。 */
+        if (owned) {
+            *owned = malloc(size);
+            if (!*owned) return NULL;
+            bytes = memcpy(*owned, bytes, size);
+        }
+        decoder = stb_vorbis_open_memory(bytes, (int)size, NULL, NULL);
+    } else
+#endif
+    {
+        FILE *file = path ? fd2_open_read(path) : NULL;
+        if (file) decoder = stb_vorbis_open_file(file, 1, NULL, NULL);
+    }
     if (!decoder) return NULL;
     stb_vorbis_info info = stb_vorbis_get_info(decoder);
     if (info.sample_rate != CD_RATE || info.channels != CD_CHANNELS) {
@@ -81,7 +107,7 @@ static stb_vorbis *open_stereo_track(const char *path) {
 }
 
 bool fd_cdda_vorbis_probe(const char *path) {
-    stb_vorbis *decoder = open_stereo_track(path);
+    stb_vorbis *decoder = open_stereo_track(path, NULL);
     if (!decoder) return false;
     float frame[CD_CHANNELS];
     bool ok = stb_vorbis_get_samples_float_interleaved(decoder, CD_CHANNELS, frame, CD_CHANNELS) == 1;
@@ -92,14 +118,14 @@ bool fd_cdda_vorbis_probe(const char *path) {
 fd_cdda_result fd_cdda_vorbis_play(fd2_audio *audio, const char *path, int loop) {
     int rate = fd2_audio_sample_rate(audio);
     if (rate <= 0 || !path) return FD_CDDA_AUDIO_ERROR;
-    stb_vorbis *decoder = open_stereo_track(path);
-    if (!decoder) return FD_CDDA_UNAVAILABLE;
     cdda_stream *stream = calloc(1, sizeof(*stream));
-    if (!stream) {
-        stb_vorbis_close(decoder);
-        return FD_CDDA_AUDIO_ERROR;
+    if (!stream) return FD_CDDA_AUDIO_ERROR;
+    stream->decoder = open_stereo_track(path, &stream->track_bytes);
+    if (!stream->decoder) {
+        free(stream->track_bytes);
+        free(stream);
+        return FD_CDDA_UNAVAILABLE;
     }
-    stream->decoder = decoder;
     stream->rate = (unsigned)rate;
     stream->loop = loop;
     stream->active = next_frame(stream, stream->current);

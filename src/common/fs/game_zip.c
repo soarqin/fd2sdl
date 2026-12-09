@@ -20,7 +20,10 @@ typedef struct {
     size_t size;
 } zip_asset;
 
-typedef struct {
+typedef struct fd_game_zip {
+    struct fd_game_zip *next;
+    unsigned references;
+    int limit;
     char *path;
     const char *const *names;
     int asset_count;
@@ -28,13 +31,14 @@ typedef struct {
 } game_zip;
 
 static game_zip mounted;
+static game_zip *archives;
 
 bool fd2_asset_source_is_file(const char *path) {
     SDL_PathInfo info;
-    return *path && SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE;
+    return path && *path && SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE;
 }
 
-/* 与网页一致：目录按原名匹配，只折叠 DOS 资源文件名的 ASCII 大小写。 */
+/* 与网页一致：保留安装根前缀的大小写，清单内的相对路径按 DOS 名称匹配。 */
 static int asset_entry(char *name, char **directory, const game_zip *data) {
     for (char *at = name; *at; ++at)
         if (*at == '\\') *at = '/';
@@ -47,12 +51,16 @@ static int asset_entry(char *name, char **directory, const game_zip *data) {
         if (!n || (n == 1 && base[0] == '.') || (n == 2 && !memcmp(base, "..", 2))) return -1;
         base = slash + 1;
     }
-    if (base != name) base[-1] = '\0';
-    *directory = base == name ? "" : name;
-    for (char *at = base; *at; ++at)
-        if (*at >= 'a' && *at <= 'z') *at -= 'a' - 'A';
-    for (int i = 0; i < data->asset_count; ++i)
-        if (!strcmp(base, data->names[i])) return i;
+    size_t length = strlen(name);
+    for (int i = 0; i < data->asset_count; ++i) {
+        size_t n = strlen(data->names[i]);
+        if (length < n || SDL_strcasecmp(name + length - n, data->names[i])) continue;
+        size_t prefix = length - n;
+        if (prefix && name[prefix - 1] != '/') continue;
+        if (prefix) name[prefix - 1] = 0;
+        *directory = prefix ? name : "";
+        return i;
+    }
     return -1;
 }
 
@@ -144,8 +152,8 @@ static bool extract_assets(mz_zip_archive *zip, const zip_entry *entries, game_z
     size_t total = 0;
     for (int i = 0; i < data->asset_count; ++i) {
         if (entries[i].error) return SDL_SetError("%s: %s", entries[i].error, data->names[i]);
-        if (entries[i].size > FD2_GAME_ZIP_MAX_BYTES - total)
-            return SDL_SetError("Uncompressed ZIP resources exceed 128 MiB");
+        if (entries[i].size > (size_t)data->limit - total)
+            return SDL_SetError("Uncompressed ZIP resources exceed %d MiB", data->limit / (1024 * 1024));
         total += (size_t)entries[i].size;
     }
     for (int i = 0; i < data->asset_count; ++i) {
@@ -186,7 +194,7 @@ void fd2_zip_unmount(void) {
     free_assets(&mounted);
 }
 
-bool fd2_zip_load_assets(const char *path, bool mount, const char *const *names, int count) {
+static bool load(game_zip *result, const char *path, bool mount, const char *const *names, int count, int limit) {
     if (!path || !*path) return SDL_SetError("Invalid ZIP path");
     if (!names || count <= 0 || count > MAX_ENTRIES) return SDL_SetError("Invalid ZIP resource list");
     for (int i = 0; i < count; ++i)
@@ -195,9 +203,9 @@ bool fd2_zip_load_assets(const char *path, bool mount, const char *const *names,
     if (!file) return SDL_SetError("Cannot open ZIP: %s", path);
     long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
     mz_zip_archive zip = {0};
-    game_zip data = {.names = names, .asset_count = count};
+    game_zip data = {.names = names, .asset_count = count, .limit = limit};
     bool ok;
-    if (size > FD2_GAME_ZIP_MAX_BYTES) ok = SDL_SetError("ZIP exceeds 128 MiB");
+    if (size > limit) ok = SDL_SetError("ZIP exceeds %d MiB", limit / (1024 * 1024));
     else if (size <= 0 || fseek(file, 0, SEEK_SET) != 0 ||
              !mz_zip_reader_init_cfile(&zip, file, (mz_uint64)size, MZ_ZIP_FLAG_DO_NOT_SORT_CENTRAL_DIRECTORY))
         ok = SDL_SetError("Cannot read ZIP: %s", path);
@@ -214,22 +222,74 @@ bool fd2_zip_load_assets(const char *path, bool mount, const char *const *names,
         free_assets(&data);
         return false;
     }
+    if (mount) *result = data;
+    return true;
+}
+
+bool fd2_zip_load_assets(const char *path, bool mount, const char *const *names, int count) {
+    game_zip candidate = {0};
+    if (!load(&candidate, path, mount, names, count, FD2_GAME_ZIP_MAX_BYTES)) return false;
     if (mount) {
         fd2_zip_unmount();
-        mounted = data;
+        mounted = candidate;
     }
     return true;
 }
 
-const void *fd2_zip_asset(const char *path, size_t *size) {
-    if (!mounted.path) return NULL;
-    size_t prefix = strlen(mounted.path);
-    if (!prefix || strncmp(path, mounted.path, prefix) || path[prefix] != '/') return NULL;
-    for (int i = 0; i < mounted.asset_count; ++i) {
-        if (!strcmp(path + prefix + 1, mounted.names[i])) {
-            *size = mounted.assets[i].size;
-            return mounted.assets[i].bytes;
+fd_game_zip *fd_zip_acquire(const char *path, const char *const *names, int count, int limit) {
+    for (game_zip *it = archives; it; it = it->next) {
+        if (it->names == names && !strcmp(path, it->path)) {
+            ++it->references;
+            return it;
         }
     }
+    game_zip *archive = SDL_calloc(1, sizeof(*archive));
+    if (!archive) return NULL;
+    if (!load(archive, path, true, names, count, limit)) {
+        SDL_free(archive);
+        return NULL;
+    }
+    archive->references = 1;
+    archive->next = archives;
+    archives = archive;
+    return archive;
+}
+
+void fd_zip_release(fd_game_zip *archive) {
+    if (!archive || --archive->references) return;
+    game_zip **link = &archives;
+    while (*link != archive) link = &(*link)->next;
+    *link = archive->next;
+    free_assets(archive);
+    SDL_free(archive);
+}
+
+static bool belongs(const char *path, const game_zip *archive) {
+    if (!path || !archive->path) return false;
+    size_t prefix = strlen(archive->path);
+    return !strncmp(path, archive->path, prefix) && path[prefix] == '/';
+}
+
+const char *fd_zip_container(const char *path) {
+    for (game_zip *it = archives; it; it = it->next)
+        if (belongs(path, it)) return it->path;
+    return NULL;
+}
+
+static const void *find_asset(const game_zip *archive, const char *path, size_t *size) {
+    const char *member = path + strlen(archive->path) + 1;
+    for (int i = 0; i < archive->asset_count; ++i) {
+        if (!strcmp(member, archive->names[i])) {
+            *size = archive->assets[i].size;
+            return archive->assets[i].bytes;
+        }
+    }
+    return NULL;
+}
+
+const void *fd2_zip_asset(const char *path, size_t *size) {
+    if (belongs(path, &mounted)) return find_asset(&mounted, path, size);
+    for (game_zip *it = archives; it; it = it->next)
+        if (belongs(path, it)) return find_asset(it, path, size);
     return NULL;
 }

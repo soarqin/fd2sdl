@@ -1,5 +1,6 @@
 /* 原版场景绘制依据 sub_2BF60 @0x2bf60、sub_2C330 @0x2c330 和 sub_2CDA0 @0x2cda0。
  * 对白按 sub_1FF60 @0x1ff60 的等待边界，使用 sub_20A70 / sub_203D0 的画面坐标。 */
+#include "common/fs/asset_io.h"
 #include "opening_scene.h"
 #include "cel.h"
 #include "text.h"
@@ -45,7 +46,7 @@ enum { ICON, FACE, SHADOW, CURSOR, STATUS, MESSAGE, COMMAND, FIELD_HUD, NUMBER, 
        INVENTORY, INVENTORY_BAR, INVENTORY_GAUGE, LEVEL, IMAGE_COUNT };
 
 typedef struct {
-    FILE *file;
+    SDL_IOStream *file;
     fdps_vfs index;
 } scene_archive;
 
@@ -86,7 +87,7 @@ struct fdps_opening_scene {
 
 static bool open_archive(scene_archive *archive, const fdps_disc *disc, const char *name) {
     char *path = fdps_disc_hdd_path(disc, name);
-    archive->file = path ? fd2_open_read(path) : NULL;
+    archive->file = path ? fd_open_asset(path) : NULL;
     SDL_free(path);
     return (archive->file && fdps_vfs_open(&archive->index, archive->file) == 0) ||
            SDL_SetError("Cannot open opening archive %s", name);
@@ -94,12 +95,12 @@ static bool open_archive(scene_archive *archive, const fdps_disc *disc, const ch
 
 static void close_archive(scene_archive *archive) {
     fdps_vfs_close(&archive->index);
-    if (archive->file) fclose(archive->file);
+    if (archive->file) SDL_CloseIO(archive->file);
 }
 
 static bool seek_entry(const scene_archive *archive, const fdps_vfs_entry *entry) {
     return entry && entry->size && (uint64_t)entry->offset + entry->size <= LONG_MAX &&
-           fseek(archive->file, (long)entry->offset, SEEK_SET) == 0;
+           SDL_SeekIO(archive->file, (long)entry->offset, SDL_IO_SEEK_SET) >= 0;
 }
 
 static uint8_t *read_asset(const fdps_disc *disc, const scene_archive *archive, const char *name, size_t *size) {
@@ -108,7 +109,7 @@ static uint8_t *read_asset(const fdps_disc *disc, const scene_archive *archive, 
         const fdps_vfs_entry *entry = fdps_vfs_find(&archive->index, name);
         if (seek_entry(archive, entry)) {
             bytes = SDL_malloc(entry->size);
-            if (bytes && fread(bytes, 1, entry->size, archive->file) == entry->size) {
+            if (bytes && SDL_ReadIO(archive->file, bytes, entry->size) == entry->size) {
                 *size = entry->size;
                 return bytes;
             }
@@ -200,7 +201,7 @@ static bool load_map(fdps_opening_scene *scene, const fdps_resume_state *state) 
     uint32_t descriptor[1 + SCENE_LAYERS * LAYER_WORDS];
     if (layers < 1 || layers > SCENE_LAYERS || !seek_entry(&scene->descriptors, entry) ||
         entry->size != words * sizeof(*descriptor) ||
-        fread(descriptor, sizeof(*descriptor), words, scene->descriptors.file) != words)
+        SDL_ReadIO(scene->descriptors.file, descriptor, sizeof(*descriptor) * words) != sizeof(*descriptor) * words)
         return SDL_SetError("Unsupported opening layer layout %s", name);
     for (size_t i = 0; i < words; ++i) descriptor[i] = SDL_Swap32LE(descriptor[i]);
     if (descriptor[0] != layers || SDL_memcmp(descriptor + 1, field, sizeof(field)) != 0)
@@ -973,8 +974,8 @@ bool fdps_opening_scene_seed_title_resume(fdps_opening_scene *scene, const fdps_
         const uint64_t offset = ((uint64_t)tiles->size + 3u) / 4u * 4u + 4u + INDEX_BYTES;
         const size_t remaining = WORLD_BYTES - INDEX_BYTES;
         ok = seek_entry(&misc, logo) && offset + remaining <= logo->size &&
-             fseek(misc.file, (long)(logo->offset + offset), SEEK_SET) == 0 &&
-             fread(scene->field_pages + INDEX_BYTES, 1, remaining, misc.file) == remaining;
+             SDL_SeekIO(misc.file, (long)(logo->offset + offset), SDL_IO_SEEK_SET) >= 0 &&
+             SDL_ReadIO(misc.file, scene->field_pages + INDEX_BYTES, remaining) == remaining;
         if (!ok) SDL_SetError("Cannot read title battlefield workspace from LOGO.SAF");
     }
     close_archive(&misc);

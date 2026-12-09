@@ -1,14 +1,14 @@
-#include "launcher/folder.h"
+#include "import.h"
 #include "common/fs/game_zip.h"
+#ifndef FDPS_MOBILE_ZIP
 #include "settings.h"
+#endif
 #include <jni.h>
 #include <stdint.h>
 
-void fd2_platform_open_picker(SDL_Window *window, fd2_folder_request *request, const char *directory) {
-    (void)window;
-    (void)directory;
+void fd_android_open_import(fd2_folder_request *request, const char *const *assets, int count, int zip_limit) {
     JNIEnv *env = SDL_GetAndroidJNIEnv();
-    if (!env || (*env)->PushLocalFrame(env, FD2_ASSET_COUNT + 8) < 0) {
+    if (!env || (*env)->PushLocalFrame(env, count + 8) < 0) {
         if (env) (*env)->ExceptionClear(env);
         fd2_folder_complete(request, NULL, "Android file picker unavailable");
         return;
@@ -26,14 +26,14 @@ void fd2_platform_open_picker(SDL_Window *window, fd2_folder_request *request, c
         jstring output = (*env)->NewStringUTF(env, path);
         bool zip = request->kind == FD2_PICK_ZIP;
         jclass string = output && !zip ? (*env)->FindClass(env, "java/lang/String") : NULL;
-        jobjectArray names = string ? (*env)->NewObjectArray(env, FD2_ASSET_COUNT, string, NULL) : NULL;
-        for (int i = 0; names && i < FD2_ASSET_COUNT && !(*env)->ExceptionCheck(env); ++i) {
-            jstring name = (*env)->NewStringUTF(env, fd2_asset_names[i]);
+        jobjectArray names = string ? (*env)->NewObjectArray(env, count, string, NULL) : NULL;
+        for (int i = 0; names && i < count && !(*env)->ExceptionCheck(env); ++i) {
+            jstring name = (*env)->NewStringUTF(env, assets[i]);
             if (name) (*env)->SetObjectArrayElement(env, names, i, name);
         }
         if (output && (zip || names) && !(*env)->ExceptionCheck(env)) {
             (*env)->CallVoidMethod(env, activity, choose, (jlong)(intptr_t)request, output,
-                                  names, (jint)(zip ? FD2_GAME_ZIP_MAX_BYTES : 0));
+                                  names, (jint)(zip ? zip_limit : 0));
             called = !(*env)->ExceptionCheck(env);
         }
     }
@@ -43,7 +43,15 @@ void fd2_platform_open_picker(SDL_Window *window, fd2_folder_request *request, c
     if (!called) fd2_folder_complete(request, NULL, "Cannot open Android file picker");
 }
 
-JNIEXPORT void JNICALL Java_org_fd2sdl_game_GameActivity_finishImport(
+#ifndef FDPS_MOBILE_ZIP
+void fd2_platform_open_picker(SDL_Window *window, fd2_folder_request *request, const char *directory) {
+    (void)window;
+    (void)directory;
+    fd_android_open_import(request, fd2_asset_names, FD2_ASSET_COUNT, FD2_GAME_ZIP_MAX_BYTES);
+}
+#endif
+
+JNIEXPORT void JNICALL Java_org_fdports_game_DataActivity_finishImport(
         JNIEnv *env, jclass cls, jlong token, jboolean selected, jstring error) {
     (void)cls;
     fd2_folder_request *request = (fd2_folder_request *)(intptr_t)token;

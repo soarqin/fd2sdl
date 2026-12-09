@@ -1,10 +1,15 @@
 /* Android 的双盘资源使用可寻址的文件路径，沿用启动器的异步目录请求。 */
-#include "launcher/folder.h"
+#include "platform/android/import.h"
+#include "common/fs/game_zip.h"
 #include <jni.h>
 #include <stdint.h>
 
 void fd2_platform_open_picker(SDL_Window *window, fd2_folder_request *request, const char *directory) {
     (void)window;
+    if (request->kind == FD2_PICK_ZIP) {
+        fd_android_open_import(request, NULL, 0, FDPS_GAME_ZIP_MAX_BYTES);
+        return;
+    }
     JNIEnv *env = SDL_GetAndroidJNIEnv();
     if (!env || (*env)->PushLocalFrame(env, 4) < 0) {
         if (env) (*env)->ExceptionClear(env);

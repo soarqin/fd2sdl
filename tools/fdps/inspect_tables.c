@@ -7,6 +7,7 @@
  * sub_34C10（0x34c10）读转职槽的目标角色和职业，sub_345A0（0x345a0）查询目标成长表。
  * sub_232B0（0x232b0）复制敌方职业号，sub_119E0（0x119e0）按职业号加一查地形表。
  * sub_232B0 读取 MAP 模板的基础角色、物品和法术位图，sub_27840（0x27840）枚举法术号。 */
+#include "common/fs/asset_io.h"
 #include "fdps/map.h"
 #include "fdps/vfs.h"
 #include "common/fs/host_files.h"
@@ -60,14 +61,14 @@ static const fdps_vfs_entry *require_table(const fdps_vfs *archive, const table_
     return entry;
 }
 
-static bool checksum(FILE *file, const fdps_vfs_entry *entry, uint32_t *out) {
-    if (entry->offset > (uint32_t)LONG_MAX || fseek(file, (long)entry->offset, SEEK_SET) != 0)
+static bool checksum(SDL_IOStream *file, const fdps_vfs_entry *entry, uint32_t *out) {
+    if (entry->offset > (uint32_t)LONG_MAX || SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) < 0)
         return SDL_SetError("Cannot seek to %s", entry->name);
     uint8_t buffer[1024];
     uint32_t crc = 0;
     for (size_t remaining = entry->size; remaining;) {
         size_t bytes = SDL_min(remaining, sizeof(buffer));
-        if (fread(buffer, 1, bytes, file) != bytes) return SDL_SetError("Cannot read %s", entry->name);
+        if (SDL_ReadIO(file, buffer, bytes) != bytes) return SDL_SetError("Cannot read %s", entry->name);
         crc = SDL_crc32(crc, buffer, bytes);
         remaining -= bytes;
     }
@@ -75,7 +76,7 @@ static bool checksum(FILE *file, const fdps_vfs_entry *entry, uint32_t *out) {
     return true;
 }
 
-static bool inspect_tables(FILE *file, const fdps_vfs *archive) {
+static bool inspect_tables(SDL_IOStream *file, const fdps_vfs *archive) {
     uint32_t digests[SDL_arraysize(layouts)];
     for (size_t i = 0; i < SDL_arraysize(layouts); ++i) {
         const fdps_vfs_entry *entry = require_table(archive, &layouts[i]);
@@ -89,16 +90,16 @@ static bool inspect_tables(FILE *file, const fdps_vfs *archive) {
     return true;
 }
 
-static bool read_table(FILE *file, const fdps_vfs *archive, table_id id, void *data, size_t size) {
+static bool read_table(SDL_IOStream *file, const fdps_vfs *archive, table_id id, void *data, size_t size) {
     const fdps_vfs_entry *entry = require_table(archive, &layouts[id]);
     if (!entry) return false;
     if (size != entry->size || entry->offset > (uint32_t)LONG_MAX ||
-        fseek(file, (long)entry->offset, SEEK_SET) != 0 || fread(data, 1, size, file) != size)
+        SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) < 0 || SDL_ReadIO(file, data, size) != size)
         return SDL_SetError("Cannot read %s", entry->name);
     return true;
 }
 
-static bool inspect_table_references(FILE *file, const fdps_vfs *tables) {
+static bool inspect_table_references(SDL_IOStream *file, const fdps_vfs *tables) {
     uint8_t enemies[91][10], friends[60][24], growth[60][11], learning[60][12], promotions[9][4][3];
     size_t enemy_rows = fdps_vfs_find(tables, layouts[ENEMY_TABLE].name) ? SDL_arraysize(enemies) : 0;
     size_t promotion_rows = fdps_vfs_find(tables, layouts[PROMOTION_TABLE].name) ? SDL_arraysize(promotions) : 0;
@@ -167,7 +168,7 @@ static bool inspect_table_references(FILE *file, const fdps_vfs *tables) {
     return true;
 }
 
-static bool inspect_shops(FILE *file, const fdps_vfs *field, unsigned item_count) {
+static bool inspect_shops(SDL_IOStream *file, const fdps_vfs *field, unsigned item_count) {
     unsigned counts[FDPS_CAMPAIGN_STAGE_COUNT][SHOP_GROUPS] = {0};
     uint32_t digests[FDPS_CAMPAIGN_STAGE_COUNT];
     for (unsigned stage = 0; stage < FDPS_CAMPAIGN_STAGE_COUNT; ++stage) {
@@ -177,8 +178,8 @@ static bool inspect_shops(FILE *file, const fdps_vfs *field, unsigned item_count
         uint8_t slots[SHOP_GROUPS * SHOP_SLOTS];
         if (!entry || entry->size != sizeof(slots))
             return SDL_SetError("Missing or invalid %s (expected %zu bytes)", name, sizeof(slots));
-        if (entry->offset > (uint32_t)LONG_MAX || fseek(file, (long)entry->offset, SEEK_SET) != 0 ||
-            fread(slots, 1, sizeof(slots), file) != sizeof(slots))
+        if (entry->offset > (uint32_t)LONG_MAX || SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) < 0 ||
+            SDL_ReadIO(file, slots, sizeof(slots)) != sizeof(slots))
             return SDL_SetError("Cannot read %s", name);
         for (unsigned i = 0; i < SDL_arraysize(slots); ++i) {
             unsigned item = slots[i];
@@ -196,7 +197,7 @@ static bool inspect_shops(FILE *file, const fdps_vfs *field, unsigned item_count
     return true;
 }
 
-static bool inspect_templates(FILE *file, const fdps_vfs *field) {
+static bool inspect_templates(SDL_IOStream *file, const fdps_vfs *field) {
     struct template_counts { unsigned friends, enemies, items, spells; } counts[FDPS_CAMPAIGN_STAGE_COUNT] = {0};
     const unsigned friend_count = layouts[FRIEND_TABLE].records;
     const unsigned enemy_count = layouts[ENEMY_TABLE].records;
@@ -206,15 +207,15 @@ static bool inspect_templates(FILE *file, const fdps_vfs *field) {
         const fdps_vfs_entry *entry = fdps_vfs_find(field, name);
         fdps_map_info info;
         if (!entry || (uint64_t)entry->offset + FDPS_MAP_PREFIX_BYTES > (uint64_t)LONG_MAX ||
-            fseek(file, (long)entry->offset, SEEK_SET) != 0 ||
+            SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) < 0 ||
             fdps_map_inspect_file(&info, file, entry->size) != 0 ||
-            fseek(file, (long)entry->offset + FDPS_MAP_PREFIX_BYTES, SEEK_SET) != 0)
+            SDL_SeekIO(file, (long)entry->offset + FDPS_MAP_PREFIX_BYTES, SDL_IO_SEEK_SET) < 0)
             return SDL_SetError("Missing or invalid %s template extent", name);
 
         struct template_counts *count = &counts[stage];
         for (unsigned row = 0; row < info.templates; ++row) {
             uint8_t record[FDPS_MAP_TEMPLATE_BYTES];
-            if (fread(record, 1, sizeof(record), file) != sizeof(record))
+            if (SDL_ReadIO(file, record, sizeof(record)) != sizeof(record))
                 return SDL_SetError("Cannot read %s template %u", name, row);
             unsigned unit = record[1];
             if (unit < friend_count) {
@@ -249,7 +250,7 @@ static bool inspect_templates(FILE *file, const fdps_vfs *field) {
     return true;
 }
 
-static bool inspect_field_references(FILE *file, const fdps_vfs *archive, const fdps_vfs *tables,
+static bool inspect_field_references(SDL_IOStream *file, const fdps_vfs *archive, const fdps_vfs *tables,
                                      const char *field_path, inspect_mode mode) {
     if (!require_table(tables, &layouts[ITEM_TABLE])) return false;
     if (mode == TEMPLATE_REFERENCES &&
@@ -257,7 +258,7 @@ static bool inspect_field_references(FILE *file, const fdps_vfs *archive, const 
          !require_table(tables, &layouts[ENEMY_TABLE]) || !require_table(tables, &layouts[MAGIC_TABLE]))) return false;
 
     fdps_vfs field = {0};
-    FILE *field_file = field_path ? fd2_open_read(field_path) : file;
+    SDL_IOStream *field_file = field_path ? fd_open_asset(field_path) : file;
     const fdps_vfs_entry *container = field_path ? NULL : fdps_vfs_find(archive, "FIELD.VFS");
     int opened = field_path ? fdps_vfs_open(&field, field_file) : fdps_vfs_open_nested(&field, field_file, container);
     bool ok;
@@ -265,11 +266,11 @@ static bool inspect_field_references(FILE *file, const fdps_vfs *archive, const 
     else if (mode == SHOP_REFERENCES) ok = inspect_shops(field_file, &field, layouts[ITEM_TABLE].records);
     else ok = inspect_templates(field_file, &field);
     fdps_vfs_close(&field);
-    if (field_path && field_file && fclose(field_file) != 0) ok = false;
+    if (field_path && field_file && !SDL_CloseIO(field_file)) ok = false;
     return ok;
 }
 
-static bool inspect(FILE *file, const fdps_vfs *archive, inspect_mode mode, const char *field_path) {
+static bool inspect(SDL_IOStream *file, const fdps_vfs *archive, inspect_mode mode, const char *field_path) {
     const fdps_vfs_entry *container = fdps_vfs_find(archive, "DATA.VFS");
     fdps_vfs nested = {0};
     if (container && fdps_vfs_open_nested(&nested, file, container) != 0)
@@ -301,12 +302,12 @@ int main(int argc, char **argv) {
         return 2;
     }
     const char *field_path = files == 2 ? argv[first_path + 1] : NULL;
-    FILE *file = fd2_open_read(argv[first_path]);
+    SDL_IOStream *file = fd_open_asset(argv[first_path]);
     fdps_vfs archive = {0};
     bool ok = file && fdps_vfs_open(&archive, file) == 0
               ? inspect(file, &archive, mode, field_path) : SDL_SetError("Cannot read VFS directory");
     if (!ok) fprintf(stderr, "%s\n", SDL_GetError());
     fdps_vfs_close(&archive);
-    if (file && fclose(file) != 0) ok = false;
+    if (file && !SDL_CloseIO(file)) ok = false;
     return ok ? 0 : 1;
 }

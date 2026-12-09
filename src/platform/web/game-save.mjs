@@ -1,6 +1,6 @@
-const saveDir = "/fd2sdl-save";
-
-export async function withGameSave(game, play) {
+export async function withGameSave(game, play, gameId = "fd2sdl") {
+    const saveDir = `/${gameId}-save`;
+    const saveName = gameId === "fdpssdl" ? "FDE.SAV" : "FD2.SAV";
     // 只有取得锁的页面可以挂载 IndexedDB。锁从读取存档一直持有到游戏退出。
     let entered = false;
     async function enter(lock) {
@@ -22,7 +22,7 @@ export async function withGameSave(game, play) {
             }
         }
         try {
-            return await play(`${saveDir}/FD2.SAV`, mounted);
+            return await play(`${saveDir}/${saveName}`, mounted);
         } finally {
             if (mounted) fs.unmount(saveDir);
         }

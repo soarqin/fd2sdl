@@ -1,13 +1,15 @@
 #ifndef FDPS_DISC_H
 #define FDPS_DISC_H
 
+#include "common/fs/asset_io.h"
 #include <stdio.h>
 
 typedef struct {
     char *roots[3]; /* 安装目录、CD1、CD2。 */
     char *selected_roots[2]; /* 会话内通过核验的替代光盘目录。 */
+    struct fd_game_zip *zip;
     int active;
-    FILE *pack;
+    SDL_IOStream *pack;
 } fdps_disc;
 
 typedef enum {
@@ -21,6 +23,8 @@ typedef enum {
 
 /* 初始化零值对象。路径归对象所有，空光盘路径使用默认子目录。 */
 int fdps_disc_init(fdps_disc *disc, const char *game_dir, const char *cd1, const char *cd2);
+/* 设置写入只需路径，无须打开旧介质。 */
+int fdps_disc_init_paths(fdps_disc *disc, const char *game_dir, const char *cd1, const char *cd2);
 void fdps_disc_close(fdps_disc *disc);
 
 /* 只读校验指定盘，保留当前挂载与读取位置。 */

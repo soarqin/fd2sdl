@@ -1,4 +1,5 @@
 #include "game_profile.h"
+#include "common/fs/asset_io.h"
 
 #include <SDL3/SDL.h>
 
@@ -14,9 +15,8 @@ size_t fd_game_probe_assets(const fd_game_profile *profile, const char *director
     for (size_t i = 0; i < profile->required_asset_count; ++i) {
         const char *name = profile->required_assets[i];
         char *path = NULL;
-        SDL_PathInfo info;
         bool found = directory && *directory && SDL_asprintf(&path, "%s/%s", directory, name) >= 0 &&
-                     SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE && info.size;
+                     fd_asset_present(path);
         SDL_free(path);
         if (present) present[i] = found;
         if (found) ++count;

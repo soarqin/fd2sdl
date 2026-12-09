@@ -2,6 +2,7 @@
  * sub_304E0 @0x304e0 分配 8 个数字音效句柄，sub_30A00 @0x30a00 满载时拒绝新请求。
  * sub_2A1F0 @0x2a1f0 从已加载的基础音效归档取得 WAV。
  * SAF 样本索引见 sub_14140 @0x14140 和 sub_142D0 @0x142d0。 */
+#include "common/fs/asset_io.h"
 #include "wav.h"
 #include "common/audio/audio.h"
 #include "common/fs/host_files.h"
@@ -131,18 +132,18 @@ int fdps_saf_audio_close(fdps_saf_audio *sequence) {
     return 0;
 }
 
-int fdps_wav_play_vfs_sfx(struct fd2_audio *audio, FILE *file, const fdps_vfs_entry *entry,
+int fdps_wav_play_vfs_sfx(struct fd2_audio *audio, SDL_IOStream *file, const fdps_vfs_entry *entry,
                          float gain, uint64_t *voice_id) {
     if (!file || !entry || !entry->size || (uint64_t)entry->offset + entry->size > LONG_MAX)
         return -1;
-    long position = ftell(file);
+    Sint64 position = SDL_TellIO(file);
     if (position < 0) return -1;
     wav_voice *voice = allocate_voice(entry->size);
     if (!voice) return -1;
-    bool read = fseek(file, (long)entry->offset, SEEK_SET) == 0 &&
-                fread(voice->data, 1, entry->size, file) == entry->size;
+    bool read = SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) >= 0 &&
+                SDL_ReadIO(file, voice->data, entry->size) == entry->size;
     fdps_wav wav;
-    if (fseek(file, position, SEEK_SET) != 0 || !read ||
+    if (SDL_SeekIO(file, position, SDL_IO_SEEK_SET) < 0 || !read ||
         fdps_wav_open_mem(&wav, voice->data, entry->size) != FDPS_WAV_OK) {
         free(voice);
         return -1;
@@ -150,7 +151,7 @@ int fdps_wav_play_vfs_sfx(struct fd2_audio *audio, FILE *file, const fdps_vfs_en
     return play_voice(audio, voice, wav, gain, NULL, voice_id);
 }
 
-static bool open_nested_bank(fdps_vfs *index, FILE *file, const char *name) {
+static bool open_nested_bank(fdps_vfs *index, SDL_IOStream *file, const char *name) {
     fdps_vfs nested = {0};
     if (fdps_vfs_open_nested(&nested, file, fdps_vfs_find(index, name)) != 0) return false;
     fdps_vfs_close(index);
@@ -161,10 +162,10 @@ static bool open_nested_bank(fdps_vfs *index, FILE *file, const char *name) {
 int fdps_wav_play_misc_sfx(struct fd2_audio *audio, const fdps_disc *disc, int number,
                           bool in_base, const char *name, float gain, uint64_t *voice_id) {
     if (!audio || !disc || !name || !*name || number < 0 || number > 2) return -1;
-    FILE *file = NULL;
+    SDL_IOStream *file = NULL;
     if (!number) {
         char *path = fdps_disc_hdd_path(disc, "MISC.VFS");
-        if (path) file = fd2_open_read(path);
+        if (path) file = fd_open_asset(path);
         SDL_free(path);
     } else if (number == disc->active) {
         file = disc->pack;
@@ -173,16 +174,16 @@ int fdps_wav_play_misc_sfx(struct fd2_audio *audio, const fdps_disc *disc, int n
 
     int result = -1;
     fdps_vfs index = {0};
-    long position = ftell(file);
+    Sint64 position = SDL_TellIO(file);
     if (position >= 0) {
         bool indexed = fdps_vfs_open(&index, file) == 0 &&
                        (!number || open_nested_bank(&index, file, "MISC.VFS")) &&
                        (!in_base || open_nested_bank(&index, file, "BASEWAV.VFS"));
-        if (fseek(file, position, SEEK_SET) == 0 && indexed)
+        if (SDL_SeekIO(file, position, SDL_IO_SEEK_SET) >= 0 && indexed)
             result = fdps_wav_play_vfs_sfx(audio, file, fdps_vfs_find(&index, name), gain, voice_id);
     }
     fdps_vfs_close(&index);
-    if (!number) fclose(file);
+    if (!number) SDL_CloseIO(file);
     if (result == 0) {
         const char *root = number ? fdps_disc_directory(disc, number) : disc->roots[0];
         SDL_LogDebug(SDL_LOG_CATEGORY_AUDIO, "FDPS WAV source %s/%sMISC.VFS/%s%s", root,

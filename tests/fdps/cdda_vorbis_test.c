@@ -1,3 +1,4 @@
+#include "common/fs/asset_io.h"
 #include "common/audio/cdda_vorbis.h"
 #include "common/clock/bios_clock.h"
 #include "fdps/cd_audio.h"
@@ -50,10 +51,10 @@ static int check_disc_audio(fd2_audio *audio) {
     CHECK(fd2_audio_pause_music(audio, 0) == 0 && fd2_audio_music_status(audio) == FD2_AUDIO_MUSIC_PLAYING);
     CHECK(fd2_audio_render_offline(audio, loop, 128) == 128 && !memcmp(loop, once + 274, 256 * sizeof(float)));
 
-    FILE *old = disc.pack;
-    CHECK(fgetc(old) == 'V');
+    SDL_IOStream *old = disc.pack;
+    CHECK(fd_asset_get_byte(old) == 'V');
     CHECK(fdps_cd_audio_mount(&cd, 2) == FDPS_DISC_WRONG_DISC);
-    CHECK(disc.active == 1 && disc.pack == old && ftell(old) == 1);
+    CHECK(disc.active == 1 && disc.pack == old && SDL_TellIO(old) == 1);
     CHECK(fd2_audio_music_status(audio) == FD2_AUDIO_MUSIC_PLAYING);
     CHECK(fd2_audio_render_offline(audio, loop, 64) == 64 && !memcmp(loop, once + 530, 128 * sizeof(float)));
     CHECK(fdps_disc_mount_from(&disc, 2, "replacement CD2", fdps_cd_audio_release_music, audio) == FDPS_DISC_OK);
@@ -117,6 +118,18 @@ int main(void) {
     CHECK(fd_cdda_vorbis_play(audio, "测试.ogg", 1) == FD_CDDA_AUDIO_ERROR);
     CHECK(fd2_audio_render_offline(audio, loop, 1) == 1 && loop[0] == 0.5f && loop[1] == 0.5f);
     CHECK(fd2_audio_stop_bus(audio, FD2_AUDIO_BUS_SFX) == 0);
+    fdps_disc disc = {0};
+    fdps_cd_audio cd = {.disc = &disc, .audio = audio};
+    CHECK(fdps_disc_init(&disc, "media.zip", NULL, NULL) == 0);
+    CHECK(fdps_cd_audio_mount(&cd, 1) == FDPS_DISC_OK);
+    CHECK(fdps_cd_audio_play(&cd, 2, 0) == FDPS_CD_PLAYED);
+    CHECK(fd2_audio_render_offline(audio, loop, 128) == 128 && !memcmp(loop, once, 256 * sizeof(float)));
+    CHECK(fdps_cd_audio_mount(&cd, 2) == FDPS_DISC_OK);
+    CHECK(fdps_cd_audio_play(&cd, 2, 0) == FDPS_CD_PLAYED);
+    fdps_disc_close(&disc);
+    /* 当前音轨的解码器在归档释放后仍持有有效数据。 */
+    CHECK(fd2_audio_render_offline(audio, loop, 128) == 128 && loop[54] < -0.2f);
+    CHECK(fd2_audio_stop_music(audio) == 0);
     CHECK(check_disc_audio(audio) == 0);
     fd2_audio_destroy(audio);
     puts("cdda_vorbis: read-only probe, resample, pause, SFX, silent failure and replacement CD2 routing passed");

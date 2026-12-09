@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
 ### Added
 
 - 桌面启动设置可为游戏缩放选择 GLSL 滤镜，默认关闭。
@@ -107,7 +109,8 @@
 
 - 默认节奏和规则沿用原版流程，启用第 23 章罗德曼招募条件和 30 级经验归零修正。
 
-[Unreleased]: https://github.com/soarqin/fd2sdl/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/soarqin/fd2sdl/compare/fd2sdl-v0.4.0...HEAD
+[0.4.0]: https://github.com/soarqin/fd2sdl/releases/tag/fd2sdl-v0.4.0
 [0.3.0]: https://github.com/soarqin/fd2sdl/releases/tag/v0.3.0
 [0.2.1]: https://github.com/soarqin/fd2sdl/releases/tag/v0.2.1
 [0.2.0]: https://github.com/soarqin/fd2sdl/tree/b66843bc2005bf78666b1a45efa83bed7de1eb89

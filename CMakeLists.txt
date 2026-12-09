@@ -10,7 +10,7 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS" AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "iOS deployment target")
 endif()
-project(fd2sdl VERSION 0.3.0 LANGUAGES C CXX)
+project(fd2sdl VERSION 0.4.0 LANGUAGES C CXX)
 
 set(FD2_SRC "${PROJECT_SOURCE_DIR}/src")
 option(BUILD_TESTING "Build and register fd2sdl tests" OFF)

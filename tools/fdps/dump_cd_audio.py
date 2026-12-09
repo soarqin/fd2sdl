@@ -362,13 +362,15 @@ def dump(discs: list[tuple[Disc, Path]], encoder: str, quality: float, manifest:
             except ValueError as exc:
                 raise ValueError(f"{disc.image}: {exc}") from exc
             names.extend(Path(name) for name in files)
+        targets = []
         for name in names:
             target = (output.parent if name.name in INSTALL_FILES else output) / name
             if target.exists() or target.is_symlink():
                 raise ValueError(f"output file already exists: {target}")
             if zip_path is not None and (zip_path.is_relative_to(target) or target.is_relative_to(zip_path)):
                 raise ValueError("ZIP output overlaps a game file")
-        outputs.append((disc, output, names, files))
+            targets.append((name, target))
+        outputs.append((disc, output, targets, files))
 
     if zip_path is not None:
         for ancestor in (zip_path.parent, *zip_path.parent.parents):
@@ -382,7 +384,7 @@ def dump(discs: list[tuple[Disc, Path]], encoder: str, quality: float, manifest:
         raise ValueError(f"encoder not found on PATH: {encoder}")
     with ExitStack() as stack:
         staged = []
-        for number, (disc, output, names, files) in enumerate(outputs, 1):
+        for number, (disc, output, targets, files) in enumerate(outputs, 1):
             if output.resolve() != output:
                 raise ValueError(f"output path changed during preparation: {output}")
             output.mkdir(parents=True, exist_ok=True)
@@ -390,17 +392,13 @@ def dump(discs: list[tuple[Disc, Path]], encoder: str, quality: float, manifest:
             stage_audio = stage / audio_subdir
             stage_audio.mkdir(exist_ok=True)
             prepare_disc(disc, stage, stage_audio, encoder, executable, quality, manifest, files, number)
-            for name in names:
-                destination = output.parent if name.name in INSTALL_FILES else output
-                staged.append((stage / name, destination / name))
+            staged.extend((stage / name, target) for name, target in targets)
         if zip_path is not None:
             game_root = outputs[0][1].parent
             resources = [(source, target.relative_to(game_root)) for source, target in staged
                          if target.name != "tracks.json"]
             if sum(source.stat().st_size for source, _ in resources) > ZIP_LIMIT:
                 raise ValueError("Uncompressed game resources exceed 512 MiB")
-            if any(zip_path.is_relative_to(target) or target.is_relative_to(zip_path) for _, target in staged):
-                raise ValueError("ZIP output overlaps a game file")
             archive = stage / "prepared.zip"
             with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as package:
                 for source, relative in resources:

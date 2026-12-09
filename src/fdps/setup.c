@@ -1,13 +1,12 @@
 #include "setup.h"
 #include "media.h"
-#include "common/fs/game_zip.h"
 #include "launcher/setup.h"
 
 typedef struct {
     fdps_settings staged;
     fdps_settings *saved;
     fdps_media_status media;
-    fdps_disc checked;
+    fdps_disc *checked;
     Sint64 checked_size;
     SDL_Time checked_mtime;
 } setup_data;
@@ -37,18 +36,17 @@ static fd2_replace_result write_settings(fd_config_file *config, void *data) {
 static bool inspect(void *data, const char *path, bool start) {
     setup_data *setup = data;
     const fdps_paths *paths = &setup->staged.paths;
-    fdps_disc *disc = &setup->checked;
+    fdps_disc *disc = setup->checked;
     SDL_PathInfo info = {0};
     bool has_file = path && *path && SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE;
-    if (!disc->zip || !has_file || SDL_strcmp(disc->roots[0], path) ||
-        info.size != setup->checked_size || info.modify_time != setup->checked_mtime)
-        fdps_disc_close(disc);
+    if (disc->zip && has_file && !SDL_strcmp(disc->roots[0], path) &&
+        info.size == setup->checked_size && info.modify_time == setup->checked_mtime)
+        return true; /* 只缓存已通过双盘检查的 ZIP。目录需要重新检查。 */
+    fdps_disc_close(disc);
     setup->media = (fdps_media_status){.cd = {{.pack = FDPS_DISC_UNAVAILABLE}, {.pack = FDPS_DISC_UNAVAILABLE}}};
-    if (!disc->roots[0]) {
-        if (fdps_disc_init(disc, path, paths->cd1_dir, paths->cd2_dir) != 0) return false;
-        setup->checked_size = info.size;
-        setup->checked_mtime = info.modify_time;
-    }
+    if (fdps_disc_init(disc, path, paths->cd1_dir, paths->cd2_dir) != 0) return false;
+    setup->checked_size = info.size;
+    setup->checked_mtime = info.modify_time;
     bool complete = fdps_media_probe(disc, &setup->media);
     if (disc->zip && !complete) {
         fdps_disc_close(disc);
@@ -99,12 +97,8 @@ static void describe(void *data, const fd_setting *selected, bool traditional, c
     }
 }
 
-int fdps_setup_run(fd_config_file *config, fdps_settings *settings, fd_game_zip **keep_zip) {
-    if (keep_zip) {
-        fd_zip_release(*keep_zip);
-        *keep_zip = NULL;
-    }
-    setup_data data = {.staged = *settings, .saved = settings};
+int fdps_setup_run(fd_config_file *config, fdps_settings *settings, fdps_disc *checked) {
+    setup_data data = {.staged = *settings, .saved = settings, .checked = checked};
     fd_setting items[FDPS_SETTING_CAPACITY];
     const fd_setup_profile profile = {
         .game = &fdps_game_profile, .title = "FDPS-SDL", .version = FDPSSDL_VERSION, .items = items,
@@ -113,10 +107,6 @@ int fdps_setup_run(fd_config_file *config, fdps_settings *settings, fd_game_zip 
         .write = write_settings, .inspect = inspect, .describe = describe
     };
     int result = fd_setup_run(&profile, config, NULL);
-    /* 启动游戏时把已解压的 ZIP 引用交给桌面循环，避免紧接着第二次解压。 */
-    if (result == 1 && keep_zip && data.checked.zip)
-        *keep_zip = fd_zip_acquire(data.checked.roots[0], fdps_zip_assets,
-                                   FDPS_ZIP_ASSET_COUNT, FDPS_GAME_ZIP_MAX_BYTES);
-    fdps_disc_close(&data.checked);
+    if (result != 1) fdps_disc_close(checked);
     return result;
 }

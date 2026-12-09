@@ -3046,12 +3046,13 @@ static bool draw(setup *ui, Uint64 now) {
     return SDL_SetError("Unknown desktop page");
 }
 
-static bool inspect(setup *ui, const fdps_paths *paths) {
-    fdps_disc candidate = {0};
-    if (fdps_disc_init(&candidate, paths->game_dir, paths->cd1_dir, paths->cd2_dir) != 0) return false;
-    fdps_media_probe(&candidate, &ui->media);
+static bool inspect(setup *ui, const fdps_paths *paths, fdps_disc *candidate) {
+    if (!candidate->roots[0] && fdps_disc_init(candidate, paths->game_dir, paths->cd1_dir, paths->cd2_dir) != 0)
+        return false;
+    fdps_media_probe(candidate, &ui->media);
     fdps_disc_close(&ui->disc);
-    ui->disc = candidate;
+    ui->disc = *candidate;
+    *candidate = (fdps_disc){0};
     ui->paths = *paths;
     message(ui, NULL, NULL);
     return true;
@@ -4737,7 +4738,7 @@ static void close_snapshot(setup *ui) {
             snapshot_status(ui, tr(ui, "无法挂载光盘", "無法掛載光碟"), true);
             return;
         }
-        if (!inspect(ui, &ui->paths)) {
+        if (!inspect(ui, &ui->paths, &(fdps_disc){0})) {
             snapshot_status(ui, tr(ui, "无法检查当前路径", "無法檢查目前路徑"), true);
             return;
         }
@@ -10288,7 +10289,7 @@ static bool mount_starting_disc(fdps_disc *disc, int number) {
 
 static desktop_result run_desktop(fd_config_file *config, fdps_settings *settings, desktop_page page,
                                   desktop_entry entry, const fdps_battle_rules *rules,
-                                  title_loop *title_cycle, int starting_disc, fd_game_zip **preloaded_zip) {
+                                  title_loop *title_cycle, int starting_disc, fdps_disc *checked) {
     setup ui = {.config = config, .settings = settings, .traditional = !fd_setup_prefers_simplified_chinese(),
                 .rules = rules, .page = page, .track = 2, .menu_disc = starting_disc ? starting_disc : 1};
     ui.custom_gameplay = !fdps_settings_gameplay_is_default(settings);
@@ -10305,12 +10306,7 @@ static desktop_result run_desktop(fd_config_file *config, fdps_settings *setting
         SDL_SetError("Cannot read configuration %s", config->path);
         goto done;
     }
-    bool inspected = inspect(&ui, &settings->paths);
-    if (preloaded_zip && *preloaded_zip) {
-        fd_zip_release(*preloaded_zip);
-        *preloaded_zip = NULL;
-    }
-    if (!inspected) goto done;
+    if (!inspect(&ui, &settings->paths, checked)) goto done;
     if (starting_disc && !mount_starting_disc(&ui.disc, starting_disc)) goto done;
     bool intro_failed = false;
     bool automatic_intro = menu && (entry == DESKTOP_FIRST_ENTRY || entry == DESKTOP_ATTRACT_INTRO) &&
@@ -10767,31 +10763,25 @@ static int run_desktop_app(fd_config_file *config, const char *game_dir, desktop
         fputs("Cannot read FDPS settings or media paths\n", stderr);
         return 1;
     }
+    fdps_disc checked = {0};
     if (page != DESKTOP_MENU)
-        return run_desktop(config, &settings, page, DESKTOP_RETURN, NULL, NULL, 0, NULL) == DESKTOP_ERROR;
+        return run_desktop(config, &settings, page, DESKTOP_RETURN, NULL, NULL, 0, &checked) == DESKTOP_ERROR;
 
     bool show_setup = config->setup;
 #ifndef SDL_PLATFORM_EMSCRIPTEN
     show_setup |= !intro && !starting_disc && config->path && (!config->found || settings.show_on_start);
 #endif
-    fd_game_zip *preloaded = NULL;
     if (show_setup) {
-        int setup_result = fdps_setup_run(config, &settings, &preloaded);
-        if (setup_result <= 0) {
-            fd_zip_release(preloaded);
-            return setup_result < 0;
-        }
+        int setup_result = fdps_setup_run(config, &settings, &checked);
+        if (setup_result <= 0) return setup_result < 0;
     }
     title_loop loop = {.random_state = 1, .clock = {.last_tick_ns = SDL_GetTicksNS()}};
     desktop_entry entry = intro ? DESKTOP_REQUEST_INTRO : DESKTOP_FIRST_ENTRY;
     for (;;) {
-        desktop_result action = run_desktop(config, &settings, DESKTOP_MENU, entry, rules, &loop, starting_disc, &preloaded);
+        desktop_result action = run_desktop(config, &settings, DESKTOP_MENU, entry, rules, &loop, starting_disc, &checked);
         entry = DESKTOP_RETURN;
         if (action == DESKTOP_OPEN_PATHS) {
-            if (fdps_setup_run(config, &settings, &preloaded) < 0) {
-                fd_zip_release(preloaded);
-                return 1;
-            }
+            if (fdps_setup_run(config, &settings, &checked) < 0) return 1;
         } else if (action == DESKTOP_PLAY_INTRO) {
             entry = DESKTOP_REPLAY_INTRO;
         } else if (action == DESKTOP_ATTRACT) {
@@ -10801,10 +10791,7 @@ static int run_desktop_app(fd_config_file *config, const char *game_dir, desktop
             loop.selected = 0;
             loop.fd2_intro = false;
             entry = DESKTOP_FIRST_ENTRY;
-        } else {
-            fd_zip_release(preloaded);
-            return action == DESKTOP_ERROR;
-        }
+        } else return action == DESKTOP_ERROR;
     }
 }
 

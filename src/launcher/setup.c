@@ -104,10 +104,10 @@ static void text(setup *ui, int x, int y, int width, SDL_Color color, const char
 }
 
 static bool inspect_assets(setup *ui, const char *path, bool start_game) {
-    if (ui->profile->inspect) {
 #ifdef FD2_FOLDER_PICKER
-        ui->source_is_zip = ui->profile->zip && fd2_asset_source_is_file(path);
+    ui->source_is_zip = ui->profile->zip && fd2_asset_source_is_file(path);
 #endif
+    if (ui->profile->inspect) {
         bool ok = ui->profile->inspect(ui->profile->data, path, start_game);
         if (!ok) SDL_strlcpy(ui->missing, SDL_GetError(), sizeof(ui->missing));
         else ui->missing[0] = 0;
@@ -116,7 +116,6 @@ static bool inspect_assets(setup *ui, const char *path, bool start_game) {
     const fd_game_profile *game = ui->profile->game;
     ui->invalid_pack = false;
 #ifdef FD2_FOLDER_PICKER
-    ui->source_is_zip = ui->profile->zip && fd2_asset_source_is_file(path);
     if (ui->source_is_zip) {
         bool ok = fd2_zip_load_assets(path, start_game, game->required_assets, (int)game->required_asset_count);
         ui->invalid_pack = !ok;
@@ -626,7 +625,7 @@ static bool poll_folder(setup *ui) {
         if ((!needs_validation || inspect_assets(ui, request->path, false)) &&
             !strchr(" \t", request->path[0]) && !strchr(" \t", request->path[length - 1]) &&
             fd_setting_assign(target, request->path)) {
-            inspect_assets(ui, game_dir(ui), false);
+            if (!needs_validation) inspect_assets(ui, game_dir(ui), false);
             if (*request->staging) {
                 fd2_folder_release(ui->imported);
                 ui->imported = request;

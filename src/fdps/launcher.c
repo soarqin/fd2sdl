@@ -2927,7 +2927,7 @@ static bool draw(setup *ui, Uint64 now) {
     const bool native_size = title_page || ui->page == DESKTOP_OPENING || ui->village ||
                              (ui->ending && ui->ending->original) ||
                              field_page || duel_page || ui->disc_prompt;
-#ifdef SDL_PLATFORM_IOS
+#ifdef FD2_MOBILE
     /* 原版画面使用虚拟按键，带按钮的状态页沿用 SDL 的点按坐标。 */
     if (ui->input.touch_keys != native_size) ui->input.touching = false;
     ui->input.touch_keys = native_size;

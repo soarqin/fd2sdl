@@ -8,6 +8,7 @@ string(REPLACE "." "[.]" fdps_version_pattern "${FDPSSDL_VERSION}")
 set_tests_properties(fdps_version PROPERTIES PASS_REGULAR_EXPRESSION "^fdpssdl ${fdps_version_pattern}[\r\n]*$")
 
 add_executable(fdps_input_test tests/fdps/input_test.c src/fdps/input.c)
+target_compile_definitions(fdps_input_test PRIVATE FD2_MOBILE)
 target_link_libraries(fdps_input_test PRIVATE fdps_media)
 add_test(NAME fdps_input COMMAND fdps_input_test)
 set_tests_properties(fdps_input PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy" TIMEOUT 15)

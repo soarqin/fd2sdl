@@ -102,7 +102,7 @@ Finder 和终端各启动一次。在「路径」页选择原版文件夹，验�
 
 构建 FDPSSDL 时使用独立的构建目录，在配置命令中加上 `-DFD_BUILD_FD2=OFF -DFD_BUILD_FDPS=ON`。构建目标和应用包分别为 `fdpssdl` 和 `fdpssdl.app`，模拟器启动标识为 `org.fdpssdl.game`。在「路径」页选择自备的双盘 ZIP，待安装文件齐全且两张盘均已验证后，点「启动游戏」。[从双盘镜像生成 ZIP](../fdps/cd-and-audio.md#从双盘镜像准备资源)
 
-FDPSSDL 的 iOS 标题支持直接点按菜单项，长按标题打开设置。序章和战场中，点按确认或翻页，向上、下、左、右滑动选择方向，长按返回。存档页可直接点按按钮。
+FDPSSDL 在 Android 和 iOS 上支持点按标题菜单项，长按标题可打开设置。序章和战场中，点按确认或翻页，向上、下、左、右滑动选择方向，长按返回。存档页可直接点按按钮。
 
 **iOS** 需要完整 Xcode 和 iOS SDK，默认最低部署版本为 iOS 15.0。先用 `xcodebuild -version` 核对工具链。运行模拟器还需要对应的运行时，可用 `xcrun simctl list runtimes` 查看，缺少时用 `xcodebuild -downloadPlatform iOS` 安装。
 

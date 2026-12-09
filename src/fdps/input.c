@@ -3,7 +3,7 @@
 
 void fdps_input_open(fdps_input *input, SDL_Window *window, const fdps_settings *settings) {
     *input = (fdps_input){.settings = settings, .window = SDL_GetWindowID(window), .stick = -1};
-#ifdef SDL_PLATFORM_IOS
+#ifdef FD2_MOBILE
     input->touch_keys = true;
 #endif
     input->gamepad_ready = SDL_InitSubSystem(SDL_INIT_GAMEPAD);

@@ -1,6 +1,8 @@
 #include "events.h"
 
 bool fd_input_event_for_window(const SDL_Event *event, SDL_WindowID window) {
+    /* 移动端恢复 Surface 时由宿主发送无窗口 ID 的重绘通知。 */
+    if (event->type == SDL_EVENT_WINDOW_EXPOSED && !event->window.windowID) return true;
     if (event->type >= SDL_EVENT_WINDOW_FIRST && event->type <= SDL_EVENT_WINDOW_LAST)
         return event->window.windowID == window;
 

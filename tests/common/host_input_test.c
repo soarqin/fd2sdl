@@ -27,6 +27,12 @@ static bool check_window_events(void) {
     CHECK(fd_input_event_for_window(&event, window));
     event = (SDL_Event){.window = {.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED, .windowID = previous}};
     CHECK(fd_input_window_close(&event) && !fd_input_event_for_window(&event, window));
+    event.window.windowID = 0;
+    CHECK(!fd_input_event_for_window(&event, window));
+    event.window.type = SDL_EVENT_WINDOW_EXPOSED;
+    CHECK(fd_input_event_for_window(&event, window) && fd_input_window_redraw(&event));
+    event.window.windowID = previous;
+    CHECK(!fd_input_event_for_window(&event, window));
     event = (SDL_Event){.type = SDL_EVENT_QUIT};
     CHECK(fd_input_window_close(&event) && fd_input_event_for_window(&event, window));
 

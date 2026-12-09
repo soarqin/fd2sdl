@@ -409,7 +409,7 @@ static void draw(setup *ui) {
     text(ui, 206, 398, 568, muted, lines[1]);
     text(ui, 206, 415, 568, gold, ui->status);
     fill(ui, 20, 449, 760, 1, rule);
-#ifdef FDPS_IOS_ZIP
+#ifdef FDPS_MOBILE_ZIP
     text(ui, 22, 460, 757, muted, tr(ui, "游戏中点按确认，滑动选择方向，长按返回。在主画面长按可打开设置",
                                          "遊戲中點按確認，滑動選擇方向，長按返回。在主畫面長按可開啟設定"));
 #elif defined(FD2_MOBILE)

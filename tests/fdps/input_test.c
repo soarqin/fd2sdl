@@ -35,7 +35,7 @@ int main(void) {
 
     SDL_Event mapped[2];
     /* 点按、滑动与长按在松指时各生成一对事件，不进入方向键连发。 */
-    input.touch_keys = true;
+    CHECK(input.touch_keys);
     const struct { float dx, dy; unsigned duration; SDL_Scancode key; } gestures[] = {
         {0.01f, 0.01f, 80, SDL_SCANCODE_RETURN}, {0, 0, 600, SDL_SCANCODE_ESCAPE},
         {-0.2f, 0.03f, 700, SDL_SCANCODE_LEFT}, {0.2f, 0, 90, SDL_SCANCODE_RIGHT},

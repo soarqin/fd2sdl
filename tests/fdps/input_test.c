@@ -57,7 +57,14 @@ int main(void) {
               mapped[1].key.type == SDL_EVENT_KEY_UP && !mapped[1].key.down &&
               mapped[0].key.scancode == gestures[i].key && mapped[1].key.scancode == gestures[i].key);
     }
-    SDL_Event touch = {.tfinger = {.type = SDL_EVENT_FINGER_DOWN, .windowID = input.window, .touchID = 1}};
+    SDL_Event touch = {.tfinger = {.type = SDL_EVENT_FINGER_DOWN, .timestamp = 1000, .windowID = input.window,
+                                   .touchID = 1, .fingerID = 4, .x = 0.5f, .y = 0.5f}};
+    CHECK(fdps_input_translate(&input, &touch, mapped) == 0);
+    touch.tfinger.type = SDL_EVENT_FINGER_UP;
+    touch.tfinger.timestamp = 500;
+    CHECK(fdps_input_translate(&input, &touch, mapped) == 2 && !input.touching &&
+          mapped[0].key.scancode == SDL_SCANCODE_RETURN && mapped[1].key.scancode == SDL_SCANCODE_RETURN);
+    touch = (SDL_Event){.tfinger = {.type = SDL_EVENT_FINGER_DOWN, .windowID = input.window, .touchID = 1}};
     CHECK(fdps_input_translate(&input, &touch, mapped) == 0);
     touch.tfinger.type = SDL_EVENT_FINGER_CANCELED;
     CHECK(fdps_input_translate(&input, &touch, mapped) == 0 && !input.touching);

@@ -10,6 +10,7 @@ import java.util.Arrays;
 
 public final class GameActivity extends DataActivity {
     private long pending;
+    private AlertDialog dialog;
     private static native void finishPath(long request, byte[] path, String error);
 
     // 目录和盘内文件由原有的文件读取接口直接打开。配置和存档留在私有目录。
@@ -48,7 +49,8 @@ public final class GameActivity extends DataActivity {
         if (offset != 0) entries[0] = "..";
         for (int i = 0; i < names.length; i++)
             entries[offset + i] = names[i] + "/";
-        new AlertDialog.Builder(this).setTitle(dir.getPath())
+        dismissDialog();
+        dialog = new AlertDialog.Builder(this).setTitle(dir.getPath())
                 .setItems(entries, (unused, index) -> {
                     File next = index < offset ? dir.getParentFile() : new File(dir, names[index - offset]);
                     browse(root, next);
@@ -59,7 +61,15 @@ public final class GameActivity extends DataActivity {
                 .show();
     }
 
+    private void dismissDialog() {
+        if (dialog != null) {
+            dialog.dismiss();
+            dialog = null;
+        }
+    }
+
     private void complete(File path, String error) {
+        dismissDialog();
         if (pending == 0) return;
         long request = pending;
         pending = 0;

@@ -20,6 +20,17 @@ public abstract class DataActivity extends SDLActivity {
     private static final int PICK_DATA = 4202;
     private Import pending;
     private static native void finishImport(long request, boolean selected, String error);
+    private static native void requestRedraw();
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && !mBrokenLibraries) {
+            // Surface 重新取得焦点后，在下一次系统绘制时刷新静止的标题或设置页。
+            getWindow().getDecorView().postOnAnimation(() -> {
+                if (hasWindowFocus() && !isFinishing()) requestRedraw();
+            });
+        }
+    }
 
     private static final class Import {
         final long request;

@@ -101,7 +101,8 @@ int main(void) {
     fd2_clean_old_imports(current_zip);
     assert(stat(pending, &info) == -1 && errno == ENOENT);
     assert(stat(current, &info) == 0 && S_ISDIR(info.st_mode));
-    fd2_discard_import(current_zip);
+    fd2_clean_old_imports("/external/game");
+    assert(stat(current, &info) == -1 && errno == ENOENT);
     assert(rmdir("imports") == 0);
 
     check_save_and_discard();

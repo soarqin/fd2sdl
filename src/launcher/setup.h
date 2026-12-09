@@ -11,7 +11,7 @@ typedef struct {
     void *data;
     bool zip, keep_sdl;
     void (*reset)(void *data, bool no_config);
-    bool (*restore)(const fd_config_file *config);
+    bool (*restore)(const fd_config_file *config, void *data);
     fd2_replace_result (*write)(fd_config_file *config, void *data);
     bool (*quit_requested)(void);
     /* 双盘游戏提供自己的介质检查，dir/ZIP 单资源检查由引导页处理。 */

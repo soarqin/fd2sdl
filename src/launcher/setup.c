@@ -166,7 +166,7 @@ static void open_page(setup *ui, enum page page) {
         }
 #endif
         if (!strcmp(key, "shader")) {
-#if defined(FD2_FOLDER_PICKER) && !defined(FD2_MOBILE) && !defined(SDL_PLATFORM_ANDROID)
+#if defined(FD2_FOLDER_PICKER) && !defined(FD2_MOBILE)
             if (page == VIDEO) {
                 append_row(ui, (row){SHADER_FILE, &settings[i], NULL});
                 append_row(ui, (row){.kind = SHADER_OFF});
@@ -174,9 +174,6 @@ static void open_page(setup *ui, enum page page) {
 #endif
             continue;
         }
-#ifdef SDL_PLATFORM_ANDROID
-        if (!strcmp(key, "window_scale") || !strcmp(key, "fullscreen")) continue;
-#endif
 #if defined(FD2_MOBILE) || defined(SDL_PLATFORM_EMSCRIPTEN)
         if (!strcmp(key, "save_path") || !strcmp(key, "show_on_start") ||
             !strcmp(key, "renderer") || !strcmp(key, "device") ||
@@ -189,8 +186,10 @@ static void open_page(setup *ui, enum page page) {
     }
     if (page == PATHS && ui->profile->inspect) {
         append_row(ui, (row){.kind = RECHECK});
+#if !defined(FDPS_IOS_ZIP) && !defined(SDL_PLATFORM_EMSCRIPTEN)
         append_row(ui, (row){PATH_DEFAULT, setting(ui, "cd1_dir"), NULL});
         append_row(ui, (row){PATH_DEFAULT, setting(ui, "cd2_dir"), NULL});
+#endif
     }
     if (page == SOUND) append_row(ui, (row){.kind = PREVIEW});
     if (page == KEYBOARD || page == GAMEPAD) {
@@ -571,7 +570,9 @@ static void activate_row(setup *ui) {
         return;
     }
 #ifdef SDL_PLATFORM_EMSCRIPTEN
-    if (r->kind == SETTING && !strcmp(r->setting->key, "game_dir")) {
+    if (r->kind == SETTING && (!strcmp(r->setting->key, "game_dir") ||
+                               !strcmp(r->setting->key, "cd1_dir") ||
+                               !strcmp(r->setting->key, "cd2_dir"))) {
         message(ui, "请在启动页选择目录或 ZIP", "請在啟動頁選擇目錄或 ZIP");
         return;
     }
@@ -644,7 +645,7 @@ static bool poll_folder(setup *ui) {
 static void perform(setup *ui, enum action action) {
     if (action == EXIT) {
 #ifdef FD2_IOS_LAUNCHER
-        if (!ui->profile->restore(ui->config)) {
+        if (!ui->profile->restore || !ui->profile->restore(ui->config, ui->profile->data)) {
             message(ui, "无法恢复设置", "無法恢復設定");
             return;
         }
@@ -968,7 +969,7 @@ static bool confirm_held(const setup *ui) {
            (ui->pad && SDL_GetGamepadButton(ui->pad, SDL_GAMEPAD_BUTTON_SOUTH));
 }
 int fd_setup_run(const fd_setup_profile *profile, fd_config_file *config, SDL_Window **game_window) {
-    *game_window = NULL;
+    if (game_window) *game_window = NULL;
     setup ui = {.config = config, .profile = profile, .stick = -1};
     if (!SDL_Init(SDL_INIT_VIDEO)) return -1;
 #ifdef FD2_IOS_LAUNCHER
@@ -1024,8 +1025,8 @@ done:
     if (ui.pad) SDL_CloseGamepad(ui.pad);
     SDL_DestroyTexture(ui.font);
 #ifdef SDL_PLATFORM_EMSCRIPTEN
-    /* 画布只建立一次 WebGL 上下文，连同已注册的浏览器输入一起交给游戏。 */
-    if (ui.result != 1)
+    /* 画布只建立一次 WebGL 上下文，调用方要求交接时连同浏览器输入一起交给游戏。 */
+    if (ui.result != 1 || !game_window)
 #endif
         SDL_DestroyRenderer(ui.renderer);
 #ifdef FD2_FOLDER_PICKER
@@ -1033,7 +1034,7 @@ done:
     fd2_folder_release(ui.imported);
 #endif
 #if defined(FD2_MOBILE) || defined(SDL_PLATFORM_EMSCRIPTEN)
-    if (ui.result == 1) {
+    if (ui.result == 1 && game_window) {
         *game_window = ui.window;
         return 1;
     }

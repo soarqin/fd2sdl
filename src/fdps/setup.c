@@ -1,5 +1,6 @@
 #include "setup.h"
 #include "media.h"
+#include "common/fs/game_zip.h"
 #include "launcher/setup.h"
 
 typedef struct {
@@ -7,6 +8,8 @@ typedef struct {
     fdps_settings *saved;
     fdps_media_status media;
     fdps_disc checked;
+    Sint64 checked_size;
+    SDL_Time checked_mtime;
 } setup_data;
 
 static void reset(void *data, bool no_config) {
@@ -15,6 +18,13 @@ static void reset(void *data, bool no_config) {
     size_t count = fdps_settings_table(&setup->staged, items);
     fd_settings_defaults(items, count, &setup->staged.bindings, NULL);
     if (no_config) setup->staged.paths = setup->saved->paths; /* 保留命令行的安装目录。 */
+}
+
+static bool restore(const fd_config_file *config, void *data) {
+    setup_data *setup = data;
+    if (!fdps_settings_read(&setup->staged, config->source)) return false;
+    if (!config->path) setup->staged.paths = setup->saved->paths;
+    return true;
 }
 
 static fd2_replace_result write_settings(fd_config_file *config, void *data) {
@@ -28,11 +38,22 @@ static bool inspect(void *data, const char *path, bool start) {
     setup_data *setup = data;
     const fdps_paths *paths = &setup->staged.paths;
     fdps_disc *disc = &setup->checked;
-    if (!disc->zip || SDL_strcmp(disc->roots[0], path)) fdps_disc_close(disc);
+    SDL_PathInfo info = {0};
+    bool has_file = path && *path && SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE;
+    if (!disc->zip || !has_file || SDL_strcmp(disc->roots[0], path) ||
+        info.size != setup->checked_size || info.modify_time != setup->checked_mtime)
+        fdps_disc_close(disc);
     setup->media = (fdps_media_status){.cd = {{.pack = FDPS_DISC_UNAVAILABLE}, {.pack = FDPS_DISC_UNAVAILABLE}}};
-    if (!disc->roots[0] && fdps_disc_init(disc, path, paths->cd1_dir, paths->cd2_dir) != 0) return false;
+    if (!disc->roots[0]) {
+        if (fdps_disc_init(disc, path, paths->cd1_dir, paths->cd2_dir) != 0) return false;
+        setup->checked_size = info.size;
+        setup->checked_mtime = info.modify_time;
+    }
     bool complete = fdps_media_probe(disc, &setup->media);
-    if (disc->zip && !complete) return SDL_SetError("Invalid CD1 or CD2 PACK.VFS in ZIP");
+    if (disc->zip && !complete) {
+        fdps_disc_close(disc);
+        return SDL_SetError("Invalid CD1 or CD2 PACK.VFS in ZIP");
+    }
     /* 正常启动使用 CD1。CD2 可在游戏请求换盘时再选择。 */
     return !start || (setup->media.hdd_files == FDPS_HDD_ASSET_COUNT && setup->media.cd[0].pack == FDPS_DISC_OK);
 }
@@ -78,17 +99,24 @@ static void describe(void *data, const fd_setting *selected, bool traditional, c
     }
 }
 
-int fdps_setup_run(fd_config_file *config, fdps_settings *settings) {
+int fdps_setup_run(fd_config_file *config, fdps_settings *settings, fd_game_zip **keep_zip) {
+    if (keep_zip) {
+        fd_zip_release(*keep_zip);
+        *keep_zip = NULL;
+    }
     setup_data data = {.staged = *settings, .saved = settings};
     fd_setting items[FDPS_SETTING_CAPACITY];
     const fd_setup_profile profile = {
         .game = &fdps_game_profile, .title = "FDPS-SDL", .version = FDPSSDL_VERSION, .items = items,
         .count = fdps_settings_table(&data.staged, items), .bindings = &data.staged.bindings,
-        .data = &data, .zip = true, .keep_sdl = true, .reset = reset, .write = write_settings, .inspect = inspect, .describe = describe
+        .data = &data, .zip = true, .keep_sdl = true, .reset = reset, .restore = restore,
+        .write = write_settings, .inspect = inspect, .describe = describe
     };
-    SDL_Window *window;
-    int result = fd_setup_run(&profile, config, &window);
-    if (window) SDL_DestroyWindow(window);
+    int result = fd_setup_run(&profile, config, NULL);
+    /* 启动游戏时把已解压的 ZIP 引用交给桌面循环，避免紧接着第二次解压。 */
+    if (result == 1 && keep_zip && data.checked.zip)
+        *keep_zip = fd_zip_acquire(data.checked.roots[0], fdps_zip_assets,
+                                   FDPS_ZIP_ASSET_COUNT, FDPS_GAME_ZIP_MAX_BYTES);
     fdps_disc_close(&data.checked);
     return result;
 }

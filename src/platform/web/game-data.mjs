@@ -1,9 +1,15 @@
-const gameId = globalThis.document?.documentElement?.dataset.game ?? "fd2sdl";
-const defaultLimit = gameId === "fdpssdl" ? 512 : 128;
 const maxEntries = 4096;
 const currentUpload = "current";
 
-async function accessGameData(mode, operation) {
+function defaultGameId() {
+    return globalThis.document?.documentElement?.dataset.game ?? "fd2sdl";
+}
+
+function defaultLimit(gameId = defaultGameId()) {
+    return gameId === "fdpssdl" ? 512 : 128;
+}
+
+async function accessGameData(mode, operation, gameId = defaultGameId()) {
     const db = await new Promise((resolve, reject) => {
         const request = indexedDB.open(`${gameId}-game-data`, 1);
         request.onupgradeneeded = () => request.result.createObjectStore("uploads");
@@ -22,8 +28,9 @@ async function accessGameData(mode, operation) {
     }
 }
 
-export async function restoreGameData(requiredNames, limitMiB = defaultLimit) {
-    const saved = await accessGameData("readonly", store => store.get(currentUpload));
+export async function restoreGameData(requiredNames, limitMiB, gameId = defaultGameId()) {
+    const limit = limitMiB ?? defaultLimit(gameId);
+    const saved = await accessGameData("readonly", store => store.get(currentUpload), gameId);
     if (!saved) return undefined;
     const { name, files } = saved;
     if (typeof name !== "string" || !(files instanceof Map) || files.size !== requiredNames.length) {
@@ -35,13 +42,13 @@ export async function restoreGameData(requiredNames, limitMiB = defaultLimit) {
         if (!(bytes instanceof Uint8Array) || !bytes.length) throw new Error("已保存的游戏数据不完整。");
         total += bytes.length;
     }
-    if (total > limitMiB * 1024 * 1024) throw new Error(`已保存的游戏数据超过 ${limitMiB} MiB。`);
+    if (total > limit * 1024 * 1024) throw new Error(`已保存的游戏数据超过 ${limit} MiB。`);
     return saved;
 }
 
-export function rememberGameData(name, files) {
+export function rememberGameData(name, files, gameId = defaultGameId()) {
     // 一次事务替换整套资源，只保存必需文件。
-    return accessGameData("readwrite", store => store.put({ name, files }, currentUpload));
+    return accessGameData("readwrite", store => store.put({ name, files }, currentUpload), gameId);
 }
 
 function assetName(name) {
@@ -49,7 +56,7 @@ function assetName(name) {
     return name.replace(/[a-z]/g, letter => letter.toUpperCase());
 }
 
-export async function readGameDirectory(selection, requiredNames, limitMiB = defaultLimit) {
+export async function readGameDirectory(selection, requiredNames, limitMiB = defaultLimit()) {
     const name = selection[0]?.webkitRelativePath.split("/")[0];
     if (!name) throw new Error("请选择包含原版文件的目录。");
     const required = new Map(requiredNames.map(name => [assetName(name), name]));
@@ -76,7 +83,7 @@ export async function readGameDirectory(selection, requiredNames, limitMiB = def
     return { name, files };
 }
 
-export async function readGameData(blob, requiredNames, zip, limitMiB = defaultLimit) {
+export async function readGameData(blob, requiredNames, zip, limitMiB = defaultLimit()) {
     if (!zip?.ZipReader) throw new Error("ZIP 读取器加载失败。请刷新页面后重试。");
     if (blob.size > limitMiB * 1024 * 1024) throw new Error(`ZIP 超过 ${limitMiB} MiB。`);
     const reader = new zip.ZipReader(new zip.BlobReader(blob), { useWebWorkers: false });

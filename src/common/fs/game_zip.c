@@ -199,6 +199,9 @@ static bool load(game_zip *result, const char *path, bool mount, const char *con
     if (!names || count <= 0 || count > MAX_ENTRIES) return SDL_SetError("Invalid ZIP resource list");
     for (int i = 0; i < count; ++i)
         if (!names[i] || !*names[i]) return SDL_SetError("Invalid ZIP resource name");
+    SDL_PathInfo info;
+    if (SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE && info.size > (Sint64)limit)
+        return SDL_SetError("ZIP exceeds %d MiB", limit / (1024 * 1024));
     FILE *file = fd2_open_read(path);
     if (!file) return SDL_SetError("Cannot open ZIP: %s", path);
     long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
@@ -237,8 +240,12 @@ bool fd2_zip_load_assets(const char *path, bool mount, const char *const *names,
 }
 
 fd_game_zip *fd_zip_acquire(const char *path, const char *const *names, int count, int limit) {
+    if (!path || !*path) {
+        SDL_SetError("Invalid ZIP path");
+        return NULL;
+    }
     for (game_zip *it = archives; it; it = it->next) {
-        if (it->names == names && !strcmp(path, it->path)) {
+        if (it->names == names && it->asset_count == count && it->limit == limit && !strcmp(path, it->path)) {
             ++it->references;
             return it;
         }
@@ -271,6 +278,7 @@ static bool belongs(const char *path, const game_zip *archive) {
 }
 
 const char *fd_zip_container(const char *path) {
+    if (belongs(path, &mounted)) return mounted.path;
     for (game_zip *it = archives; it; it = it->next)
         if (belongs(path, it)) return it->path;
     return NULL;
@@ -288,8 +296,9 @@ static const void *find_asset(const game_zip *archive, const char *path, size_t 
 }
 
 const void *fd2_zip_asset(const char *path, size_t *size) {
-    if (belongs(path, &mounted)) return find_asset(&mounted, path, size);
+    const void *bytes;
+    if (belongs(path, &mounted) && (bytes = find_asset(&mounted, path, size))) return bytes;
     for (game_zip *it = archives; it; it = it->next)
-        if (belongs(path, it)) return find_asset(it, path, size);
+        if (belongs(path, it) && (bytes = find_asset(it, path, size))) return bytes;
     return NULL;
 }

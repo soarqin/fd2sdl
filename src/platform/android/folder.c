@@ -60,3 +60,12 @@ JNIEXPORT void JNICALL Java_org_fdports_game_DataActivity_finishImport(
                         error && !message ? "Resource import failed" : message);
     if (message) (*env)->ReleaseStringUTFChars(env, error, message);
 }
+
+JNIEXPORT void JNICALL Java_org_fdports_game_DataActivity_requestRedraw(JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    if (!SDL_WasInit(SDL_INIT_VIDEO)) return;
+    SDL_Event event = {0};
+    event.type = SDL_EVENT_WINDOW_EXPOSED;
+    SDL_PushEvent(&event);
+}

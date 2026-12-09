@@ -211,11 +211,19 @@ static int check_zip_startup(const char *expected_error) {
         CHECK(!fd2_open_read("FD2.SAV"));
         CHECK(fd2_replace_file(zip, "bad", 3, zip) == FD2_REPLACE_FAILED);
         static const char *const only_bg[] = {"BG.DAT"};
+        static const char *const only_dato[] = {"DATO.DAT"};
         CHECK(fd2_zip_load_assets(zip, true, only_bg, 1));
         CHECK(!fd2_zip_asset(ani, &size));
         CHECK(!fd2_zip_load_assets("broken.zip", true, only_bg, 1));
         data = fd2_zip_asset(fd2_asset_path(FD2_BG), &size);
         CHECK(data && size == sizeof(archive_bytes) && !memcmp(data, archive_bytes, size));
+        CHECK(fd_zip_container(fd2_asset_path(FD2_BG)) && !strcmp(fd_zip_container(fd2_asset_path(FD2_BG)), zip));
+        CHECK(!fd_zip_acquire(NULL, only_dato, 1, FD2_GAME_ZIP_MAX_BYTES));
+        fd_game_zip *extra = fd_zip_acquire(zip, only_dato, 1, FD2_GAME_ZIP_MAX_BYTES);
+        CHECK(extra);
+        data = fd2_zip_asset(fd2_asset_path(FD2_DATO), &size);
+        CHECK(data && size == sizeof(archive_bytes) && !memcmp(data, archive_bytes, size));
+        fd_zip_release(extra);
     }
 done:
     fd2_zip_unmount();

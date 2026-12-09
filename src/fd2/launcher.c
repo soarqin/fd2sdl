@@ -22,6 +22,11 @@ static void reset(void *data, bool no_config) {
     fd2_settings_defaults();
 }
 
+static bool restore(const fd_config_file *config, void *data) {
+    (void)data;
+    return fd2_config_restore(config);
+}
+
 static fd2_replace_result write_settings(fd_config_file *config, void *data) {
     (void)data;
     return fd2_config_write(config);
@@ -40,7 +45,7 @@ static fd_setup_profile fd2_setup_profile(void) {
 #ifdef FD2_FOLDER_PICKER
         .zip = true,
 #endif
-        .reset = reset, .restore = fd2_config_restore, .write = write_settings, .quit_requested = quit_requested
+        .reset = reset, .restore = restore, .write = write_settings, .quit_requested = quit_requested
     };
 }
 

@@ -2765,6 +2765,7 @@ static bool run_immediate_turn(fdps_session *session, uint8_t side, fdps_field_e
         else if (!strcmp(node->op, "release")) {
             if (snapshot->header.actor_count < args[1])
                 return SDL_SetError("Turn event %u requires actor slot %u", (unsigned)action->code, (unsigned)args[1] - 1);
+            if (release_count >= SDL_arraysize(releases) || (unsigned)pc > UINT8_MAX) break;
             releases[release_count++] = (uint8_t)pc;
         } else if (!strcmp(node->op, "spawn_by_turn")) {
             if (turn < (unsigned)args[0])

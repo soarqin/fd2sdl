@@ -16,13 +16,16 @@ async page => {
         await page.keyboard.press("Escape");
         await page.waitForTimeout(350);
     }
-    await page.waitForFunction(() => document.title === "FDPS-SDL" && !canvas.hidden);
+    await page.waitForFunction(() => document.title === "FDPS-SDL" && !document.querySelector("#canvas").hidden);
     await page.waitForTimeout(800); // 标题淡入完成后采集。
-    const state = await page.evaluate(() => ({
-        title: document.title, status: document.querySelector("#status").textContent,
-        visible: !document.querySelector("#canvas").hidden,
-        size: [canvas.width, canvas.height]
-    }));
+    const state = await page.evaluate(() => {
+        const canvas = document.querySelector("#canvas");
+        return {
+            title: document.title, status: document.querySelector("#status").textContent,
+            visible: !canvas.hidden,
+            size: [canvas.width, canvas.height]
+        };
+    });
     if (errors.length || !state.visible || state.status.includes("失败") || state.size[0] <= 1)
         throw Error(JSON.stringify({errors, state}));
     await page.locator("#canvas").evaluate(canvas => canvas.blur());

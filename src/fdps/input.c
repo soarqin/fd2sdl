@@ -67,7 +67,8 @@ static int touch_event(fdps_input *input, const SDL_TouchFingerEvent *finger, SD
     if (SDL_max(SDL_fabsf(dx), SDL_fabsf(dy)) >= 0.06f * SDL_min(w, h)) {
         if (SDL_fabsf(dx) > SDL_fabsf(dy)) key = dx < 0 ? SDL_SCANCODE_LEFT : SDL_SCANCODE_RIGHT;
         else key = dy < 0 ? SDL_SCANCODE_UP : SDL_SCANCODE_DOWN;
-    } else if (finger->timestamp - input->touch_started >= SDL_MS_TO_NS(500)) {
+    } else if (finger->timestamp >= input->touch_started &&
+               finger->timestamp - input->touch_started >= SDL_MS_TO_NS(500)) {
         key = SDL_SCANCODE_ESCAPE;
     }
     output[0] = (SDL_Event){.key = {.type = SDL_EVENT_KEY_DOWN, .timestamp = finger->timestamp,

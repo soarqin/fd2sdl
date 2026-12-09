@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-#include "static_flow.h"
+#include "common/static_flow.h"
 
 /* 准备及音乐参数由 data/static/fd2/tables/stage.json 维护。 */
 #include "static_data/stage.inc"

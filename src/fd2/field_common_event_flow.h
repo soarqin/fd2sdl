@@ -7,7 +7,7 @@
 #include "field_event.h"
 #include "field_item.h"
 #include "settings.h"
-#include "static_flow.h"
+#include "common/static_flow.h"
 
 static int common_event_actor(const fd2_field_game *game, size_t caller,
         int32_t requested, size_t *actor) {

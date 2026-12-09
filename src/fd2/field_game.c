@@ -49,7 +49,7 @@
 #include "save.h"
 #include "field_unit_base.h"
 #include "field_unit_stats.h"
-#include "static_flow.h"
+#include "common/static_flow.h"
 #include "static_data.h"
 #include "static_data/field_game_effects.inc"
 #include "field_reward_flow.h"

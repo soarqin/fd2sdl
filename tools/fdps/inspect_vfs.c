@@ -1,7 +1,7 @@
 #include "common/fs/asset_io.h"
 #include "fdps/vfs.h"
-#include "common/fs/host_files.h"
 #include <SDL3/SDL_main.h>
+#include <stdio.h>
 
 int main(int argc, char **argv) {
     if (argc < 2) {

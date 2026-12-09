@@ -6,7 +6,7 @@
 #include <limits.h>
 #include "field_unit_base.h"
 #include "settings.h"
-#include "static_flow.h"
+#include "common/static_flow.h"
 #include "static_data.h"
 
 typedef struct {

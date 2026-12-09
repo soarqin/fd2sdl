@@ -36,7 +36,7 @@
 #include "portrait.h"
 #include "text.h"
 #include "tile.h"
-#include "static_flow.h"
+#include "common/static_flow.h"
 #include "static_data.h"
 #include "scene_transition.h"
 #include "scene_teleport.h"

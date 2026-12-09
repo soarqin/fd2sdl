@@ -1,23 +1,22 @@
 #include "common/fs/asset_io.h"
 #include "fdps/map.h"
 #include "fdps/vfs.h"
-#include "common/fs/host_files.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <inttypes.h>
-#include <limits.h>
+#include <stdio.h>
 
 static bool inspect_pair(SDL_IOStream *file, unsigned stage, const fdps_vfs_entry *map, const fdps_vfs_entry *cod) {
     fdps_map_info metadata;
-    if (!map || map->offset > (uint32_t)LONG_MAX || SDL_SeekIO(file, (long)map->offset, SDL_IO_SEEK_SET) < 0 ||
+    if (!map || SDL_SeekIO(file, (Sint64)map->offset, SDL_IO_SEEK_SET) < 0 ||
         fdps_map_inspect_file(&metadata, file, map->size) != 0) {
         fprintf(stderr, "Missing or invalid MAP%02u.DAT\n", stage);
         return false;
     }
 
     fdps_cod positions;
-    if (!cod || cod->offset > (uint32_t)LONG_MAX || SDL_SeekIO(file, (long)cod->offset, SDL_IO_SEEK_SET) < 0 ||
+    if (!cod || SDL_SeekIO(file, (Sint64)cod->offset, SDL_IO_SEEK_SET) < 0 ||
         fdps_cod_open(&positions, file, cod->size) != 0) {
         fprintf(stderr, "Missing or invalid MAP%02u.COD\n", stage);
         return false;

@@ -7,7 +7,7 @@
 #include "field.h"
 #include "field_unit.h"
 #include "tile.h"
-#include "static_flow.h"
+#include "common/static_flow.h"
 
 typedef struct {
     size_t slot;

@@ -1,7 +1,26 @@
 """FDPSSDL 具名冷表。光盘、安装归档和活动快照仍由游戏读取。"""
 
+STRUCT_TYPES = {
+    "fdps_terrain_modifier": ("int32_t", "int32_t"),
+    "fdps_cursor_offset": ("int8_t", "int8_t"),
+    "fdps_terrain_source": ("uint8_t",) * 3 + ("uint32_t",) * 3,
+    "fdps_cutscene": ("resource_name",) * 3,
+    "fdps_victory_script": ("uint8_t", "resource_name"),
+    "fdps_opening_condition": ("uint8_t", "uint8_t", "uint8_t", "uint16_t"),
+    "fdps_field_turn_sequence": ("uint8_t",) * 8,
+    "fdps_field_turn_script": ("uint8_t",) * 7,
+    "fdps_field_turn_followup": ("uint8_t",) * 12,
+    "fdps_field_turn_step": ("uint8_t",) * 12,
+    "fdps_field_arrival_sequence": ("uint8_t",) * 15 + ("uint32_t",),
+    "fdps_field_arrival_strategy": ("uint8_t",) * 10,
+    "fdps_field_arrival_script": ("uint8_t",) * 10,
+    "fdps_field_arrival_departure": ("uint8_t",) * 13,
+    "fdps_field_landing": ("uint8_t",) * 12 + ("uint16_t",),
+    "fdps_field_landing_step": ("uint8_t", "uint16_t", "uint8_t", "uint8_t"),
+}
 
-def validate_flow(document):
+
+def validate_flow(document, entries=None):
     # 即时事件和胜负查询均在本次调用内结束，镜头及增援分别只有一个提交点。
     query = {"count_at_least", "absent", "enemies_remain", "victory_latched", "has_item", "result"}
     domains = {
@@ -12,16 +31,15 @@ def validate_flow(document):
     domain = document["domain"]
     if domain not in domains:
         raise ValueError(f"unknown FDPS flow domain: {domain}")
-    flows = {flow["id"]: flow for flow in document["flows"]}
-    entries = {key: key for key in flows}
-    entries.update(document.get("bindings", {}))
-    for identity, target in entries.items():
+    if entries is None:
+        flows = {flow["id"]: flow for flow in document["flows"]}
+        entries = {**flows, **{alias: flows[target] for alias, target in document.get("bindings", {}).items()}}
+    for identity, flow in entries.items():
         kind, _, index = identity.partition(".")
         limit = 254 if domain == "field_turn" else 29
         if (kind not in domains[domain] or not index.isascii() or not index.isdecimal() or
                 int(index) > limit or str(int(index)) != index):
             raise ValueError(f"invalid {domain} entry: {identity}")
-        flow = flows[target]
         nodes = {node["id"]: node for node in flow["nodes"]}
         visited, active = set(), set()
 
@@ -208,6 +226,8 @@ def fdps_media(t):
         if stage in stages or not 0 <= stage < 30 or source not in sources:
             raise ValueError("invalid terrain palette alias")
         stages.add(stage)
+    if [name for name, _, _ in t.values["cutscenes"]] != ["FD1", "FD2", "END"]:
+        raise ValueError("cutscenes must define FD1, FD2, END in order")
 
 
 def fdps_turn_events(t):
@@ -215,9 +235,9 @@ def fdps_turn_events(t):
     t.rows(symbol, "sequences", "stage turn side event dialogue_before group dialogue_after result")
     rows = t.values[symbol]
     if len({tuple(row[:4]) for row in rows}) != len(rows) or any(
-            stage >= 30 or turn in (0, 255) or side not in (0, 1, 2) or
+            stage >= 30 or turn in (0, 255) or side not in (0, 1, 2) or event == 255 or
             result not in (0, 1) or not (before or group or after or result)
-            for stage, turn, side, _, before, group, after, result in rows):
+            for stage, turn, side, event, before, group, after, result in rows):
         raise ValueError("invalid FDPS turn event sequence")
     with_dialogue = {tuple(row[:4]) for row in rows if row[4] or row[6]}
     with_focus = {tuple(row[:4]) for row in rows if not row[4] and row[5] and row[6]}

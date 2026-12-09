@@ -7,7 +7,10 @@ import json
 from pathlib import Path
 import re
 
-from table_schema import ROOT, TABLE_SCHEMA_VERSION, decode_json, integer, load_json, project_tables, table_game
+if __package__:
+    from .table_schema import ROOT, TABLE_SCHEMA_VERSION, decode_json, integer, load_json, project_tables
+else:
+    from table_schema import ROOT, TABLE_SCHEMA_VERSION, decode_json, integer, load_json, project_tables
 
 SCHEMA_VERSION = 2
 PORTS = ("next", "yes", "no", "cancel", "ack", "text_ready", "slot", "error")
@@ -17,11 +20,11 @@ S5_SOURCE_WIDE_IDS = {f"stage.source.{kind}.{stage:03d}" for kind,stages in (
     ("entry",(24,29)), ("victory",(20,22,23,26,28,29))) for stage in stages}
 
 
-def initializer(value):
+def initializer(value, c_type=None):
     if isinstance(value, list):
-        return "{" + ", ".join(initializer(item) for item in value) + "}"
+        return "{" + ", ".join(initializer(item, c_type) for item in value) + "}"
     if isinstance(value, str):
-        return json.dumps(value)
+        return "SDL_SCANCODE_" + value if c_type == "SDL_Scancode" else json.dumps(value)
     # uint32 最大值也应按无符号常量生成，避免 MSVC 的 decimal signed warning。
     return str(value) + ("u" if value > 2147483647 else "")
 
@@ -101,14 +104,13 @@ def render_tables(tables):
     lines = ["/* 由 tools/static_data/generate.py 生成，禁止手改。 */"]
     for table in tables:
         dimensions = "".join(f"[{n}]" for n in table["dimensions"])
-        if not dimensions:
-            lines.extend([f"static const {table['c_type']} {table['name']} = {initializer(table['values'])};", ""])
-            continue
         c_type = "char *const" if table["c_type"] == "resource_name" else table["c_type"]
+        if not dimensions:
+            lines.extend([f"static const {c_type} {table['name']} = {initializer(table['values'], table['c_type'])};", ""])
+            continue
         lines.append(f"static const {c_type} {table['name']}{dimensions} = {{")
         for row in table["values"]:
-            value = "SDL_SCANCODE_" + row if table["c_type"] == "SDL_Scancode" else initializer(row)
-            lines.append("    " + value + ",")
+            lines.append("    " + initializer(row, table["c_type"]) + ",")
         lines.extend(["};", ""])
     return "\n".join(lines).encode("utf-8")
 
@@ -590,10 +592,10 @@ def write_outputs(output, check, inputs, outputs):
         temporary.replace(path)
 
 
-def generate(root: Path, output: Path, check=False, attack_terrain_only=False, fdps_only=False):
+def generate(root: Path, output: Path, check=False, fdps_only=False):
     if output.resolve().is_relative_to((root / "original_game").resolve()) or output.resolve().is_relative_to((root / "data").resolve()):
         raise ValueError("output must not overwrite source definitions or original_game")
-    fdps = fdps_only or attack_terrain_only
+    fdps = fdps_only
     definitions = root / "data/static" / ("fdps" if fdps else "fd2")
     manifest_path = definitions / "manifest.json"
     manifest_bytes = manifest_path.read_bytes()
@@ -609,15 +611,12 @@ def generate(root: Path, output: Path, check=False, attack_terrain_only=False, f
     flows_dir = definitions / "flows"
     if not isinstance(table_contracts, dict) or not table_contracts or movement_file in table_contracts:
         raise ValueError("invalid table contracts")
-    if attack_terrain_only:
-        path = tables_dir / "attack_terrain.json"
-        inputs[path] = path.read_bytes()
-        records = project_tables(path.stem, decode_json(inputs[path]), table_contracts.get(path.name, {}))
-        write_outputs(output, check, inputs, {"attack_terrain.inc": render_tables(records)})
-        return len(records)
     table_files = set(table_contracts) if fdps else set(table_contracts) | {movement_file}
     if fdps:
-        from fdps_layouts import LAYOUTS, validate_flow
+        if __package__:
+            from .fdps_layouts import LAYOUTS, validate_flow
+        else:
+            from fdps_layouts import LAYOUTS, validate_flow
         if table_files != {stem + ".json" for stem in LAYOUTS}:
             raise ValueError("FDPS table manifest differs from its consumers")
         if not isinstance(flow_contracts, dict) or set(flow_contracts) != {"field_turn.json", "campaign.json"}:
@@ -641,9 +640,7 @@ def generate(root: Path, output: Path, check=False, attack_terrain_only=False, f
         path = tables_dir / name
         raw = path.read_bytes()
         inputs[path] = raw
-        if table_game(path.stem) != definitions.name:
-            raise ValueError(f"wrong game for table: {name}")
-        records = project_tables(path.stem, decode_json(raw), contracts)
+        records = project_tables(path.stem, decode_json(raw), contracts, game=definitions.name)
         for table in records:
             symbol = table["name"]
             if symbol in tables:
@@ -662,8 +659,9 @@ def generate(root: Path, output: Path, check=False, attack_terrain_only=False, f
         inputs[path] = path.read_bytes()
         scripts = read_movement_scripts(decode_json(inputs[path]))
         outputs["movement_scripts.inc"] = render_movement_scripts(scripts)
-    global_ids = set()
+    all_flows = {}
     flow_documents = {}
+    doc_indices = {}
     for name in sorted(flow_contracts):
         if not re.fullmatch(r"[a-z][a-z0-9_]*\.json", name):
             raise ValueError("invalid flow file name")
@@ -674,20 +672,21 @@ def generate(root: Path, output: Path, check=False, attack_terrain_only=False, f
         if document["domain"] != path.stem:
             raise ValueError("flow domain/file mismatch")
         flow_documents[name] = document
-        for identity in flow_index(document):
-            if identity in global_ids:
+        index = flow_index(document)
+        doc_indices[name] = index
+        for identity, flow in index.items():
+            if identity in all_flows:
                 raise ValueError("duplicate global flow ID")
-            global_ids.add(identity)
+            all_flows[identity] = flow
         outputs[path.stem + "_flows.inc"] = render_flows(document)
     if fdps:
         for owner in ("k_fdps_field_turn_sequences", "k_fdps_field_turn_scripts", "k_fdps_field_turn_steps"):
-            if any(f"turn.{row[3]}" in global_ids for row in tables[owner]):
+            if any(f"turn.{row[3]}" in all_flows for row in tables[owner]):
                 raise ValueError("ambiguous immediate and stage-specific turn event")
-    all_flows = {identity: flow for d in flow_documents.values() for identity, flow in flow_index(d).items()}
     for name, document in flow_documents.items():
         validate_flow_contract(document, flow_contracts[name], scripts.keys(), all_flows)
         if fdps:
-            validate_flow(document)
+            validate_flow(document, doc_indices[name])
     # 全部输入验证成功后才更新任何输出，坏数据不能留下半套新定义。
     write_outputs(output, check, inputs, outputs)
     return len(tables) + len(scripts)
@@ -698,12 +697,10 @@ def main():
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--check", action="store_true")
-    scope = parser.add_mutually_exclusive_group()
-    scope.add_argument("--attack-terrain-only", action="store_true", help="Generate only the FDPS terrain modifiers")
-    scope.add_argument("--fdps-only", action="store_true", help="Generate the data used by the standalone FDPS build")
+    parser.add_argument("--fdps-only", action="store_true", help="Generate the data used by the standalone FDPS build")
     args = parser.parse_args()
     try:
-        count = generate(args.root, args.output, args.check, args.attack_terrain_only, args.fdps_only)
+        count = generate(args.root, args.output, args.check, args.fdps_only)
     except (ValueError, OSError, TypeError) as error:
         parser.exit(1, f"static data: {error}\n")
     print(f"static data: {count} validated data arrays")

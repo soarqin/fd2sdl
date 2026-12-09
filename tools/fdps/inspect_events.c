@@ -2,11 +2,10 @@
 #include "common/fs/asset_io.h"
 #include "fdps/icon_script.h"
 #include "fdps/vfs.h"
-#include "common/fs/host_files.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
-#include <limits.h>
+#include <stdio.h>
 
 typedef struct {
     size_t scripts, transfers, unresolved, trailing_bytes;
@@ -48,7 +47,7 @@ static bool inspect_events(SDL_IOStream *file, const fdps_vfs *scripts, const fd
         uint8_t *data = SDL_malloc(entry->size);
         if (!data) return SDL_SetError("Cannot allocate script %s", entry->name);
         bool ok;
-        if (entry->offset > (uint32_t)LONG_MAX || SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) < 0 ||
+        if (SDL_SeekIO(file, (Sint64)entry->offset, SDL_IO_SEEK_SET) < 0 ||
             SDL_ReadIO(file, data, entry->size) != entry->size)
             ok = SDL_SetError("Cannot read script %s", entry->name);
         else ok = inspect_script(entry, data, field, &counts);

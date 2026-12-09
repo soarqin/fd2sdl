@@ -366,7 +366,16 @@ def dump(discs: list[tuple[Disc, Path]], encoder: str, quality: float, manifest:
             target = (output.parent if name.name in INSTALL_FILES else output) / name
             if target.exists() or target.is_symlink():
                 raise ValueError(f"output file already exists: {target}")
+            if zip_path is not None and (zip_path.is_relative_to(target) or target.is_relative_to(zip_path)):
+                raise ValueError("ZIP output overlaps a game file")
         outputs.append((disc, output, names, files))
+
+    if zip_path is not None:
+        for ancestor in (zip_path.parent, *zip_path.parent.parents):
+            if ancestor.exists() or ancestor.is_symlink():
+                if not ancestor.is_dir():
+                    raise ValueError(f"ZIP parent path is not a directory: {ancestor}")
+                break
 
     executable = shutil.which(encoder)
     if not executable:

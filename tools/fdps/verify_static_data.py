@@ -1,24 +1,26 @@
 """按 FDPS.EXE 原始 LE 页独立核对有地址依据的默认冷表。"""
 import argparse
 import hashlib
-import json
 from pathlib import Path
 from struct import unpack_from
+import sys
 
 from check_le import read_model
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/static_data"))
+from table_schema import load_json
 
 
 def verify(executable, tables):
     data = executable.read_bytes()
-    identity = json.loads((ROOT / "docs/fdps/reference-identity.json").read_bytes())
+    identity = load_json(ROOT / "docs/fdps/reference-identity.json")
     if hashlib.sha256(data).hexdigest() != identity["installation"]["FDPS.EXE"]["sha256"]:
         raise ValueError("FDPS.EXE reference SHA-256 mismatch")
     raw = read_model(data)[3]
 
     def read(name):
-        return json.loads((tables / (name + ".json")).read_bytes())
+        return load_json(tables / (name + ".json"))
 
     terrain = read("attack_terrain")["terrain"]
     scene = read("fdps_scene")
@@ -41,7 +43,7 @@ def verify(executable, tables):
     ]
     for address, fmt, label, values in fields:
         original = list(unpack_from("<" + fmt, raw, address))
-        if original != values:
+        if any(type(v) is not int for v in values) or original != values:
             raise ValueError(f"{label} at LE VA {address:#x}: expected {original}, found {values}")
     return len(fields)
 

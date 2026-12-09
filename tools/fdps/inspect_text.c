@@ -1,9 +1,9 @@
 #include "common/fs/asset_io.h"
 #include "fdps/text.h"
-#include "common/fs/host_files.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <stdio.h>
 
 static bool inspect(SDL_IOStream *file, const fdps_vfs *archive) {
     size_t slots = fdps_text_font_slots(archive);

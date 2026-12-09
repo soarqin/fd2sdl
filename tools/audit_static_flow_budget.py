@@ -141,7 +141,7 @@ def consumer_contracts(root,read_source=None):
     """固定C审阅依据；规则变更时失败并要求重新审查，不静默沿用旧模型。"""
     if read_source is None:read_source=lambda p:Path(p).read_bytes()
     contracts={
-        'src/fd2/static_flow.h':['#define FD2_FLOW_STEP_BUDGET 65536u'],
+        'src/common/static_flow.h':['#define FD2_FLOW_STEP_BUDGET 65536u'],
         'src/fd2/scene.c':['while (c->flow_steps++ < FD2_FLOW_STEP_BUDGET)',
             'if (!c || c->flow_depth >= 8u) return -1;',
             'if (!c->flow_depth) {c->flow_steps=0;scene_render_error=0;}',

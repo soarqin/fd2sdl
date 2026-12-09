@@ -109,3 +109,23 @@ class FDPSStaticDataTest(unittest.TestCase):
                     self.generate()
                 self.assertEqual(before, self.snapshot(self.output))
             path.write_bytes(raw)
+
+    def test_package_import_and_extra_fdps_table_guards(self):
+        tools_dir = str(ROOT / "tools")
+        sys.path.insert(0, tools_dir)
+        try:
+            from static_data.table_schema import load_table_document
+            doc = load_table_document(self.data / "tables/attack_terrain.json")
+            self.assertEqual(doc["tables"][0]["name"], "k_fdps_terrain_modifiers")
+        finally:
+            sys.path.remove(tools_dir)
+
+        media = generate.load_json(self.data / "tables/fdps_media.json")
+        media["cutscenes"][0]["name"] = "BAD"
+        with self.assertRaisesRegex(ValueError, "FD1, FD2, END"):
+            project_tables("fdps_media", media, game="fdps")
+
+        turn_events = generate.load_json(self.data / "tables/fdps_turn_events.json")
+        turn_events["sequences"][0]["event"] = 255
+        with self.assertRaisesRegex(ValueError, "turn event sequence"):
+            project_tables("fdps_turn_events", turn_events, game="fdps")

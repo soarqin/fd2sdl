@@ -17,23 +17,15 @@ INTEGER_TYPES = {
 }
 STRUCT_TYPES = {
     "fd2_field_stage_music": ("uint8_t", "uint8_t"),
-    "fdps_terrain_modifier": ("int32_t", "int32_t"),
-    "fdps_cursor_offset": ("int8_t", "int8_t"),
-    "fdps_terrain_source": ("uint8_t",) * 3 + ("uint32_t",) * 3,
-    "fdps_cutscene": ("resource_name",) * 3,
-    "fdps_victory_script": ("uint8_t", "resource_name"),
-    "fdps_opening_condition": ("uint8_t", "uint8_t", "uint8_t", "uint16_t"),
-    "fdps_field_turn_sequence": ("uint8_t",) * 8,
-    "fdps_field_turn_script": ("uint8_t",) * 7,
-    "fdps_field_turn_followup": ("uint8_t",) * 12,
-    "fdps_field_turn_step": ("uint8_t",) * 12,
-    "fdps_field_arrival_sequence": ("uint8_t",) * 15 + ("uint32_t",),
-    "fdps_field_arrival_strategy": ("uint8_t",) * 10,
-    "fdps_field_arrival_script": ("uint8_t",) * 10,
-    "fdps_field_arrival_departure": ("uint8_t",) * 13,
-    "fdps_field_landing": ("uint8_t",) * 12 + ("uint16_t",),
-    "fdps_field_landing_step": ("uint8_t", "uint16_t", "uint8_t", "uint8_t"),
 }
+
+
+def _load_fdps_layouts():
+    if __package__:
+        from . import fdps_layouts
+    else:
+        import fdps_layouts
+    return fdps_layouts
 
 
 def reject_duplicates(pairs):
@@ -60,18 +52,18 @@ def integer(value, c_type):
         raise ValueError(f"{c_type} value outside [{lo}, {hi}]: {value!r}")
 
 
-def validate_values(values, dimensions, c_type):
+def validate_values(values, dimensions, c_type, struct_types=STRUCT_TYPES):
     if dimensions:
         if not isinstance(values, list) or len(values) != dimensions[0]:
             raise ValueError(f"array extent mismatch: expected {dimensions}")
         for value in values:
-            validate_values(value, dimensions[1:], c_type)
-    elif c_type in STRUCT_TYPES:
-        fields = STRUCT_TYPES[c_type]
+            validate_values(value, dimensions[1:], c_type, struct_types)
+    elif c_type in struct_types:
+        fields = struct_types[c_type]
         if not isinstance(values, list) or len(values) != len(fields):
             raise ValueError(f"{c_type}: wrong field count")
         for value, field in zip(values, fields):
-            validate_values(value, [], field)
+            validate_values(value, [], field, struct_types)
     elif c_type == "resource_name":
         if not isinstance(values, str) or not re.fullmatch(r"[A-Z0-9_]{1,8}(?:\.[A-Z0-9]{1,3})?", values):
             raise ValueError("invalid original resource name")
@@ -362,20 +354,20 @@ def table_contracts(game="fd2"):
     return load_json(ROOT / "data/static" / game / "manifest.json")["table_contracts"]
 
 
-def table_game(stem):
-    return "fdps" if stem.startswith("fdps_") or stem == "attack_terrain" else "fd2"
+def _resolve_layout(stem, game=None):
+    if game == "fd2" or (game is None and stem in LAYOUTS):
+        return "fd2", LAYOUTS.get(stem), STRUCT_TYPES
+    fdps = _load_fdps_layouts()
+    return "fdps", fdps.LAYOUTS.get(stem), STRUCT_TYPES | fdps.STRUCT_TYPES
 
 
-def project(stem, contracts, **data):
-    function = LAYOUTS.get(stem)
-    if function is None and table_game(stem) == "fdps":
-        from fdps_layouts import LAYOUTS as fdps_layouts
-        function = fdps_layouts.get(stem)
+def project(stem, contracts, game=None, **data):
+    _, function, struct_types = _resolve_layout(stem, game)
     if function is None or not isinstance(contracts, dict):
         raise ValueError(f"{stem}: unknown table layout")
     for symbol, shape in contracts.items():
         if (not isinstance(shape, dict) or set(shape) != {"c_type", "dimensions"} or
-                shape["c_type"] not in INTEGER_TYPES.keys() | STRUCT_TYPES.keys() | {"SDL_Scancode", "resource_name"} or
+                shape["c_type"] not in INTEGER_TYPES.keys() | struct_types.keys() | {"SDL_Scancode", "resource_name"} or
                 not isinstance(shape["dimensions"], list) or not 1 <= len(shape["dimensions"]) <= 3 or
                 any(type(n) is not int or not 1 <= n <= 65536 for n in shape["dimensions"])):
             raise ValueError(f"{stem}/{symbol}: invalid table contract")
@@ -389,35 +381,37 @@ def project(stem, contracts, **data):
     return layout
 
 
-def project_tables(stem, document, contracts=None):
+def project_tables(stem, document, contracts=None, game=None):
     if (not isinstance(document, dict) or type(document.get("schema_version")) is not int or
             document["schema_version"] != TABLE_SCHEMA_VERSION):
         raise ValueError(f"{stem}: expected table schema_version {TABLE_SCHEMA_VERSION}")
+    resolved_game, _, struct_types = _resolve_layout(stem, game)
     if contracts is None:
-        contracts = table_contracts(table_game(stem))[stem + ".json"]
+        contracts = table_contracts(resolved_game)[stem + ".json"]
     try:
-        layout = project(stem, contracts, document=document)
+        layout = project(stem, contracts, game=resolved_game, document=document)
         if document != layout.document:
             raise ValueError("unknown field or invalid collection extent")
         for symbol, shape in contracts.items():
-            validate_values(layout.values[symbol], shape["dimensions"], shape["c_type"])
+            validate_values(layout.values[symbol], shape["dimensions"], shape["c_type"], struct_types)
     except ValueError as error:
         raise ValueError(f"{stem}: {error}") from error
     return [{"name": symbol, **shape, "values": layout.values[symbol]} for symbol, shape in contracts.items()]
 
 
-def table_definition(stem, values, contracts=None):
+def table_definition(stem, values, contracts=None, game=None):
+    resolved_game, _, struct_types = _resolve_layout(stem, game)
     if contracts is None:
-        contracts = table_contracts(table_game(stem))[stem + ".json"]
+        contracts = table_contracts(resolved_game)[stem + ".json"]
     for symbol, shape in contracts.items():
-        validate_values(values[symbol], shape["dimensions"], shape["c_type"])
-    document = project(stem, contracts, values=values).document
+        validate_values(values[symbol], shape["dimensions"], shape["c_type"], struct_types)
+    document = project(stem, contracts, game=resolved_game, values=values).document
     # 一处绑定错位会破坏导出，写文件前校验能否无损读回。
-    if {row["name"]: row["values"] for row in project_tables(stem, document, contracts)} != values:
+    if {row["name"]: row["values"] for row in project_tables(stem, document, contracts, game=resolved_game)} != values:
         raise ValueError(f"{stem}: named definition loses source values")
     return document
 
 
-def load_table_document(path, stem=None):
+def load_table_document(path, stem=None, game=None):
     return {"schema_version": TABLE_SCHEMA_VERSION,
-            "tables": project_tables(stem or path.stem, load_json(path))}
+            "tables": project_tables(stem or path.stem, load_json(path), game=game)}

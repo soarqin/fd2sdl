@@ -10,12 +10,11 @@
 #include "common/fs/asset_io.h"
 #include "fdps/map.h"
 #include "fdps/vfs.h"
-#include "common/fs/host_files.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <inttypes.h>
-#include <limits.h>
+#include <stdio.h>
 
 typedef struct {
     const char *name;
@@ -62,7 +61,7 @@ static const fdps_vfs_entry *require_table(const fdps_vfs *archive, const table_
 }
 
 static bool checksum(SDL_IOStream *file, const fdps_vfs_entry *entry, uint32_t *out) {
-    if (entry->offset > (uint32_t)LONG_MAX || SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) < 0)
+    if (SDL_SeekIO(file, (Sint64)entry->offset, SDL_IO_SEEK_SET) < 0)
         return SDL_SetError("Cannot seek to %s", entry->name);
     uint8_t buffer[1024];
     uint32_t crc = 0;
@@ -93,8 +92,8 @@ static bool inspect_tables(SDL_IOStream *file, const fdps_vfs *archive) {
 static bool read_table(SDL_IOStream *file, const fdps_vfs *archive, table_id id, void *data, size_t size) {
     const fdps_vfs_entry *entry = require_table(archive, &layouts[id]);
     if (!entry) return false;
-    if (size != entry->size || entry->offset > (uint32_t)LONG_MAX ||
-        SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) < 0 || SDL_ReadIO(file, data, size) != size)
+    if (size != entry->size || SDL_SeekIO(file, (Sint64)entry->offset, SDL_IO_SEEK_SET) < 0 ||
+        SDL_ReadIO(file, data, size) != size)
         return SDL_SetError("Cannot read %s", entry->name);
     return true;
 }
@@ -178,7 +177,7 @@ static bool inspect_shops(SDL_IOStream *file, const fdps_vfs *field, unsigned it
         uint8_t slots[SHOP_GROUPS * SHOP_SLOTS];
         if (!entry || entry->size != sizeof(slots))
             return SDL_SetError("Missing or invalid %s (expected %zu bytes)", name, sizeof(slots));
-        if (entry->offset > (uint32_t)LONG_MAX || SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) < 0 ||
+        if (SDL_SeekIO(file, (Sint64)entry->offset, SDL_IO_SEEK_SET) < 0 ||
             SDL_ReadIO(file, slots, sizeof(slots)) != sizeof(slots))
             return SDL_SetError("Cannot read %s", name);
         for (unsigned i = 0; i < SDL_arraysize(slots); ++i) {
@@ -206,10 +205,9 @@ static bool inspect_templates(SDL_IOStream *file, const fdps_vfs *field) {
         SDL_snprintf(name, sizeof(name), "MAP%02u.DAT", stage);
         const fdps_vfs_entry *entry = fdps_vfs_find(field, name);
         fdps_map_info info;
-        if (!entry || (uint64_t)entry->offset + FDPS_MAP_PREFIX_BYTES > (uint64_t)LONG_MAX ||
-            SDL_SeekIO(file, (long)entry->offset, SDL_IO_SEEK_SET) < 0 ||
+        if (!entry || SDL_SeekIO(file, (Sint64)entry->offset, SDL_IO_SEEK_SET) < 0 ||
             fdps_map_inspect_file(&info, file, entry->size) != 0 ||
-            SDL_SeekIO(file, (long)entry->offset + FDPS_MAP_PREFIX_BYTES, SDL_IO_SEEK_SET) < 0)
+            SDL_SeekIO(file, (Sint64)entry->offset + FDPS_MAP_PREFIX_BYTES, SDL_IO_SEEK_SET) < 0)
             return SDL_SetError("Missing or invalid %s template extent", name);
 
         struct template_counts *count = &counts[stage];

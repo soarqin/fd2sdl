@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 #include "archive.h"
-#include "static_flow.h"
+#include "common/static_flow.h"
 
 /* 明确发布的entry/victory绑定是否与同stage的已证来源图共享实例。 */
 int fd2_field_stage_source_is_bound(size_t stage, const char *kind);

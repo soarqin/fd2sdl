@@ -359,6 +359,19 @@ class DumpCdAudioTest(unittest.TestCase):
         self.assertEqual(list(self.out.rglob("*.VFS")), [])
         self.assertEqual({path.name for path in cd2.parent.iterdir()}, {"source.bin", "source.cue"})
 
+    def test_zip_overlap_and_bad_parent_fail_before_encoding(self):
+        cd1, _ = prepare_cue(self.root / "first", 1)
+        cd2, _ = prepare_cue(self.root / "second", 2)
+        not_a_dir = self.root / "not-a-dir"
+        not_a_dir.write_text("file", encoding="ascii")
+        with patch.object(cdda.shutil, "which", side_effect=AssertionError("should fail before encoder lookup")):
+            result, error = self.run_extractor(cd1, cd2, "--zip", str(self.out / "cd1" / "PACK.VFS"))
+            self.assertEqual(result, 1)
+            self.assertIn("overlaps a game file", error)
+            result, error = self.run_extractor(cd1, cd2, "--zip", str(not_a_dir / "game.zip"))
+            self.assertEqual(result, 1)
+            self.assertIn("not a directory", error)
+
 
 if __name__ == "__main__":
     unittest.main()

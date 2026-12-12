@@ -4,7 +4,7 @@
 
 本项目将汉堂国际的《炎龙骑士团 2：黄金城传说》和《炎龙骑士团外传：风之纹章》移植到 SDL3。`fd2sdl` 和 `fdpssdl` 是两个独立程序，直接读取玩家自备的原版数据。发行包不含原版游戏文件。
 
-《黄金城传说》已提供桌面、Android 和浏览器版本。《风之纹章》可从源码构建桌面、Android、iOS 和浏览器版。iOS 已在 iPhone 模拟器运行，真机运行与完整游戏流程仍待验收。[FD2SDL 更新日志](CHANGELOG.md) · [FDPSSDL 更新日志](CHANGELOG-fdps.md)
+《黄金城传说》已提供桌面、Android 和浏览器版本。《风之纹章》可从源码构建桌面、Android、iOS 和浏览器版。本次开发版已在 Windows 逐关验证 30 关的胜负和战后交接。移动端以模拟器为验收范围。[首次发布计划](docs/plans/fdpssdl-0.1.0.md) · [FD2SDL 更新日志](CHANGELOG.md) · [FDPSSDL 更新日志](CHANGELOG-fdps.md)
 
 ## 使用方法
 

@@ -73,20 +73,15 @@ typedef enum {
 /* 读取首件已装备武器的射程。仅在返回 OK 时写入 range。 */
 fdps_weapon_range_status fdps_resume_weapon_range(const fdps_disc *disc, const fdps_saved_unit *unit,
                                                  fdps_weapon_range *range);
-/* 核验武器槽和职业资格，一次提交装备位和派生属性。 */
-bool fdps_resume_equip_weapon(const fdps_disc *disc, fdps_saved_unit *unit, unsigned slot);
 /* 重新计算装备与状态修正后的属性。失败保留单位。 */
 bool fdps_resume_refresh_combat_stats(const fdps_disc *disc, fdps_saved_unit *unit);
 /* 共用一个装备表重算候选记录。失败时由调用方丢弃这些候选。 */
 bool fdps_resume_refresh_combat_stats_batch(const fdps_disc *disc, fdps_saved_unit *units, unsigned count);
-/* 自定义升级使用图标对应行的五项成长下限。失败保留单位。 */
 unsigned fdps_resume_level_limit(unsigned icon);
-bool fdps_resume_grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool learn_spells,
-                            fd_growth_mode mode);
 bool fdps_resume_field_experience(const fdps_disc *disc, fdps_saved_unit *unit, unsigned amount, uint32_t *random,
                                   fd_growth_mode mode, uint8_t *balance);
 bool fdps_resume_sync_victory(const fdps_disc *disc, fdps_active_snapshot *snapshot);
-bool fdps_resume_enemy_reward(const fdps_disc *disc, unsigned icon, unsigned *reward);
+bool fdps_resume_enemy_reward(const fdps_disc *disc, unsigned stage, unsigned icon, unsigned *reward);
 typedef struct {
     int16_t power;
     uint8_t hit_chance, range, area, mp_cost, side_mode;
@@ -102,7 +97,7 @@ typedef struct {
 bool fdps_resume_read_items(const fdps_disc *disc, const fdps_saved_unit *unit,
                             fdps_item_parameters parameters[FDPS_SAVED_ITEM_SLOTS]);
 enum { FDPS_SHOP_ITEM, FDPS_SHOP_WEAPON, FDPS_SHOP_HIDDEN, FDPS_SHOP_COUNT,
-       FDPS_VILLAGE_CHURCH = FDPS_SHOP_COUNT, FDPS_SHOP_OFFER_CAPACITY = 12 };
+       FDPS_VILLAGE_CHURCH = FDPS_SHOP_COUNT, FDPS_VILLAGE_TAVERN, FDPS_SHOP_OFFER_CAPACITY = 12 };
 typedef struct {
     unsigned count;
     uint8_t ids[FDPS_SHOP_OFFER_CAPACITY];
@@ -119,6 +114,7 @@ typedef struct {
 } fdps_village_equipment;
 bool fdps_resume_village_equipment(const fdps_disc *disc, const fdps_saved_unit *unit,
                                    const fdps_item_parameters *item, fdps_village_equipment *preview);
+bool fdps_resume_equip_item(const fdps_disc *disc, fdps_saved_unit *unit, unsigned slot, bool *equipped);
 /* 从安装表投影活动单位和名册记录。两个输出全部成功后才写回。 */
 bool fdps_resume_project_promotion(const fdps_disc *disc, unsigned slot,
                                    const fdps_saved_unit before[2], fdps_saved_unit after[2]);
@@ -135,6 +131,9 @@ fdps_resume_pending *fdps_resume_begin(fdps_disc *disc, const char *path, int *t
 
 /* 复制内存快照并准备场景，沿用相同的确认、取消和换盘重试流程。失败保留 target_disc。 */
 fdps_resume_pending *fdps_resume_begin_active(fdps_disc *disc, const fdps_active_snapshot *snapshot, int *target_disc);
+
+/* sub_30CC0 @0x30cc0 在进入战场和离村时共用关号对应的盘号。 */
+int fdps_stage_disc(unsigned stage);
 
 /* 为待读快照选择目标盘目录，保留当前场景。确认时核验，失败后保留选择供重试。 */
 bool fdps_resume_select_directory(fdps_resume_pending *pending, const char *directory);
@@ -170,6 +169,7 @@ bool fdps_resume_load_icon_map(const fdps_disc *disc, unsigned stage, const uint
 bool fdps_resume_set_terrain_state(fdps_resume_state *scene, const fdps_disc *disc, unsigned index, uint8_t value);
 /* 查询应用存档状态后的图块属性，返回值借用图层。图层以外返回 NULL。 */
 const fdps_tile_attribute *fdps_resume_attribute_at(const fdps_resume_layer *layer, unsigned x, unsigned y);
+fdps_saved_cell fdps_resume_field_cursor(const fdps_resume_state *state);
 /* 读取格内的地形攻防百分比，失败保留输出。 */
 bool fdps_resume_terrain_modifiers(const fdps_resume_state *state, fdps_saved_cell cell,
                                    int32_t *attack, int32_t *defense);
@@ -178,6 +178,9 @@ const fdps_tile_preview *fdps_resume_tile_at(const fdps_resume_state *state, uns
 /* 按活动单位顺序借用图标预览。 */
 const fdps_tile_preview *fdps_resume_icon_at(const fdps_resume_state *state, unsigned actor);
 const fdps_saved_unit *fdps_resume_actor_at(const fdps_resume_state *state, unsigned x, unsigned y);
+/* sub_13670 从行动者下一格起按距离收集在场单位，沿射线经过异阵营时继续向前。 */
+unsigned fdps_resume_ray_targets(const fdps_resume_state *state, fdps_saved_cell origin, fdps_saved_cell adjacent,
+                                 unsigned distance, bool enemies, uint8_t targets[FDPS_SAVE_ACTOR_CAPACITY]);
 void fdps_resume_close(fdps_resume_state *state);
 
 /* 核验手工槽及目标关卡的安装资源，再交接盘片和持久角色区。失败保留旧盘和 prepared。 */

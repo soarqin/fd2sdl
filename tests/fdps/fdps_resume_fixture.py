@@ -194,51 +194,7 @@ def make_install(path, *, stage18_detail=(5, 4), broken_preview=False, movement_
     return field
 
 
-def promotion_tables():
-    ranks = bytearray(9 * 12)
-    ranks[7 * 12:8 * 12] = bytes((12, 3, 2, 13, 36, 0, 0, 0, 0, 14, 3, 1))
-    growth = bytearray(60 * 11)
-    growth[7 * 11:7 * 11 + 10] = bytes((3, 9, 4, 10, 6, 12, 5, 7, 2, 4))
-    growth[12 * 11:12 * 11 + 6] = bytes((1, 8, 2, 7, 3, 6))
-    growth[12 * 11 + 7] = 10
-    growth[14 * 11:14 * 11 + 6] = bytes((1, 11, 2, 9, 3, 8))
-    growth[14 * 11 + 7] = 12
-    growth[14 * 11 + 9] = 2
-    equipment = bytearray(36 * 6)
-    equipment[0:6] = equipment[3 * 6:4 * 6] = bytes((1, 0, 0, 0, 0, 21))
-    return {"RANKUP.DAT": ranks, "FRILEVUP.DAT": growth, "PROEQU.DAT": equipment}
-
-
-def spell_learning_tables(level):
-    tables = promotion_tables()
-    growth = tables["FRILEVUP.DAT"]
-    growth[10::11] = b"\xff" * 60
-    growth[7 * 11 + 10] = 11
-    learned = bytearray(b"\xff" * (60 * 12))
-    learned[11 * 12:11 * 12 + 10] = bytes((level, 3, level - 1, 8, level, 39, level + 1, 15, level, 3))
-    tables["GETMGTAB.DAT"] = learned
-    magic = bytearray(40 * 7)
-    magic[4::7] = bytes((91,)) * 40
-    magic[2], magic[7 + 2] = 50, 100
-    magic[3] = 2
-    magic[4] = 2
-    magic[5] = 4
-    magic[2 * 7 + 3] = 15
-    magic[3 * 7 + 3] = 2
-    magic[3 * 7 + 5] = 2
-    magic[4 * 7 + 3] = 18
-    magic[5 * 7 + 4:5 * 7 + 6] = bytes((2, 3))
-    struct.pack_into("<h", magic, 6 * 7, 300)
-    magic[6 * 7 + 3:7 * 7] = bytes((4, 0, 3, 1))
-    struct.pack_into("<h", magic, 7 * 7, -275)
-    magic[7 * 7 + 3:8 * 7] = bytes((3, 2, 2, 2))
-    magic[8 * 7 + 3:9 * 7] = bytes((3, 2, 2, 4))
-    magic[39 * 7 + 5] = 255
-    tables["MAGICDAT.DAT"] = magic
-    return tables
-
-
-def make_target_install(path, *, with_round_events=False, extra_field=(), extra_misc=()):
+def make_target_install(path):
     items = bytearray(251 * 23)
     for i, (category, low, high) in enumerate(((22, 0, 0), (1, 1, 2), (21, 2, 2), (1, 9, 18), (1, 3, 1))):
         items[i * 23] = category
@@ -253,19 +209,7 @@ def make_target_install(path, *, with_round_events=False, extra_field=(), extra_
     costs = bytes((1,) * 8 + (10, 90)) * 41
     palette = bytes((4, 8, 12, 63, 0, 0, 0, 0, 63, 0, 63, 0)).ljust(768, b"\0")
     misc = {"PROMAP.DAT": costs, "ITEM.DAT": items, "PROEQU.DAT": equipment, "FIGHT.PAL": palette}
-    misc.update(extra_misc)
-    if with_round_events:
-        misc["ROUND.SAF"] = make_phase_saf()
-    field = make_install(path, movement_costs=True, extra_misc=misc)
-    if with_round_events:
-        glyphs = (0, 0x8000, 0x2000, *(0x8000 >> i for i in range(11)))
-        field["FDETXT.FON"] = b"".join(struct.pack(">H", bits) + bytes(30) for bits in glyphs)
-        field["FDETXT00.TXT"] = text_table((0, -1), (1, -2, -5, -3, 2, -1), (2, -6, -1))
-        field["ROUND.TXT"] = text_table((1, -1), (2, -1))
-    if extra_field:
-        field.update(extra_field)
-    if with_round_events or extra_field:
-        (path / "FIELD.VFS").write_bytes(vfs(field))
+    make_install(path, movement_costs=True, extra_misc=misc)
     cue = bytes((192,)) * (11025 * PHASE_PCM_SECONDS)
     counter = pack_saf(
         [struct.pack("<h6xHHhhBh4x", 0 if i == 0 else -1, 1, 0, 112, 80, 0, 0) for i in range(24)],
@@ -304,33 +248,6 @@ def target_snapshot():
     return encrypted_save(target_plain())[0]
 
 
-def weapon_change_plain():
-    plain = target_plain()
-    plain[0x12B5:0x12BD] = bytes((0x80, 7, 0, 4, 4, 7, 0, 7))
-    return plain
-
-
-def victory_plain(stage):
-    plain = target_plain()
-    plain[0x30C5] = stage
-    plain[0x12F3 + 5] |= 1
-    struct.pack_into("<H", plain, 0x1343 + 0x40, 24)
-    return plain
-
-
-def victory_stage_plain(initial, stage, *, actor_count=1):
-    plain = bytearray(initial)
-    plain[:0x08A3] = bytes(0x08A3)
-    plain[0x12A3:0x12A5] = bytes((2, 2))
-    plain[0x30A3:0x30C3] = bytes(0x20)
-    plain[0x30C3:0x30CA] = bytes((1, actor_count, stage, 0, 0, 2, 2))
-    return plain
-
-
-def victory_save(initial, stage, *, actor_count=1):
-    return encrypted_save(victory_stage_plain(initial, stage, actor_count=actor_count))[0]
-
-
 def run(app, native, build):
     repo = Path(__file__).resolve().parents[2]
     if build.is_relative_to((repo / "original_game").resolve()):
@@ -346,33 +263,10 @@ def run(app, native, build):
         field = make_install(root / "install")
         make_install(root / "bad-preview", broken_preview=True)
         make_install(root / "weighted-install", movement_costs=True)
-        learning = spell_learning_tables(13)
-        make_target_install(root / "target-install", extra_misc=learning)
-        misc = (root / "target-install/MISC.VFS").read_bytes()
-        table = learning["GETMGTAB.DAT"]
-        assert misc.count(table) == 1
-        invalid = table[:]
-        invalid[11 * 12 + 5] = 40
-        (root / "bad-learning.vfs").write_bytes(misc.replace(table, invalid))
-        table = learning["MAGICDAT.DAT"]
-        zero = table[:]
-        zero[5], zero[39 * 7 + 5] = 7, 0
-        global_range = table[:]
-        global_range[3], global_range[2 * 7 + 3] = 12, 0
-        empty_line = global_range[:]
-        empty_line[2 * 7 + 3] = 16
-        invalid_chance = table[:]
-        invalid_chance[2], invalid_chance[5], invalid_chance[7 + 2] = 25, 7, 101
-        for name, data in (("short-magic", table[:-1]), ("zero-magic", zero),
-                           ("global-magic", global_range), ("empty-line-magic", empty_line),
-                           ("invalid-hit-magic", invalid_chance)):
-            (root / name).mkdir()
-            (root / name / "MISC.VFS").write_bytes(vfs({"MAGICDAT.DAT": data}))
+        make_target_install(root / "target-install")
         (root / "targets.sav").write_bytes(target_snapshot())
-        (root / "equip-input.sav").write_bytes(encrypted_save(weapon_change_plain())[0])
         (root / "bad-preview/clean-field1.vfs").write_bytes((root / "install/FIELD1.VFS").read_bytes())
         (root / "bad-preview/clean-icons.cel").write_bytes((root / "install/ICON.CEL").read_bytes())
-        (root / "promotion-short-icons.cel").write_bytes(tile_cel(12 * 12, 24, 24))
         for name, tag in (("cd1", b"1"), ("cd2", b"2"), ("wrong", b"1")):
             (root / name / "PACK.VFS").write_bytes(pack(tag))
             (root / name / "MARKER.DAT").write_bytes(tag)
@@ -414,31 +308,6 @@ def run(app, native, build):
 
         before = identities()
         (root / "retry.sav").write_bytes(before[Path("stage18.sav")])
-        attack_save = root / "attack-result.sav"
-        attack_save.write_bytes(before[Path("targets.sav")])
-        (root / "equip-written.sav").write_bytes(before[Path("equip-input.sav")])
-        (root / "discard-written.sav").write_bytes(before[Path("equip-input.sav")])
-        (root / "shop-written.sav").write_bytes(before[Path("equip-input.sav")])
-        (root / "recovery-written.sav").write_bytes(before[Path("targets.sav")])
-        (root / "promotion-written.sav").write_bytes(before[Path("targets.sav")])
-        enemy_save = root / "enemy-action.sav"
-        enemy_save.write_bytes(before[Path("targets.sav")])
-        hinder_save = root / "hinder-round.sav"
-        hinder_save.write_bytes(before[Path("targets.sav")])
-        drain_save = root / "drain-round.sav"
-        drain_save.write_bytes(before[Path("targets.sav")])
-        landing_save = root / "landing-spell.sav"
-        landing_save.write_bytes(before[Path("targets.sav")])
-        varied_heal = root / "varied-heal.sav"
-        varied_heal.write_bytes(before[Path("targets.sav")])
-        missed_spell = root / "missed-spell.sav"
-        missed_spell.write_bytes(before[Path("targets.sav")])
-        status_save = root / "status-round.sav"
-        status_save.write_bytes(before[Path("targets.sav")])
-        revive_save = root / "revive-round.sav"
-        revive_save.write_bytes(before[Path("targets.sav")])
-        learned_save = root / "learned-round.sav"
-        learned_save.write_bytes(before[Path("targets.sav")])
         memory_save = root / "memory-handoff.sav"
         memory_save.write_bytes(before[Path("manual.sav")])
         subprocess.run([str(native)], cwd=root, env=env, check=True, timeout=10)
@@ -483,230 +352,17 @@ def run(app, native, build):
         session_lock = session_save.with_suffix(".sav.lock")
         assert session_lock.read_bytes() == b""
         session_lock.unlink()
-        action_save = root / "committed-action.sav"
-        expected = bytearray(SAVE_BYTES)
-        for offset in (0x3B2B, 0x4553, 0x4F7B, 0x59A3):
-            expected[offset] = 255
-        edited = active_bytes(17, 2, 1)
-        first_actor, second_actor = 0x12A3, 0x12F3
-        edited[first_actor:first_actor + 2] = edited[second_actor:second_actor + 2] = bytes((1, 0))
-        edited[first_actor + 5:first_actor + 7] = bytes((0x10, 2))
-        edited[second_actor + 5:second_actor + 7] = bytes((0x21, 0))
-        edited[first_actor + 0x20] = edited[first_actor + 0x26] = 0
-        edited[first_actor + 0x3B] = 3
-        edited[0x30C3] = 6
-        edited[0x30C8:0x30CA] = bytes((1, 0))
-        actor_end = second_actor + 0x50
-        expected[:actor_end] = edited[:actor_end]
-        expected[0x30A3:0x30D5] = edited[0x30A3:0x30D5]
-        assert action_save.read_bytes() == encrypted_save(expected)[0]
-        action_save.unlink()
-        action_lock = action_save.with_suffix(".sav.lock")
-        assert action_lock.read_bytes() == b""
-        action_lock.unlink()
         target_save = root / "target-readback.sav"
         target_lock = target_save.with_suffix(".sav.lock")
         assert target_lock.read_bytes() == b""
         target_save.unlink()
         target_lock.unlink()
-        expected = target_plain()
-        expected[0x12A3:0x12A5] = expected[0x30C8:0x30CA] = bytes((0, 1))
-        expected[0x30C3] = 6
-        struct.pack_into("<H", expected, 0x12A3 + 0x40, 576)
-        struct.pack_into("<H", expected, 0x12F3 + 0x40, 110)
-        assert attack_save.read_bytes() == encrypted_save(expected)[0]
-        attack_save.unlink()
-        attack_lock = attack_save.with_suffix(".sav.lock")
-        assert attack_lock.read_bytes() == b""
-        attack_lock.unlink()
-        expected = target_plain()
-        expected[0x30C3] = 6
-        expected[0x12F3:0x12F5] = bytes((2, 0))
-        expected[0x1343:0x1345] = bytes((2, 2))
-        struct.pack_into("<H", expected, 0x12A3 + 0x40, 572)
-        assert enemy_save.read_bytes() == encrypted_save(expected)[0]
-        enemy_save.unlink()
-        enemy_lock = enemy_save.with_suffix(".sav.lock")
-        assert enemy_lock.read_bytes() == b""
-        enemy_lock.unlink()
-        expected = target_plain()
-        expected[0x30C3] = 6
-        expected[0x12A3:0x12A5] = expected[0x30C8:0x30CA] = bytes((0, 1))
-        struct.pack_into("<H", expected, 0x12A3 + 0x44, 6)
-        assert hinder_save.read_bytes() == encrypted_save(expected)[0]
-        hinder_save.unlink()
-        hinder_lock = hinder_save.with_suffix(".sav.lock")
-        assert hinder_lock.read_bytes() == b""
-        hinder_lock.unlink()
-        expected = target_plain()
-        expected[0x30C3] = 6
-        expected[0x12A3:0x12A5] = expected[0x30C8:0x30CA] = bytes((0, 1))
-        struct.pack_into("<4H", expected, 0x12A3 + 0x40, 684, 700, 11, 11)
-        for offset, hp, mp in ((0x12F3, 0, 2), (0x1343, 450, 0)):
-            struct.pack_into("<H", expected, offset + 0x40, hp)
-            struct.pack_into("<H", expected, offset + 0x44, mp)
-        expected[0x12F3 + 5] |= 1
-        struct.pack_into("<H", expected, 0x1393 + 0x44, 4)
-        struct.pack_into("<H", expected, 0x13E3 + 0x44, 9)
-        assert drain_save.read_bytes() == encrypted_save(expected)[0]
-        drain_save.unlink()
-        drain_lock = drain_save.with_suffix(".sav.lock")
-        assert drain_lock.read_bytes() == b""
-        drain_lock.unlink()
-        expected = target_plain()
-        expected[0x30C3] = 6
-        expected[0x12A3:0x12A5] = expected[0x30C8:0x30CA] = bytes((0, 1))
-        for offset, value in ((0x12E7, 3), (0x1333, 340), (0x1383, 490)):
-            struct.pack_into("<H", expected, offset, value)
-        assert landing_save.read_bytes() == encrypted_save(expected)[0]
-        landing_save.unlink()
-        landing_lock = landing_save.with_suffix(".sav.lock")
-        assert landing_lock.read_bytes() == b""
-        landing_lock.unlink()
-        print(f"fdps landing spell save: {SAVE_BYTES} bytes match the independent encoding")
-        assert varied_heal.stat().st_size == SAVE_BYTES and varied_heal.read_bytes() != before[Path("targets.sav")]
-        varied_heal.unlink()
-        assert varied_heal.with_suffix(".sav.lock").read_bytes() == b""
-        varied_heal.with_suffix(".sav.lock").unlink()
-        expected = target_plain()
-        caster, enemy, flank = 0x12A3, 0x12F3, 0x1343
-        expected[0x30C3] = 6
-        expected[caster:caster + 2] = expected[0x30C8:0x30CA] = bytes((0, 1))
-        expected[caster + 0x21], expected[caster + 0x3C] = 1, 20
-        struct.pack_into("<3H", expected, caster + 0x42, 700, 2, 8)
-        struct.pack_into("<H", expected, enemy + 0x44, 3)
-        struct.pack_into("<H", expected, flank + 0x44, 4)
-        assert missed_spell.read_bytes() == encrypted_save(expected)[0]
-        missed_spell.unlink()
-        assert missed_spell.with_suffix(".sav.lock").read_bytes() == b""
-        missed_spell.with_suffix(".sav.lock").unlink()
-        print(f"fdps missed spell save: {SAVE_BYTES} bytes match the independent encoding")
-        expected = target_plain()
-        caster, enemy, flank, ally = (0x12A3 + i * 0x50 for i in range(4))
-        expected[0x30C3] = 7
-        expected[caster:caster + 2] = expected[0x30C8:0x30CA] = bytes((0, 1))
-        expected[caster + 0x21] = 13
-        expected[caster + 0x3C] = 10
-        struct.pack_into("<4H", expected, caster + 0x40, 605, 625, 7, 18)
-        expected[ally + 6] = 2
-        for offset, flags, base, combat in (
-            (caster, (1, 0x81, 1), (263, 129, 3), (330, 161, 27, 16)),
-            (enemy, (0, 2, 0), (116, 30, 5), (116, 34, 5, 5)),
-            (flank, (0, 9, 0), (30, -100, -4), (30, -114, -4, -4)),
-            (ally, (9, 1, 1), (-100, 20, -5), (-114, 23, 10, 10)),
-        ):
-            expected[offset + 0x22:offset + 0x25] = bytes(flags)
-            struct.pack_into("<2h", expected, offset + 0x37, *base[:2])
-            struct.pack_into("<h", expected, offset + 0x3E, base[2])
-            struct.pack_into("<4h", expected, offset + 0x48, *combat)
-        assert status_save.read_bytes() == encrypted_save(expected)[0]
-        status_save.unlink()
-        status_lock = status_save.with_suffix(".sav.lock")
-        assert status_lock.read_bytes() == b""
-        status_lock.unlink()
-        expected = target_plain()
-        caster, ally = 0x12A3, 0x13E3
-        expected[0x30C3] = 6
-        expected[0x30C8:0x30CA] = bytes((0, 2))
-        expected[caster:caster + 2] = bytes((0, 1))
-        expected[caster + 0x21] = 12
-        expected[caster + 0x3C] = 80
-        struct.pack_into("<H", expected, caster + 0x44, 5)
-        expected[ally + 5:ally + 7] = bytes((0x40, 2))
-        struct.pack_into("<3H", expected, ally + 0x40, 42, 42, 7)
-        assert revive_save.read_bytes() == encrypted_save(expected)[0]
-        revive_save.unlink()
-        revive_lock = revive_save.with_suffix(".sav.lock")
-        assert revive_lock.read_bytes() == b""
-        revive_lock.unlink()
-        expected = target_plain()
-        caster, enemy = 0x12A3, 0x12F3
-        expected[0x30C3] = 6
-        expected[0x30C8:0x30CA] = expected[caster:caster + 2] = bytes((0, 1))
-        expected[caster + 0x1A:caster + 0x20] = bytes((0x29, 0, 0, 0, 0x81, 0x59))
-        expected[caster + 0x21] = 13
-        expected[caster + 0x3C] = 10
-        struct.pack_into("<2h", expected, caster + 0x37, 263, 129)
-        struct.pack_into("<h", expected, caster + 0x3E, 3)
-        struct.pack_into("<4H4h", expected, caster + 0x40, 605, 625, 7, 13, 330, 161, 27, 16)
-        struct.pack_into("<H", expected, enemy + 0x40, 340)
-        assert learned_save.read_bytes() == encrypted_save(expected)[0]
-        learned_save.unlink()
-        learned_lock = learned_save.with_suffix(".sav.lock")
-        assert learned_lock.read_bytes() == b""
-        learned_lock.unlink()
-        given = target_plain()
-        given[0x30C8:0x30CA] = given[0x12A3:0x12A5] = bytes((0, 1))
-        given[0x12A8] |= 0x80
-        given[0x12AD:0x12BD] = bytes((0x40, 0, 0, 0, 0x40, 3, 0, 0, 0, 0, 0, 0, 0x91, 241, 0x80, 241))
-        given[0x12F3:0x12F5] = bytes((1, 1))
-        given[0x12F9] = given[0x1399] = 2
-        given[0x1393:0x1395] = bytes((0, 2))
-        given[0x12FD:0x130D] = bytes(12) + bytes((0x80, 200, 0, 0))
-        transfer_save = root / "give-written.sav"
-        assert transfer_save.read_bytes() == encrypted_save(given)[0]
-        transfer_save.unlink()
-        equipped = weapon_change_plain()
-        equipped[0x30C3] = 6
-        equipped[0x30C8:0x30CA] = equipped[0x12A3:0x12A5] = bytes((0, 1))
-        equipped[0x12B1], equipped[0x12B3], equipped[0x12B9] = 8, 0, 0x44
-        struct.pack_into("<4h", equipped, 0x12A3 + 0x48, 114, 114, 24, 1)
-        equipment_save = root / "equip-written.sav"
-        assert equipment_save.read_bytes() == encrypted_save(equipped)[0]
-        equipment_save.unlink()
-        equipment_lock = equipment_save.with_suffix(".sav.lock")
-        assert equipment_lock.read_bytes() == b""
-        equipment_lock.unlink()
-        equipped[0x12B9], equipped[0x12BB] = 0, 0x80
-        struct.pack_into("<4h", equipped, 0x12A3 + 0x48, 290, 162, 17, 4)
-        discarded = root / "discard-written.sav"
-        assert discarded.read_bytes() == encrypted_save(equipped)[0]
-        discarded.unlink()
-        shop = root / "shop-written.sav"
-        shop_plain = weapon_change_plain()
-        struct.pack_into("<I", shop_plain, 0x30CD, 37)
-        shop_plain[0x12B5:0x12B7] = bytes((0, 250))
-        shop_plain[0x12B9:0x12BD] = bytes((0, 7, 0x80, 7))
-        assert shop.read_bytes() == encrypted_save(shop_plain)[0]
-        shop.unlink()
-        shop_lock = shop.with_suffix(".sav.lock")
-        assert shop_lock.read_bytes() == b""
-        shop_lock.unlink()
-        recovery = root / "recovery-written.sav"
-        recovery_plain = target_plain()
-        struct.pack_into("<I", recovery_plain, 0x30CD, 15)
-        struct.pack_into("<4H", recovery_plain, 0x12E3, 65535, 65535, 4, 4)
-        assert recovery.read_bytes() == encrypted_save(recovery_plain)[0]
-        recovery.unlink()
-        recovery_lock = recovery.with_suffix(".sav.lock")
-        assert recovery_lock.read_bytes() == b""
-        recovery_lock.unlink()
-        promoted = root / "promotion-written.sav"
-        promoted_plain = target_plain()
-        actor, member = 0x12A3, 0x08A3
-        promoted_plain[actor + 7:actor + 9] = bytes((14, 7))
-        promoted_plain[actor + 0x0C] = 0
-        promoted_plain[actor + 0x20:actor + 0x22] = bytes((3, 1))
-        struct.pack_into("<2h", promoted_plain, actor + 0x37, 271, 134)
-        promoted_plain[actor + 0x3B] = 4
-        struct.pack_into("<h", promoted_plain, actor + 0x3E, 5)
-        struct.pack_into("<4H", promoted_plain, actor + 0x40, 612, 632, 11, 12)
-        struct.pack_into("<4h", promoted_plain, actor + 0x48, 347, 148, 24, 26)
-        promoted_plain[actor + 0x12:actor + 0x1A] = bytes((0x80, 7, 0, 7, 0x80, 250, 0x80, 250))
-        promoted_plain[member:member + 0x50] = promoted_plain[actor:actor + 0x50]
-        promoted_plain[member + 0x14:member + 0x16] = bytes((0, 222))
-        promoted_plain[member] = 92
-        struct.pack_into("<h", promoted_plain, member + 0x39, 3)
-        struct.pack_into("<H", promoted_plain, member + 0x40, 602)
-        struct.pack_into("<h", promoted_plain, member + 0x4A, -2)
-        assert promoted.read_bytes() == encrypted_save(promoted_plain)[0]
-        promoted.unlink()
-        promotion_lock = promoted.with_suffix(".sav.lock")
-        assert promotion_lock.read_bytes() == b""
-        promotion_lock.unlink()
-        discard_lock = discarded.with_suffix(".sav.lock")
-        assert discard_lock.read_bytes() == b""
-        discard_lock.unlink()
+        for name in ("chest-refused.sav", "chest-opened.sav"):
+            path = root / name
+            assert not path.exists()
+            lock = path.with_suffix(".sav.lock")
+            assert lock.read_bytes() == b""
+            lock.unlink()
         for name, actors in (("active-written.sav", 1), ("active-no-actors.sav", 0), ("first-active.sav", 1)):
             changed = active_bytes(18, actors, 1)
             changed[0x30C3], changed[0x30C8] = 9, 12

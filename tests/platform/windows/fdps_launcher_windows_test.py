@@ -13,9 +13,27 @@ from PIL import Image, ImageChops
 from launcher_windows_test import ROOT, check_glyphs, select_path, setup_glyphs
 from fd2_app_mix_capture import fact
 from fd2_windows_job import owned_job_required
-from fdps_window_support import background_click, check_fmv_audio_source, skip_opening
+from fdps_window_support import background_click, capture_series, check_fmv_audio_source, skip_opening
 from original_resources import ASSET_SUFFIXES, verify
 from run_original_comparison import Capture, driver_call, running
+
+
+def read_title_frame(series, deadline):
+    with (series / "frames.jsonl").open("rb") as index:
+        while time.monotonic() < deadline:
+            start = index.tell()
+            line = index.readline()
+            if not line.endswith(b"\n"):
+                index.seek(start)
+                time.sleep(.02)
+                continue
+            row = json.loads(line)
+            with Image.open(series / row["file"]) as source:
+                image = source.convert("RGB")
+            assert image.size == (960, 720), image.size
+            if image.getextrema()[0] == (255, 255) and image.getcolors(7) is None:
+                return row, image
+    return None
 
 
 def run(app, driver, artifacts, install, cd1, cd2):
@@ -33,7 +51,7 @@ def run(app, driver, artifacts, install, cd1, cd2):
     save = work / "FDE.SAV"
     font = setup_glyphs()
     report = {"candidate": fact(app), "checkpoints": [], "keys": [], "clicks": [], "picker": [],
-              "processes": [], "passed": False}
+              "processes": [], "title_captures": {}, "passed": False}
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("FDPSSDL_")}
     env.update(FDPSSDL_SAVE_PATH=str(save), FDPSSDL_TEST_AUDIO_QUIET="1", SDL_AUDIO_DRIVER="dummy",
                SDL_LOGGING="audio=debug,app=trace", SDL_PREFERRED_LOCALES="zh_CN")
@@ -76,6 +94,26 @@ void main() { pixel = vec4(1, texture(Texture, uv).gb, 1); }
 
     def controls_for(process):
         return Capture(driver, process, work, report["keys"], startup_skip=False)
+
+    def title_frame(controls, name, log, *, log_offset=0):
+        # 标题换窗口后只开一次 WGC 会话，保留交接时可能出现的空白帧。
+        deadline = time.monotonic() + 8
+        with log.open("rb") as stream:
+            while True:
+                stream.seek(log_offset)
+                if b"FDPS CD source CD1/02 " in stream.read():
+                    break
+                if time.monotonic() >= deadline or controls.process.poll() is not None:
+                    raise AssertionError((name, "Title did not start the CD1 music", log))
+                time.sleep(.05)
+        time.sleep(.7)  # 等窗口调整到游戏尺寸。
+        record = report["title_captures"][name] = {}
+        with capture_series(controls, name, record, size=(960, 720), max_ms=10000) as series:
+            match = read_title_frame(series, time.monotonic() + 4)
+        assert match, (name, "No nonblank GLSL title frame", series)
+        row, image = match
+        report["checkpoints"].append({"file": f"{series.name}/{row['file']}", "size": image.size, "labels": []})
+        return image
 
     def keys(controls, *names):
         for name in names:
@@ -144,18 +182,15 @@ void main() { pixel = vec4(1, texture(Texture, uv).gb, 1); }
             keys(controls, "TAB", "TAB", "ENTER")
             log = work / "game.log"
             skip_opening(controls, log)
-            # 标题淡入后才接收选项键。采集一张已显示的标题帧再发送改绑键。
-            time.sleep(.7)
-            title = frame(process, "title", size=(960, 720))
-            assert title.getextrema()[0] == (255, 255), "GLSL did not reach the title"
+            title = title_frame(controls, "title", log)
             keys(controls, "A")
             selected = frame(process, "mapped-down", size=(960, 720))
             assert ImageChops.difference(title, selected).getbbox()
             keys(controls, "F5")
             frame(process, "f5", (206, 93, "路径"), (465, 27, "自定义节奏与规则"))
+            log_offset = log.stat().st_size
             background_click(driver, process, report, 688, 506)
-            reopened = frame(process, "title-after-f5", size=(960, 720))
-            assert reopened.getextrema()[0] == (255, 255)
+            title_frame(controls, "title-after-f5", log, log_offset=log_offset)
             report["intro_audio"] = check_fmv_audio_source(log, cd1 / "FD1.AUD")
             assert f"CD1/02 " in log.read_text(encoding="utf-8", errors="replace")
         assert not save.exists() and config.read_bytes() == saved
@@ -171,8 +206,7 @@ void main() { pixel = vec4(1, texture(Texture, uv).gb, 1); }
                 keys(controls, "TAB", "ENTER")
                 log = work / "game-zip.log"
                 skip_opening(controls, log, timeout=22)
-                time.sleep(.7)
-                zipped_title = frame(process, "zip-title", size=(960, 720))
+                zipped_title = title_frame(controls, "zip-title", log)
                 report["zip_title_peak_working_set"] = int(subprocess.check_output(
                     ["powershell.exe", "-NoProfile", "-Command", f"(Get-Process -Id {process.pid}).PeakWorkingSet64"],
                     timeout=8))
@@ -191,8 +225,7 @@ void main() { pixel = vec4(1, texture(Texture, uv).gb, 1); }
                     log = work / "zip-continue.log"
                     controls = controls_for(process)
                     skip_opening(controls, log, timeout=22)
-                    time.sleep(.7)
-                    frame(process, "zip-continue-title", size=(960, 720))
+                    title_frame(controls, "zip-continue-title", log)
                     keys(controls, "A", "A", "ENTER")
                     deadline = time.monotonic() + 12
                     while "FDPS CD source CD2/07 " not in log.read_text(encoding="utf-8"):

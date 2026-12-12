@@ -11,6 +11,7 @@
 #include "static_ids.h"
 
 typedef struct { int8_t x, y; } fdps_cursor_offset;
+typedef struct { uint8_t ticks, y; int8_t dy; uint8_t pose, inverted; } fdps_inspect_motion;
 #include "fdps_scene.inc"
 #include "fdps_village_scene.inc"
 #include "fdps_motion.inc"
@@ -24,6 +25,7 @@ enum { WORLD_BYTES = WORK_WIDTH * WORK_HEIGHT, VGA_PAGE_BYTES = VGA_W * VGA_H, V
        MESSAGE_BUFFER_SPAN = (MESSAGE_BITMAP_BYTES + 3) / 4 * 4 + 4 };
 typedef enum { WORLD_SCENE, WORLD_DIALOGUE, WORLD_FIELD, WORLD_CONFIRMATION } world_surface;
 enum { LEVEL_WIDTH = 164, LEVEL_HEIGHT = 66 };
+enum { INFORMATION_WIDTH = 209, INFORMATION_HEIGHT = 133, INFORMATION_BYTES = INFORMATION_WIDTH * INFORMATION_HEIGHT };
 enum { MAP_COLUMNS = 14, MAP_ROWS = 9, MAP_TILES = MAP_COLUMNS * MAP_ROWS };
 /* sub_2C330 @0x2c330 在图层入口及动态图块处取时。MAP22 行军确认与 M360 对白的普通格耗时不同，
  * M360 的 (4,4) 在图层开始后约 8.48 ms 取值。连续标志 2 图块约 115 µs 一格。 */
@@ -42,8 +44,8 @@ enum { MEASURED_BACKGROUND_OVERHEAD_US = 1540, MEASURED_GROUND_OVERHEAD_US = 146
        MAP29_ACTED_CEL_US = 345, MAP29_TRANSLUCENT_CEL_US = 410 };
 enum { ICON, FACE, SHADOW, CURSOR, STATUS, MESSAGE, COMMAND, FIELD_HUD, NUMBER, MAP, MAP_BACKGROUND,
        VILLAGE, VILLAGE_SIGN, VILLAGE_ITEM_SHOP, VILLAGE_WEAPON_SHOP, VILLAGE_HIDDEN_SHOP,
-       VILLAGE_CHURCH, VILLAGE_SHOP_WINDOW, VILLAGE_SELECTION, REVIVAL, MANUAL_SAVE, MANUAL_SELECT,
-       INVENTORY, INVENTORY_BAR, INVENTORY_GAUGE, LEVEL, IMAGE_COUNT };
+       VILLAGE_CHURCH, VILLAGE_TAVERN, VILLAGE_SHOP_WINDOW, VILLAGE_SELECTION, REVIVAL, MANUAL_SAVE, MANUAL_LOAD, MANUAL_SELECT,
+       INVENTORY, INVENTORY_BAR, INVENTORY_GAUGE, LEVEL, INFORMATION, IMAGE_COUNT };
 
 typedef struct {
     SDL_IOStream *file;
@@ -67,15 +69,17 @@ struct fdps_opening_scene {
     fdps_saf_palette mix;
     uint8_t field_pages[WORLD_BYTES + MESSAGE_BUFFER_SPAN];
     uint8_t temporary[WORLD_BYTES];
+    uint8_t *duel_viewport;
     uint8_t dialogue_bitmap[MESSAGE_BITMAP_BYTES];
     uint8_t *work;
     uint8_t level_panel[LEVEL_WIDTH * LEVEL_HEIGHT];
     uint8_t *inventory, *inventory_background;
+    uint8_t *information;
     bool spell_scroll_up, spell_scroll_down;
     uint8_t *font;
     size_t font_size;
     fdps_text_run dialogue;
-    fdps_text_run shop_greetings[FDPS_VILLAGE_CHURCH + 1][2];
+    fdps_text_run shop_greetings[FDPS_VILLAGE_TAVERN + 1][2];
     size_t next_word, page_begin, page_end;
     int portrait;
     bool cursor, dialogue_pending, page_visible, dialogue_world_ready, dialogue_bitmap_ready, fixed_portrait;
@@ -181,7 +185,18 @@ void fdps_opening_scene_close(fdps_opening_scene *scene) {
     SDL_free(scene->dialogue.words);
     SDL_free(scene->inventory);
     SDL_free(scene->inventory_background);
+    SDL_free(scene->information);
+    SDL_free(scene->duel_viewport);
     SDL_free(scene);
+}
+
+/* sub_18D60 @0x18d60 离开物理战斗后释放工作页。WIN14 和村落沿用场景，ICON15 会重用此页。 */
+bool fdps_opening_scene_retain_duel(fdps_opening_scene *scene, const uint8_t pixels[VGA_W * VGA_H]) {
+    if (!scene || scene->stage != 14) return true;
+    if (!scene->duel_viewport) scene->duel_viewport = SDL_malloc(VGA_PAGE_BYTES);
+    if (!scene->duel_viewport) return SDL_OutOfMemory();
+    SDL_memcpy(scene->duel_viewport, pixels, VGA_PAGE_BYTES);
+    return true;
 }
 
 static bool measured_landing_raster(unsigned stage) {
@@ -219,8 +234,10 @@ static bool load_map(fdps_opening_scene *scene, const fdps_resume_state *state) 
         scale_y = (int)second[3];
     }
     scene_image images[SCENE_LAYERS] = {0};
+    /* ICON23 平移、ICON28 转向与战场同走 sub_2C330 @0x2c330，地块 CEL 的耗时随视口内容变化。 */
     const bool measure_tiles = ((stage == 29 || stage == 63) && layers == 2 && !in_front) ||
-                               ((stage == 0 || stage == 18 || stage == 64 || measured_landing_raster(stage)) && layers == 1);
+                               ((stage == 0 || stage == 18 || stage == 23 || stage == 27 || stage == 28 || stage == 64 ||
+                                 measured_landing_raster(stage)) && layers == 1);
     for (unsigned i = 0; i < layers; ++i) {
         SDL_snprintf(name, sizeof(name), "M%02u%u.CEL", stage, i);
         if (!load_image(&images[i], scene->disc, &scene->terrain, name)) goto fail;
@@ -252,6 +269,15 @@ static bool load_map(fdps_opening_scene *scene, const fdps_resume_state *state) 
     scene->second_layer_scale_x = scale_x;
     scene->second_layer_scale_y = scale_y;
     scene->second_layer_in_front = in_front;
+    if (stage == 15 && scene->duel_viewport) {
+        /* 原版 WIN14 最后一屏及 ICON15 首次分配的同一堆块：战斗视口起于 (8,5)，行距 368。 */
+        enum { DUEL_STRIDE = 368, DUEL_X = 8, DUEL_Y = 5 };
+        for (unsigned y = 0; y < VGA_H; ++y)
+            SDL_memcpy(scene->field_pages + (y + DUEL_Y) * DUEL_STRIDE + DUEL_X,
+                       scene->duel_viewport + y * VGA_W, VGA_W);
+        SDL_free(scene->duel_viewport);
+        scene->duel_viewport = NULL;
+    }
     scene->stage = (int)stage;
     return true;
 fail:
@@ -259,9 +285,7 @@ fail:
     return false;
 }
 
-bool fdps_opening_scene_dialogue(fdps_opening_scene *scene, unsigned stage, unsigned fragment) {
-    char name[14];
-    SDL_snprintf(name, sizeof(name), "FDETXT%02u.TXT", stage + 1);
+static bool load_field_dialogue(fdps_opening_scene *scene, const char *name, unsigned fragment) {
     fdps_text_run next = {0};
     if (!fdps_text_load_fragment(&next, scene->field.file, &scene->field.index, name, fragment)) return false;
     SDL_free(scene->dialogue.words);
@@ -277,6 +301,21 @@ bool fdps_opening_scene_dialogue(fdps_opening_scene *scene, unsigned stage, unsi
     return true;
 }
 
+bool fdps_opening_scene_dialogue(fdps_opening_scene *scene, unsigned stage, unsigned fragment) {
+    char name[14];
+    SDL_snprintf(name, sizeof(name), "FDETXT%02u.TXT", stage + 1);
+    return load_field_dialogue(scene, name, fragment);
+}
+
+/* sub_262A0 @0x26b09 在调用 sub_1FF60 前指定头像，全部分页都沿用同一个对话框。 */
+bool fdps_opening_scene_item_dialogue(fdps_opening_scene *scene, unsigned fragment, uint8_t portrait) {
+    if (!load_field_dialogue(scene, "FDETXT00.TXT", fragment)) return false;
+    scene->portrait = portrait;
+    scene->fixed_portrait = true;
+    scene->cursor = true;
+    return true;
+}
+
 void fdps_opening_scene_dialogue_context(fdps_opening_scene *scene, uint8_t portrait, bool cursor) {
     scene->portrait = portrait ? portrait : -1;
     scene->cursor = cursor;
@@ -284,25 +323,30 @@ void fdps_opening_scene_dialogue_context(fdps_opening_scene *scene, uint8_t port
 }
 
 /* sub_1D990 @0x1d990 的物品与资金，以及 sub_14AB0 @0x14ab0 的行军共用 FDETXT00.TXT。 */
-bool fdps_opening_scene_common_dialogue(fdps_opening_scene *scene, unsigned fragment, uint8_t portrait,
-                                       const fdps_text_values *values) {
+static bool load_common_dialogue(fdps_opening_scene *scene, unsigned fragment, uint8_t portrait,
+                                 bool show_cursor, const fdps_text_values *values, bool append) {
     fdps_text_dialogue text = {0};
     if (!fdps_text_load_dialogue(&text, scene->field.file, &scene->field.index, "FDETXT00.TXT", fragment, values))
         return false;
     size_t capacity = 0;
     for (unsigned i = 0; i < FDPS_TEXT_RUN_COUNT; ++i) capacity += text.runs[i].count;
+    const size_t prefix = append ? scene->page_end : 0;
+    capacity += prefix;
     uint16_t *words = SDL_malloc(capacity * sizeof(*words));
     if (!words) {
         fdps_text_close_dialogue(&text);
         return SDL_OutOfMemory();
     }
     fdps_text_cursor cursor = {0};
-    size_t count = 0;
+    if (prefix) SDL_memcpy(words, scene->dialogue.words, prefix * sizeof(*words));
+    size_t count = prefix;
     bool ok = true;
     for (fdps_text_token token = fdps_text_dialogue_next(&text, &cursor); token.word != FDPS_TEXT_END;
          token = fdps_text_dialogue_next(&text, &cursor)) {
-        if (count == capacity || token.speaker != FDPS_TEXT_NO_SPEAKER ||
-            (token.word > INT16_MAX && token.word != FDPS_TEXT_LINE)) {
+        /* sub_1FF60 @0x1ff60：单页末尾的分页控制字要求等键，本身不占字格。 */
+        if (count == capacity || (count && words[count - 1] == FDPS_TEXT_PAGE) ||
+            token.speaker != FDPS_TEXT_NO_SPEAKER ||
+            (token.word > INT16_MAX && token.word != FDPS_TEXT_LINE && token.word != FDPS_TEXT_PAGE)) {
             ok = SDL_SetError("Unexpected common dialogue control in fragment %u", fragment);
             break;
         }
@@ -316,14 +360,29 @@ bool fdps_opening_scene_common_dialogue(fdps_opening_scene *scene, unsigned frag
     SDL_free(scene->dialogue.words);
     scene->dialogue = (fdps_text_run){words, count};
     scene->next_word = scene->page_begin = 0;
-    scene->page_end = count;
+    scene->page_end = count && words[count - 1] == FDPS_TEXT_PAGE ? count - 1 : count;
     scene->dialogue_pending = false;
     scene->page_visible = true;
-    scene->dialogue_world_ready = false;
+    if (!append) scene->dialogue_world_ready = false;
     scene->dialogue_bitmap_ready = false;
     scene->portrait = portrait;
-    scene->cursor = false;
+    scene->cursor = show_cursor;
     scene->fixed_portrait = false;
+    return true;
+}
+
+bool fdps_opening_scene_common_dialogue(fdps_opening_scene *scene, unsigned fragment, uint8_t portrait,
+                                       bool show_cursor, const fdps_text_values *values) {
+    return load_common_dialogue(scene, fragment, portrait, show_cursor, values, false);
+}
+
+/* sub_184F0 @0x186b4 将满包提问追加到拾取页，沿用原头像和说话框。 */
+bool fdps_opening_scene_chest_dialogue(fdps_opening_scene *scene, unsigned fragment, uint8_t portrait,
+                                      const fdps_text_values *values, bool append) {
+    if (!load_common_dialogue(scene, fragment, portrait, false, values, append)) return false;
+    scene->dialogue_pending = true;
+    scene->page_visible = false;
+    scene->fixed_portrait = true;
     return true;
 }
 
@@ -497,7 +556,8 @@ static bool draw_tile_layer(fdps_opening_scene *scene, fdps_opening_view view, f
     const fdps_resume_layer *layer = &view.scene->layers[index];
     const fdps_resume_layer *base = &view.scene->layers[0];
     const unsigned image = index ? MAP_BACKGROUND : MAP;
-    const fdps_cel_raster_work *tile_work = scene->stage != 0 || measured_raster ? scene->images[image].tile_work : NULL;
+    const bool timed_tiles = (scene->stage != 0 && scene->stage != 27) || measured_raster;
+    const fdps_cel_raster_work *tile_work = timed_tiles ? scene->images[image].tile_work : NULL;
     const bool animated = !index || scene->second_layer_in_front;
     const bool single_layer = view.scene->layer_count == 1;
     /* 事件 36 的 sub_2C542 首次取时在地图调用后约 13 µs，地图总耗时按同一轮绘制计算。 */
@@ -547,11 +607,17 @@ static bool draw_tile_layer(fdps_opening_scene *scene, fdps_opening_view view, f
             if (tile >= layer->attribute_count) return SDL_SetError("Animated opening tile %u is unavailable", tile);
             unsigned weight = flags & 0x80u ? 16u - layer->attributes[tile].bytes_1_3[0] : 16u;
             bool shaded = false;
-            if (range && !(flags & 0x80u) && cell < (size_t)base->width * base->height) {
+            if ((range || view.ray) && !(flags & 0x80u) && cell < (size_t)base->width * base->height) {
                 /* 原版按当前 MPL 的线性下标读取底层选区表。 */
                 unsigned rx = (unsigned)(cell % base->width), ry = (unsigned)(cell / base->width);
-                shaded = attack_range ? fdps_session_attack_reachable(range, rx, ry) :
-                                        fdps_session_route_reachable(range, rx, ry);
+                if (view.ray) {
+                    /* sub_2C6A0 @0x2c6a0 在画完底层后才标记光标格，射线从发起方的下一格延伸。 */
+                    fdps_saved_cell from = view.ray->origin, to = view.ray->tip;
+                    shaded = (rx != from.x || ry != from.y) &&
+                             rx >= SDL_min(from.x, to.x) && rx <= SDL_max(from.x, to.x) &&
+                             ry >= SDL_min(from.y, to.y) && ry <= SDL_max(from.y, to.y);
+                } else shaded = attack_range ? fdps_session_attack_reachable(range, rx, ry) :
+                                                fdps_session_route_reachable(range, rx, ry);
             }
             if (shaded && index) weight = range_tile_weight(scene);
             if (weight > 16) return SDL_SetError("Invalid opening tile blend %u", tile);
@@ -589,16 +655,18 @@ static unsigned idle_phase(unsigned tick) {
 static bool draw_actor(fdps_opening_scene *scene, fdps_opening_view view, unsigned tick, bool shadow,
                        const fdps_saved_unit *actor, const fdps_field_view *field) {
     /* sub_2CDA0 @0x2cda0 在每个槽重新取时。末关测得空槽约 4 µs，裁剪分支继续算坐标。 */
-    const bool measured = scene->read_clock && (scene->stage == 18 || scene->stage == 29 ||
+    /* ICON28 两段转向从 sub_22100 @0x22100 的重绘调用至 @0x2bee4 约 25.1–25.4 ms，随小像变化。 */
+    const bool measured = scene->read_clock && (scene->stage == 18 || scene->stage == 28 || scene->stage == 29 ||
                                                 scene->stage == 63 || scene->stage == 64 ||
                                                 measured_landing_raster((unsigned)scene->stage) ||
-                                                (scene->stage == 0 && field && field->measured_raster));
+                                                ((scene->stage == 0 || scene->stage == 27) && field && field->measured_raster));
     if (scene->read_clock) tick = step_actor_time(scene, read_draw_clock(scene, tick, scene->raster_us));
     const unsigned slot_us = measured ? MEASURED_ACTOR_SLOT_US : ACTOR_SLOT_US;
     scene->raster_us += slot_us;
     const unsigned id = actor->icon_id;
     if ((actor->flags & FDPS_SAVED_UNIT_ABSENT) || id == 128) return true;
-    unsigned facing = actor->bytes_03_04[0], step = actor->bytes_03_04[1];
+    unsigned facing = field && field->turned_actor == actor ? field->turned_facing : actor->bytes_03_04[0];
+    unsigned step = actor->bytes_03_04[1];
     fdps_saved_cell cell = actor->cell;
     if (field && field->walking == actor) {
         cell = field->walking_cell;
@@ -670,13 +738,17 @@ static bool draw_actor(fdps_opening_scene *scene, fdps_opening_view view, unsign
     return true;
 }
 
-static void draw_glyph(uint8_t *pixels, size_t pos, const uint8_t *glyph, uint8_t color) {
+static void draw_glyph_to(uint8_t *pixels, size_t size, size_t pitch, size_t pos, const uint8_t *glyph, uint8_t color) {
     for (unsigned y = 0; y < 16; ++y) {
         unsigned bits = ((unsigned)glyph[2 * y] << 8) | glyph[2 * y + 1];
-        for (unsigned x = 0; x < 16 && pos + x < VGA_W * VGA_H; ++x)
+        for (unsigned x = 0; x < 16 && pos + x < size; ++x)
             if (bits & (0x8000u >> x)) pixels[pos + x] = color;
-        pos += VGA_STRIDE;
+        pos += pitch;
     }
+}
+
+static void draw_glyph(uint8_t *pixels, size_t pos, const uint8_t *glyph, uint8_t color) {
+    draw_glyph_to(pixels, VGA_W * VGA_H, VGA_STRIDE, pos, glyph, color);
 }
 
 /* sub_1BA40 @0x1ba40 调用 sub_1FF60 @0x1ff60，把演员文字直接绘制到画面左上方。 */
@@ -700,31 +772,40 @@ bool fdps_opening_scene_draw_cast_caption(const fdps_opening_scene *scene, uint8
     return true;
 }
 
-static bool draw_cursor_cell(fdps_opening_scene *scene, unsigned frame, int x, int y) {
-    return x < 0 || x >= VIEW_WIDTH || y < 0 || y >= VIEW_HEIGHT ||
-           draw_cel(scene, CURSOR, frame, x + TILE, y + TILE, 16, -1);
+static bool draw_cursor_cell(fdps_opening_scene *scene, unsigned frame, int x, int y, unsigned *cycles) {
+    if (x < 0 || x >= VIEW_WIDTH || y < 0 || y >= VIEW_HEIGHT) return true;
+    if (cycles) {
+        fdps_cel_raster_work work;
+        if (fdps_cel_frame_work(&scene->images[CURSOR].cel, frame, &work) != 0)
+            return SDL_SetError("Invalid range cursor frame %u", frame);
+        /* sub_2CC20 @0x2cc20 的坐标检查和调用约 3 µs，CEL 本身按编码段计时。 */
+        *cycles += 3u * DRAW_CYCLES_PER_US + work.plain;
+    }
+    return draw_cel(scene, CURSOR, frame, x + TILE, y + TILE, 16, -1);
 }
 
-/* sub_2C6A0 @0x2c6a0 从 CURSOR.CEL 拼出法术范围。 */
-static bool draw_spell_cursor(fdps_opening_scene *scene, int x, int y, unsigned area) {
+/* sub_2C6A0 @0x2c6a0 从 CUSOR.CEL 拼出法术范围。 */
+static bool draw_spell_cursor(fdps_opening_scene *scene, int x, int y, unsigned area, unsigned *cycles) {
+    /* 面积加二超过模式 6 时，原版的 switch 直接返回。 */
+    if (area > 4) return true;
     if (area > 3) return SDL_SetError("Invalid spell cursor area %u", area);
-    if (!draw_cursor_cell(scene, area == 1 ? 14 : 1, x, y)) return false;
+    if (!draw_cursor_cell(scene, area == 1 ? 14 : 1, x, y, cycles)) return false;
     if (!area) return true;
     for (unsigned i = 0; i < SDL_arraysize(cursor_axis); ++i)
-        if (!draw_cursor_cell(scene, i + 2, x + (int)area * TILE * cursor_axis[i].x, y + (int)area * TILE * cursor_axis[i].y))
+        if (!draw_cursor_cell(scene, i + 2, x + (int)area * TILE * cursor_axis[i].x, y + (int)area * TILE * cursor_axis[i].y, cycles))
             return false;
     if (area == 1) return true;
     for (unsigned i = 0; i < SDL_arraysize(cursor_corner); ++i) {
         const int dx = TILE * cursor_corner[i].x, dy = TILE * cursor_corner[i].y;
-        if (!draw_cursor_cell(scene, i + 6, x + dx, y + (int)(area - 1) * dy) ||
-            (area == 3 && !draw_cursor_cell(scene, i + 6, x + 2 * dx, y + dy))) return false;
+        if (!draw_cursor_cell(scene, i + 6, x + dx, y + (int)(area - 1) * dy, cycles) ||
+            (area == 3 && !draw_cursor_cell(scene, i + 6, x + 2 * dx, y + dy, cycles))) return false;
     }
     for (unsigned i = 0; i < SDL_arraysize(cursor_axis); ++i)
         if (!draw_cursor_cell(scene, i + 10, x + (int)(area - 1) * TILE * cursor_axis[i].x,
-                              y + (int)(area - 1) * TILE * cursor_axis[i].y)) return false;
+                              y + (int)(area - 1) * TILE * cursor_axis[i].y, cycles)) return false;
     if (area == 3) {
         for (unsigned i = 0; i < SDL_arraysize(cursor_corner); ++i)
-            if (!draw_cursor_cell(scene, cursor_inner[i], x + TILE * cursor_corner[i].x, y + TILE * cursor_corner[i].y)) return false;
+            if (!draw_cursor_cell(scene, cursor_inner[i], x + TILE * cursor_corner[i].x, y + TILE * cursor_corner[i].y, cycles)) return false;
     }
     return true;
 }
@@ -746,13 +827,19 @@ static bool paint_world(fdps_opening_scene *scene, fdps_opening_view view, fdps_
         return false;
     int cx = view.cursor_x - view.camera_x, cy = view.cursor_y - view.camera_y;
     const bool item_cursor = item_target || (field && field->mode == FDPS_FIELD_PHASE_ITEM_CURSOR);
+    unsigned cursor_us = cursor ? MAP_CURSOR_US : 0;
     if (cursor) {
-        if (spell_target || (field && field->mode == FDPS_FIELD_PHASE_SPELL_CURSOR)) {
-            if (!draw_spell_cursor(scene, cx, cy, field->spell_area)) return false;
-        } else if (!draw_cursor_cell(scene, item_cursor ? 1 : 0, cx, cy)) return false;
+        if (spell_target && field->self_centered_spell) {
+            if (!draw_cursor_cell(scene, 0, cx, cy, NULL)) return false;
+        } else if (spell_target || item_target || (field && field->mode == FDPS_FIELD_PHASE_SPELL_CURSOR)) {
+            unsigned cycles = 0;
+            const bool timed = measured_raster && scene->read_clock;
+            if (!draw_spell_cursor(scene, cx, cy, field->spell_area, timed ? &cycles : NULL)) return false;
+            if (timed) cursor_us = (cycles + DRAW_CYCLES_PER_US / 2) / DRAW_CYCLES_PER_US;
+        } else if (!draw_cursor_cell(scene, item_cursor ? 1 : 0, cx, cy, NULL)) return false;
     }
     const fdps_active_snapshot *snapshot = &view.scene->snapshot;
-    scene->raster_us = map_ready_us + (cursor ? MAP_CURSOR_US : 0);
+    scene->raster_us = map_ready_us + cursor_us;
     for (unsigned pass = 0; pass < 2; ++pass)
         for (unsigned i = 0; i < snapshot->header.actor_count; ++i)
             if (!draw_actor(scene, view, time.actor_steps, pass == 0, &snapshot->actors[i], field)) return false;
@@ -769,8 +856,8 @@ static bool paint_world(fdps_opening_scene *scene, fdps_opening_view view, fdps_
 static bool draw_world(fdps_opening_scene *scene, fdps_opening_view view, fdps_opening_frame_time time, bool cursor,
                        world_surface surface, const fdps_session *range, const fdps_field_view *field) {
     if (surface == WORLD_CONFIRMATION && scene->fixed_portrait) surface = WORLD_DIALOGUE;
-    const bool reuse = surface == WORLD_DIALOGUE && scene->dialogue_world_ready &&
-                       scene->stage == view.scene->snapshot.header.stage;
+    const bool same_map = scene->stage == view.scene->snapshot.header.stage;
+    const bool reuse = surface == WORLD_DIALOGUE && scene->dialogue_world_ready && same_map;
     scene->dialogue_world_ready = false;
     if (scene->stage != view.scene->snapshot.header.stage && !load_map(scene, view.scene)) return false;
     /* sub_2BEB0 @0x2beb0 的跳过像素保留地图工作区，sub_17990 @0x17990 在消息位图之后分配地图。 */
@@ -779,7 +866,13 @@ static bool draw_world(fdps_opening_scene *scene, fdps_opening_view view, fdps_o
         return paint_world(scene, view, time, cursor, range, field);
     }
     scene->work = scene->temporary;
-    if (reuse) return paint_world(scene, view, time, cursor, range, field);
+    /* ICON15 的 sub_203D0 @0x203d0 在消息位图占用通常的地图区时，于 0x20459 重用收框时的 VGA 页。 */
+    if (scene->stage == 15 && !scene->fixed_portrait) {
+        if (surface == WORLD_DIALOGUE) scene->work = scene->field_pages;
+        return paint_world(scene, view, time, cursor, range, field);
+    }
+    if (reuse)
+        return paint_world(scene, view, time, cursor, range, field);
     SDL_memset(scene->work, 0, WORLD_BYTES);
     if (surface == WORLD_DIALOGUE) {
         /* sub_203D0 @0x203d0 首帧的地图工作区接在消息位图之后，透明图块保留底色。 */
@@ -895,7 +988,11 @@ void fdps_opening_scene_menu_palette(uint8_t palette[VGA_PALETTE_SIZE], unsigned
 static bool draw_field_menu(fdps_opening_scene *scene, fdps_opening_view view, fdps_opening_frame_time time,
                             const fdps_field_view *field) {
     const uint8_t *labels = field->mode == FDPS_FIELD_UNIT_MENU ? unit_menu_frames :
-                            field->mode == FDPS_FIELD_ITEM_MENU ? item_menu_frames : system_menu_frames;
+                            field->mode == FDPS_FIELD_ITEM_MENU ? item_menu_frames :
+                            field->mode == FDPS_FIELD_SETTINGS_MENU ? settings_menu_frames :
+                            field->mode == FDPS_FIELD_SAVE_MENU ? save_menu_frames : system_menu_frames;
+    const fdps_saved_active_header *header = &view.scene->snapshot.header;
+    const uint8_t options[] = {header->cd_music, header->wave_effects, header->battle_animations, header->show_terrain_info};
     const double angle = field->radius * (double)0.06544979f;
     const int horizontal = (int)(field->radius * SDL_cos(angle)), vertical = (int)(field->radius * SDL_sin(angle));
     const int dx[] = {-horizontal, -vertical, vertical, horizontal};
@@ -905,10 +1002,30 @@ static bool draw_field_menu(fdps_opening_scene *scene, fdps_opening_view view, f
         if (x < 0 || x >= TILE + VIEW_WIDTH || y < 0 || y >= TILE + VIEW_HEIGHT) continue;
         unsigned disabled = (field->disabled >> i) & 1u;
         if (!draw_cel(scene, COMMAND, (i == field->selected ? 26 : 27) + disabled, x, y, 16, -1) ||
-            !draw_cel(scene, COMMAND, labels[i] + 36 * disabled, x, y, 16, -1)) return false;
+            !draw_cel(scene, COMMAND, labels[i] + 36 * (field->mode == FDPS_FIELD_SETTINGS_MENU ? !options[i] : disabled),
+                      x, y, 16, -1)) return false;
         scene->raster_us += 2 * ACTOR_CEL_US;
     }
     return !field->walking || draw_actor(scene, view, time.actor_steps, false, field->walking, field);
+}
+
+/* sub_17CA0 @0x17ca0 依次覆盖资金、人数、条件、标题四块，仅复制落在地图视口内的行。 */
+static bool draw_information(const fdps_opening_scene *scene, unsigned step, uint8_t *pixels) {
+    _Static_assert(SDL_arraysize(information_open_y[0]) == FDPS_INFORMATION_OPEN_STEPS, "information opening");
+    _Static_assert(SDL_arraysize(information_close_y[0]) == FDPS_INFORMATION_CLOSE_STEPS, "information closing");
+    if (!scene->information || step >= FDPS_INFORMATION_OPEN_STEPS + FDPS_INFORMATION_CLOSE_STEPS)
+        return SDL_SetError("Invalid information panel frame");
+    for (unsigned i = 0; i < SDL_arraysize(information_pieces); ++i) {
+        const uint8_t *piece = information_pieces[i];
+        const int y = step < FDPS_INFORMATION_OPEN_STEPS ? information_open_y[i][step] :
+                      information_close_y[i][step - FDPS_INFORMATION_OPEN_STEPS];
+        const int bottom = SDL_min(VIEW_Y + VIEW_HEIGHT, y + piece[3]);
+        for (int row = SDL_max(VIEW_Y, y); row < bottom; ++row) {
+            const size_t src = (piece[1] + row - y) * INFORMATION_WIDTH + piece[0];
+            SDL_memcpy(pixels + row * VGA_STRIDE + 56 + piece[0], scene->information + src, piece[2]);
+        }
+    }
+    return true;
 }
 
 /* sub_2BEB0 @0x2beb0 输出地图，sub_2C6A0 @0x2c6a0 在等待时绘制普通光标。 */
@@ -918,7 +1035,8 @@ bool fdps_opening_scene_draw_field(fdps_opening_scene *scene, const fdps_session
     const fdps_saved_active_header *header = &state->snapshot.header;
     const fdps_saved_cell cursor = fdps_session_cursor(session);
     fdps_opening_view view = {state, field ? field->camera_x : header->camera.x * TILE,
-                                   field ? field->camera_y : header->camera.y * TILE, cursor.x * TILE, cursor.y * TILE};
+                                   field ? field->camera_y : header->camera.y * TILE, cursor.x * TILE, cursor.y * TILE,
+                                   field ? field->ray : NULL};
     fdps_field_mode mode = field ? field->mode : FDPS_FIELD_FREE;
     const bool targeting = mode == FDPS_FIELD_TARGET || mode == FDPS_FIELD_ITEM_TARGET || mode == FDPS_FIELD_SPELL_TARGET;
     const bool player_cursor = mode == FDPS_FIELD_FREE || mode == FDPS_FIELD_SELECT_LANDING || targeting;
@@ -930,12 +1048,64 @@ bool fdps_opening_scene_draw_field(fdps_opening_scene *scene, const fdps_session
     }
     const fdps_session *range = mode == FDPS_FIELD_SELECT_LANDING || targeting ? session : NULL;
     if (!draw_world(scene, view, time, player_cursor || phase_cursor, WORLD_FIELD, range, field)) return false;
-    if (mode == FDPS_FIELD_UNIT_MENU || mode == FDPS_FIELD_SYSTEM_MENU || mode == FDPS_FIELD_ITEM_MENU) {
+    if (mode == FDPS_FIELD_UNIT_MENU || mode == FDPS_FIELD_SYSTEM_MENU || mode == FDPS_FIELD_ITEM_MENU ||
+        mode == FDPS_FIELD_SAVE_MENU || mode == FDPS_FIELD_SETTINGS_MENU) {
         if (!draw_field_menu(scene, view, time, field)) return false;
     } else if ((player_cursor || mode == FDPS_FIELD_HUD) && mode != FDPS_FIELD_ITEM_TARGET &&
                mode != FDPS_FIELD_SPELL_TARGET && header->show_terrain_info &&
                !draw_field_hud(scene, view, time.clock, field)) return false;
     copy_view(scene, pixels);
+    return mode != FDPS_FIELD_INFORMATION || draw_information(scene, field->information_step, pixels);
+}
+
+/* sub_2E160 @0x2e160 在战场镜头和全图中心间插值。sub_2E710 @0x2e710 以 1/128 像素采样基础图层。 */
+bool fdps_opening_scene_overview(const fdps_resume_state *state, const fdps_field_view *field,
+                                 unsigned step, int marker, uint8_t pixels[VGA_W * VGA_H]) {
+    if (!step || step > FDPS_OVERVIEW_ZOOM_STEPS || marker < -1 || marker > 7)
+        return SDL_SetError("Invalid field overview step");
+    const fdps_resume_layer *layer = &state->layers[0];
+    const int width = (int)layer->width, height = (int)layer->height;
+    const int spacing = height > 40 ? 3 : 4, scale = 128 + (int)step * (height > 40 ? 896 : 640) / 7;
+    const int tile = TILE * 128;
+    const int origin_x = (2 * (field->camera_x / TILE) + 13) * (tile / 2);
+    const int origin_y = (2 * (field->camera_y / TILE) + 8) * (tile / 2);
+    const int center_x = origin_x + (int)(step + 1) * (width * (tile / 2) - origin_x) / 8;
+    const int center_y = origin_y + (int)(step + 1) * (height * (tile / 2) - origin_y) / 8;
+    SDL_memset(pixels, 0, VGA_W * VGA_H);
+    for (int y = 0; y < VIEW_HEIGHT; ++y) {
+        const int sy = center_y + (y - VIEW_HEIGHT / 2) * scale;
+        if (sy < 0 || sy >= height * tile) continue;
+        const unsigned row = (unsigned)(sy / 128 % TILE) * TILE;
+        uint8_t *dst = pixels + (VIEW_Y + y) * VGA_STRIDE + VIEW_X;
+        for (int x = 0; x < VIEW_WIDTH; ++x) {
+            const int sx = center_x + (x - VIEW_WIDTH / 2) * scale;
+            if (sx < 0 || sx >= width * tile) continue;
+            const fdps_tile_preview *image = fdps_resume_tile_at(state, (unsigned)(sx / tile), (unsigned)(sy / tile));
+            if (!image) return SDL_SetError("Missing field overview tile");
+            dst[x] = image->indices[row + (unsigned)(sx / 128 % TILE)];
+        }
+    }
+    if (marker < 0) return true;
+    /* sub_2E5E0 @0x2e5e0 在阵营标记后覆盖光标格，每格右边和下边各留一个像素。 */
+    const fdps_active_snapshot *snapshot = &state->snapshot;
+    for (unsigned i = 0; i <= snapshot->header.actor_count; ++i) {
+        fdps_saved_cell cell = snapshot->header.cursor;
+        unsigned color = 130;
+        if (i < snapshot->header.actor_count) {
+            const fdps_saved_unit *unit = &snapshot->actors[i];
+            if (unit->flags & FDPS_SAVED_UNIT_ABSENT) continue;
+            if (unit->side >= SDL_arraysize(overview_side_colors)) return SDL_SetError("Unknown field overview side");
+            cell = unit->cell;
+            color = overview_side_colors[unit->side];
+        }
+        const int x = VGA_W / 2 - width * spacing / 2 + cell.x * spacing;
+        const int y = VGA_H / 2 - height * spacing / 2 + cell.y * spacing;
+        const SDL_Rect dot = {x, y, spacing - 1, spacing - 1}, screen = {0, 0, VGA_W, VGA_H};
+        SDL_Rect visible;
+        if (SDL_GetRectIntersection(&dot, &screen, &visible))
+            for (int dy = 0; dy < visible.h; ++dy)
+                SDL_memset(pixels + (visible.y + dy) * VGA_STRIDE + visible.x, (int)color + marker, visible.w);
+    }
     return true;
 }
 
@@ -946,7 +1116,8 @@ bool fdps_opening_scene_draw_field_timed(fdps_opening_scene *scene, const fdps_s
                                          unsigned *ready_us, uint8_t pixels[VGA_W * VGA_H]) {
     /* sub_2C330 @0x2c61d 对首关选敌格逐格混色。按 CEL 工作量取时，保留小像和地形栏的读取边界。 */
     fdps_field_view timed_field = *field;
-    if (field->mode == FDPS_FIELD_TARGET) timed_field.measured_raster = true;
+    if (field->mode == FDPS_FIELD_TARGET && session->active.snapshot.header.stage != 27)
+        timed_field.measured_raster = true;
     scene->time.clock = time->clock;
     scene->read_clock = read_clock;
     scene->clock_context = clock_context;
@@ -1007,18 +1178,50 @@ bool fdps_opening_scene_field_saf(const fdps_opening_scene *scene, const fdps_sa
            SDL_SetError("Cannot draw original field SAF frame %u", index);
 }
 
+/* sub_1CB00 @0x1cb00 拼接 EASYBAR.CEL，sub_1CDC0 @0x1cdc0 先对地图、再对色号 26 混色。 */
+void fdps_opening_scene_field_short_bar(const fdps_opening_scene *scene, int x, int y, unsigned width,
+                                         const uint8_t *filled, const uint8_t *empty, unsigned step, uint8_t *pixels) {
+    const int left = SDL_max(x, VIEW_X), right = SDL_min(x + FDPS_SHORT_BAR_WIDTH, VIEW_X + VIEW_WIDTH);
+    if (left >= right) return;
+    for (int dy = SDL_max(0, VIEW_Y - y); dy < SDL_min(FDPS_SHORT_BAR_HEIGHT, VIEW_Y + VIEW_HEIGHT - y); ++dy) {
+        const unsigned row = (unsigned)dy * FDPS_SHORT_BAR_WIDTH;
+        uint8_t bar[FDPS_SHORT_BAR_WIDTH];
+        SDL_memcpy(bar, filled + row, 2 + width);
+        SDL_memcpy(bar + 2 + width, empty + row + 2 + width, FDPS_SHORT_BAR_FILL - width);
+        SDL_memcpy(bar + FDPS_SHORT_BAR_FILL, filled + row + FDPS_SHORT_BAR_FILL, 2);
+        uint8_t *dst = pixels + (y + dy) * VGA_STRIDE + left;
+        const uint8_t *src = bar + (left - x);
+        const int count = right - left;
+        if (step >= FDPS_SHORT_BAR_INTRO) {
+            /* sub_2F390 @0x2f390 跳过血条图案的透明色 0。 */
+            for (int dx = 0; dx < count; ++dx)
+                if (src[dx]) dst[dx] = src[dx];
+        } else {
+            const unsigned weight = 16 - (step % 3u) * 6u;
+            for (int dx = 0; dx < count; ++dx)
+                if (src[dx]) dst[dx] = fdps_saf_palette_mix(&scene->mix, src[dx], step < 3 ? dst[dx] : 26, weight);
+        }
+    }
+}
+
+/* sub_28610 @0x28610 和 sub_2A960 @0x2a960 强制所有层使用同一档调色板混色。 */
+bool fdps_opening_scene_mix_full_saf(const fdps_opening_scene *scene, const fdps_saf *saf, unsigned index,
+                                    unsigned source_weight, uint8_t *pixels) {
+    fdps_saf_frame frame;
+    return (fdps_saf_read_frame(saf, index, &frame) == 0 &&
+            fdps_saf_blit_frame_mixed(saf, &frame, pixels, VGA_W, VGA_H, VGA_STRIDE, VGA_W * VGA_H,
+                                      0, 0, &scene->mix, source_weight) == FDPS_SAF_BLIT_OK) ||
+           SDL_SetError("Cannot mix original full-screen SAF frame %u", index);
+}
+
 /* sub_2A960 @0x2a960 用色号 111 混合冻结的战场，然后混入第 0 帧并覆盖最后一帧。 */
 bool fdps_opening_scene_defeat_fade(const fdps_opening_scene *scene, const fdps_saf *saf,
                                     const uint8_t *background, unsigned step, uint8_t *pixels) {
     if (step >= 16) return SDL_SetError("Invalid defeat fade step");
     for (size_t i = 0; i < VGA_W * VGA_H; ++i)
         pixels[i] = fdps_saf_palette_mix(&scene->mix, 111, background[i], step);
-    fdps_saf_frame frame;
-    if (fdps_saf_read_frame(saf, 0, &frame) != 0 ||
-        fdps_saf_blit_frame_mixed(saf, &frame, pixels, VGA_W, VGA_H, VGA_STRIDE, VGA_W * VGA_H,
-                                  0, 0, &scene->mix, step) != FDPS_SAF_BLIT_OK)
-        return SDL_SetError("Cannot draw original defeat fade layer");
-    return fdps_opening_scene_field_saf(scene, saf, 31, 0, 0, false, pixels, NULL);
+    return fdps_opening_scene_mix_full_saf(scene, saf, 0, step, pixels) &&
+           fdps_opening_scene_field_saf(scene, saf, 31, 0, 0, false, pixels, NULL);
 }
 
 /* sub_205B0 @0x205b0 和 sub_20820 @0x20820 共用六个混色高度。 */
@@ -1053,19 +1256,17 @@ bool fdps_opening_scene_slide_message(fdps_opening_scene *scene, const uint8_t *
     return true;
 }
 
-/* sub_23E20 @0x23e20 先画地形栏，sub_20820 @0x20820 收框时用 sub_2BF60 逐单位取时钟。 */
-bool fdps_opening_scene_draw_resume(fdps_opening_scene *scene, const fdps_resume_state *state,
-                                    unsigned clock, fdps_opening_clock_reader read_clock, void *clock_context,
-                                    bool terrain_hud, unsigned *ready_us, uint8_t *pixels) {
-    const fdps_saved_active_header *header = &state->snapshot.header;
-    const fdps_opening_view view = {state, header->camera.x * TILE, header->camera.y * TILE,
-                                         header->cursor.x * TILE, header->cursor.y * TILE};
+/* sub_2BEB0 @0x2beb0 按当前镜头与光标绘图，sub_2BF60 逐单位取时钟。 */
+bool fdps_opening_scene_draw_map_view(fdps_opening_scene *scene, fdps_opening_view view, unsigned clock,
+                                      fdps_opening_clock_reader read_clock, void *clock_context,
+                                      fdps_resume_overlay overlay, unsigned *ready_us, uint8_t *pixels) {
+    const fdps_saved_active_header *header = &view.scene->snapshot.header;
     const unsigned previous_steps = scene->time.actor_steps;
     scene->time.clock = clock;
     scene->read_clock = read_clock;
     scene->clock_context = clock_context;
-    const bool drawn = draw_world(scene, view, scene->time, false, WORLD_FIELD, NULL, NULL) &&
-        (!terrain_hud || !header->show_terrain_info || draw_field_hud(scene, view, clock, NULL));
+    const bool drawn = draw_world(scene, view, scene->time, overlay == FDPS_RESUME_CURSOR, WORLD_FIELD, NULL, NULL) &&
+        (overlay != FDPS_RESUME_TERRAIN || !header->show_terrain_info || draw_field_hud(scene, view, clock, NULL));
     scene->read_clock = NULL;
     scene->clock_context = NULL;
     if (drawn) {
@@ -1074,10 +1275,21 @@ bool fdps_opening_scene_draw_resume(fdps_opening_scene *scene, const fdps_resume
         if (read_clock)
             SDL_LogTrace(SDL_LOG_CATEGORY_APPLICATION,
                          "FDPS resume drawing HUD=%u clock=%u actors=%u->%u actor_clock=%u tiles=%u tile_clock=%u",
-                         (unsigned)terrain_hud, clock, previous_steps, scene->time.actor_steps,
+                         (unsigned)(overlay == FDPS_RESUME_TERRAIN), clock, previous_steps, scene->time.actor_steps,
                          scene->actor_clock, (unsigned)scene->time.alternate_tiles, scene->tile_clock);
     }
     return drawn;
+}
+
+/* sub_23E20 @0x23e20 读档时先画地形栏，sub_20820 @0x20820 收框时沿用存档镜头。 */
+bool fdps_opening_scene_draw_resume(fdps_opening_scene *scene, const fdps_resume_state *state,
+                                    unsigned clock, fdps_opening_clock_reader read_clock, void *clock_context,
+                                    fdps_resume_overlay overlay, unsigned *ready_us, uint8_t *pixels) {
+    const fdps_saved_active_header *header = &state->snapshot.header;
+    const fdps_saved_cell cursor = fdps_resume_field_cursor(state);
+    const fdps_opening_view view = {state, header->camera.x * TILE, header->camera.y * TILE,
+                                          cursor.x * TILE, cursor.y * TILE, NULL};
+    return fdps_opening_scene_draw_map_view(scene, view, clock, read_clock, clock_context, overlay, ready_us, pixels);
 }
 
 /* sub_30CC0 @0x30cc0 使用公共片段 546、547 和 554，头像号 40 不绘制头像。 */
@@ -1110,14 +1322,14 @@ bool fdps_opening_scene_load_village(fdps_opening_scene *scene) {
     close_archive(&misc);
     if (!ok) return false;
     const fdps_cel_info *map = &scene->images[VILLAGE].cel.info, *sign = &scene->images[VILLAGE_SIGN].cel.info;
-    const fdps_cel_info *shop = &scene->images[VILLAGE_ITEM_SHOP].cel.info;
-    const fdps_cel_info *weapon = &scene->images[VILLAGE_WEAPON_SHOP].cel.info;
-    const fdps_cel_info *hidden = &scene->images[VILLAGE_HIDDEN_SHOP].cel.info;
+    for (unsigned i = VILLAGE_ITEM_SHOP; i <= VILLAGE_TAVERN; ++i) {
+        const fdps_cel_info *base = &scene->images[i].cel.info;
+        if (base->width != VGA_W || base->height != VGA_H)
+            return SDL_SetError("Invalid original shop background");
+    }
     const fdps_cel_info *window = &scene->images[VILLAGE_SHOP_WINDOW].cel.info;
     if (map->width != VGA_W || map->height != VGA_H || sign->width != 72 || sign->height != 24 ||
-        sign->frames != 7 || shop->width != VGA_W || shop->height != VGA_H ||
-        weapon->width != VGA_W || weapon->height != VGA_H ||
-        hidden->width != VGA_W || hidden->height != VGA_H ||
+        sign->frames != 7 ||
         window->width != 312 || window->height != 76)
         return SDL_SetError("Invalid original village image dimensions");
     for (unsigned i = 0; i < SDL_arraysize(shop_greetings); ++i)
@@ -1199,18 +1411,25 @@ static bool inventory_text(const fdps_opening_scene *scene, unsigned fragment, u
     return ok;
 }
 
-static bool inventory_number(const fdps_opening_scene *scene, unsigned pos, int value, unsigned digits, unsigned color) {
-    char text[12];
-    const int capacity[] = {0, 10, 100, 1000, 10000};
-    if (value >= capacity[digits]) {
+/* sub_17530 @0x17530 在固定位数内补零，超出上限时逐位显示问号。 */
+static bool panel_number(const fdps_opening_scene *scene, uint8_t *pixels, size_t size, size_t pitch,
+                         unsigned pos, int value, unsigned digits, unsigned color) {
+    char text[16];
+    SDL_snprintf(text, sizeof(text), "%.*d", (int)digits, value);
+    if (value >= 0 && SDL_strlen(text) > digits) {
         SDL_memset(text, '?', digits);
         text[digits] = '\0';
-    } else SDL_snprintf(text, sizeof(text), "%.*d", (int)digits, value);
+    }
     for (const char *digit = text; *digit; ++digit, pos += 6) {
-        if (!overlay_cel(&scene->images[NUMBER].cel, 13 * color + number_glyph(*digit),
-                         pos % VGA_STRIDE, pos / VGA_STRIDE, scene->inventory, NULL)) return false;
+        if (pos >= size || fdps_cel_decode(&scene->images[NUMBER].cel, 13 * color + number_glyph(*digit),
+                                           pixels + pos, pitch, size - pos) != 0)
+            return SDL_SetError("Invalid original panel number");
     }
     return true;
+}
+
+static bool inventory_number(const fdps_opening_scene *scene, unsigned pos, int value, unsigned digits, unsigned color) {
+    return panel_number(scene, scene->inventory, VGA_PAGE_BYTES, VGA_STRIDE, pos, value, digits, color);
 }
 
 /* sub_17740 @0x17740 将 BAR.CEL 的填充段和空白段合并。 */
@@ -1231,21 +1450,22 @@ static bool inventory_gauge(const fdps_opening_scene *scene, unsigned pos, unsig
     return true;
 }
 
-/* sub_24EA0 @0x24ea0 最后一槽的标签延伸到 200 行之外，只有面板可见行参与输出。 */
-static bool inventory_item_label(fdps_opening_scene *scene, unsigned label, unsigned y) {
+/* sub_15B90 @0x15b90 的命令图块可跨越最后一行，例如第八槽的标签和翻页箭头。 */
+static bool command_at_edge(const fdps_opening_scene *scene, unsigned frame, unsigned x, unsigned y, uint8_t *pixels) {
     const fdps_cel *cmd = &scene->images[COMMAND].cel;
-    enum { LABEL_X = 254 };
-    if (y + cmd->info.height <= VGA_H)
-        return overlay_cel(cmd, label, LABEL_X, y, scene->inventory, NULL);
-    if (y >= VGA_H || cmd->info.width > VGA_W - LABEL_X)
-        return SDL_SetError("Invalid original inventory label position");
-    scene->work = scene->temporary;
-    uint8_t *label_pixels = scene->inventory + y * VGA_STRIDE + LABEL_X;
+    if (x >= VGA_W || cmd->info.width > VGA_W - x || y >= VGA_H)
+        return SDL_SetError("Invalid original command icon position");
+    if (cmd->info.height <= VGA_H - y) return overlay_cel(cmd, frame, x, y, pixels, NULL);
+    uint8_t icon[25 * 22] = {0};
+    const unsigned width = cmd->info.width;
+    if ((size_t)width * cmd->info.height > sizeof(icon)) return SDL_SetError("Invalid COMMAND.CEL dimensions");
+    uint8_t *dest = pixels + y * VGA_STRIDE + x;
     for (unsigned row = 0; row < VGA_H - y; ++row)
-        SDL_memcpy(scene->work + row * WORK_WIDTH, label_pixels + row * VGA_STRIDE, cmd->info.width);
-    if (!draw_cel(scene, COMMAND, label, 0, 0, 16, -1)) return false;
+        SDL_memcpy(icon + row * width, dest + row * VGA_STRIDE, width);
+    if (fdps_cel_decode(cmd, frame, icon, width, sizeof(icon)) != 0)
+        return SDL_SetError("Cannot draw original command icon");
     for (unsigned row = 0; row < VGA_H - y; ++row)
-        SDL_memcpy(label_pixels + row * VGA_STRIDE, scene->work + row * WORK_WIDTH, cmd->info.width);
+        SDL_memcpy(dest + row * VGA_STRIDE, icon + row * width, width);
     return true;
 }
 
@@ -1283,12 +1503,13 @@ static bool inventory_status(fdps_opening_scene *scene, const fdps_saved_unit *a
 
 /* sub_24EA0 @0x24ea0 依原物品槽绘制字模和数值。 */
 bool fdps_opening_scene_inventory(fdps_opening_scene *scene, const fdps_saved_unit *actor,
-                                  const fdps_item_parameters *items, unsigned selected) {
-    if (selected >= FDPS_SAVED_ITEM_SLOTS) return SDL_SetError("Invalid inventory slot %u", selected);
+                                  const fdps_item_parameters *items, int selected) {
+    if (selected < -1 || selected >= FDPS_SAVED_ITEM_SLOTS) return SDL_SetError("Invalid inventory slot %d", selected);
     if (!inventory_status(scene, actor)) return false;
     uint8_t *pixels = scene->inventory;
     const fdps_cel *command = &scene->images[COMMAND].cel;
-    if (!overlay_cel(&scene->images[INVENTORY_BAR].cel, 0, 152, 55 + 17 * selected, pixels, NULL)) return false;
+    if (selected >= 0 && !overlay_cel(&scene->images[INVENTORY_BAR].cel, 0, 152, 55 + 17 * selected, pixels, NULL))
+        return false;
     for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i) {
         const fdps_saved_item slot = actor->items[i];
         if (slot.flags & FDPS_SAVED_ITEM_EMPTY) continue;
@@ -1301,7 +1522,7 @@ bool fdps_opening_scene_inventory(fdps_opening_scene *scene, const fdps_saved_un
         const int value = label == 64 ? row.attack : label == 65 ? row.defense : row.power;
         if (!overlay_cel(command, icon, 155, y + 1, pixels, NULL) ||
             !inventory_text(scene, slot.id + 201u, 171, y) ||
-            !inventory_item_label(scene, label, y + 5) ||
+            !command_at_edge(scene, label, 254, y + 5, pixels) ||
             (label != 67 && !inventory_number(scene, (y + 5) * VGA_STRIDE + 276, value, 4, 0))) return false;
     }
     return true;
@@ -1310,8 +1531,10 @@ bool fdps_opening_scene_inventory(fdps_opening_scene *scene, const fdps_saved_un
 /* sub_276F0 @0x276f0 顺序绘制已习得法术、标签与 MP 消耗。 */
 bool fdps_opening_scene_spells(fdps_opening_scene *scene, const fdps_saved_unit *actor,
                               const fdps_spell_parameters *spells, const uint8_t *ids,
-                              unsigned count, unsigned first, unsigned selected) {
-    if (first > selected || selected >= count || selected - first >= 8 || !inventory_status(scene, actor))
+                              unsigned count, unsigned first, int selected) {
+    if (first >= count || selected < -1 ||
+        (selected >= 0 && ((unsigned)selected < first || (unsigned)selected >= SDL_min(count, first + 8))) ||
+        !inventory_status(scene, actor))
         return false;
     scene->spell_scroll_up = first != 0;
     scene->spell_scroll_down = first + 8 < count;
@@ -1319,10 +1542,10 @@ bool fdps_opening_scene_spells(fdps_opening_scene *scene, const fdps_saved_unit 
     const fdps_cel *command = &scene->images[COMMAND].cel;
     for (unsigned i = first; i < SDL_min(count, first + 8); ++i) {
         const unsigned id = ids[i], y = 55 + 17 * (i - first);
-        if ((i == selected && !overlay_cel(&scene->images[INVENTORY_BAR].cel, 0, 152, y, pixels, NULL)) ||
+        if (((int)i == selected && !overlay_cel(&scene->images[INVENTORY_BAR].cel, 0, 152, y, pixels, NULL)) ||
             !overlay_cel(command, 32, 155, y + 1, pixels, NULL) ||
             !inventory_text(scene, id + 446u, 171, y) ||
-            !inventory_item_label(scene, 66, y + 5) ||
+            !command_at_edge(scene, 66, 254, y + 5, pixels) ||
             !inventory_number(scene, (y + 5) * VGA_STRIDE + 276, spells[id].mp_cost, 4, 0)) return false;
     }
     return true;
@@ -1333,6 +1556,39 @@ void fdps_opening_scene_inventory_background(fdps_opening_scene *scene, const ui
     SDL_memcpy(scene->inventory_background, pixels, VGA_W * VGA_H);
 }
 
+/* sub_16AA0 @0x16aa0 在物品与法术之间逐块翻页，两页法术之间用 sub_30230 混色。 */
+void fdps_opening_scene_copy_inspect_pane(const fdps_opening_scene *scene, const uint8_t *screen, uint8_t *out) {
+    const uint8_t *page = screen ? screen : scene->inventory;
+    for (unsigned y = 0; y < FDPS_INSPECT_PANE_HEIGHT; ++y)
+        SDL_memcpy(out + y * FDPS_INSPECT_PANE_WIDTH, page + 15192 + y * VGA_STRIDE, FDPS_INSPECT_PANE_WIDTH);
+}
+
+void fdps_opening_scene_inspect_transition(const fdps_opening_scene *scene, const uint8_t *previous,
+                                          unsigned step, bool second_page, uint8_t *pixels) {
+    const unsigned width = FDPS_INSPECT_PANE_WIDTH, height = FDPS_INSPECT_PANE_HEIGHT;
+    const uint8_t *next = scene->inventory + 15192;
+    uint8_t *dst = pixels + 15192;
+    if (second_page) {
+        for (unsigned y = 0; y < height; ++y)
+            for (unsigned x = 0; x < width; ++x)
+                dst[y * VGA_STRIDE + x] = fdps_saf_palette_mix(&scene->mix, next[y * VGA_STRIDE + x],
+                                                               previous[y * width + x], 1 + 2 * step);
+    } else {
+        const unsigned block = step < 5 ? 2 + 2 * step : 11 - 2 * (step - 5);
+        const uint8_t *source = step < 5 ? previous : next;
+        const unsigned stride = step < 5 ? width : VGA_STRIDE;
+        for (unsigned y = 0; y < height; y += block) {
+            const unsigned sample_y = y + block / 2 < height ? y + block / 2 : y;
+            for (unsigned x = 0; x < width; x += block) {
+                const unsigned sample_x = x + block / 2 < width ? x + block / 2 : x;
+                const uint8_t color = source[sample_y * stride + sample_x];
+                for (unsigned row = y; row < SDL_min(y + block, height); ++row)
+                    SDL_memset(dst + row * VGA_STRIDE + x, color, SDL_min(block, width - x));
+            }
+        }
+    }
+}
+
 static void inventory_blit(uint8_t *pixels, const uint8_t *panel, unsigned from_x, unsigned from_y,
                             unsigned to_x, unsigned to_y, unsigned width, unsigned height) {
     for (unsigned y = 0; y < height; ++y)
@@ -1340,27 +1596,56 @@ static void inventory_blit(uint8_t *pixels, const uint8_t *panel, unsigned from_
                    panel + (from_y + y) * VGA_STRIDE + from_x, width);
 }
 
+/* sub_170C0 @0x170c0 在面板副本上画小像。sub_575ED @0x575ed 从目标末行起倒序写入。 */
+static bool draw_inspect_jump(const fdps_cel *icons, unsigned frame, unsigned tick, uint8_t *pixels) {
+    const unsigned elapsed = tick;
+    for (size_t i = 0; i < SDL_arraysize(inspect_motion); ++i) {
+        const fdps_inspect_motion motion = inspect_motion[i];
+        if (tick >= motion.ticks) {
+            tick -= motion.ticks;
+            continue;
+        }
+        const unsigned y = elapsed < SDL_arraysize(inspect_drop_y) ? inspect_drop_y[elapsed] :
+                           (unsigned)(motion.y + (int)tick * motion.dy);
+        if (!motion.inverted) return overlay_cel(icons, frame + motion.pose, 161, y, pixels, NULL);
+        uint8_t sprite[TILE * TILE];
+        uint8_t *last = pixels + (y + TILE - 1) * VGA_STRIDE + 161;
+        for (unsigned row = 0; row < TILE; ++row)
+            SDL_memcpy(sprite + row * TILE, last - row * VGA_STRIDE, TILE);
+        if (fdps_cel_decode(icons, frame + motion.pose, sprite, TILE, sizeof(sprite)) != 0)
+            return SDL_SetError("Cannot draw inverted inventory portrait");
+        for (unsigned row = 0; row < TILE; ++row)
+            SDL_memcpy(last - row * VGA_STRIDE, sprite + row * TILE, TILE);
+        return true;
+    }
+    /* 回到顶端的第一拍只留影子，下一拍才恢复原位小像。 */
+    return tick == 0 || SDL_SetError("Invalid inventory portrait step");
+}
+
 /* sub_16E80 @0x16e80 滑入四块面板，sub_170C0 @0x170c0 随战场时钟更新边缘和小像。 */
 bool fdps_opening_scene_draw_inventory(const fdps_opening_scene *scene, uint8_t icon, unsigned clock,
-                                       unsigned step, bool waiting, uint8_t *pixels) {
+                                       unsigned step, bool waiting, const fdps_inspect_portrait *portrait, uint8_t *pixels) {
     if (!scene || !pixels || !scene->inventory || !scene->inventory_background)
         return SDL_SetError("Original inventory buffers are not initialized");
-    const uint8_t *panel = scene->inventory;
+    uint8_t *panel = scene->inventory;
     if (waiting) {
-        /* sub_16E80 @0x16e80 先完整绘制面板，sub_170C0 保留外侧四行。 */
-        inventory_blit(pixels, panel, 15, 0, 15, 0, 291, VGA_H);
         uint8_t sprite[TILE * TILE] = {0};
         const fdps_cel *shadow = &scene->images[SHADOW].cel, *icons = &scene->images[ICON].cel;
+        const unsigned jump_step = portrait ? portrait->step : 0;
+        const unsigned icon_frame = 12u * icon + idle_phase(portrait ? portrait->last_clock : clock - 1u);
         if (fdps_cel_decode(shadow, 3, sprite, TILE, sizeof(sprite)) != 0 ||
-            fdps_cel_decode(icons, 12u * icon + idle_phase(clock - 1u), sprite, TILE, sizeof(sprite)) != 0)
+            (!jump_step && fdps_cel_decode(icons, icon_frame, sprite, TILE, sizeof(sprite)) != 0))
             return SDL_SetError("Cannot draw original inventory portrait icon");
+        /* sub_170C0 @0x172b3 把影子或站立小像写回面板，关窗沿用最后一拍。活动小像只画在副本上。 */
         for (unsigned y = 0; y < TILE; ++y)
-            SDL_memcpy(pixels + (10 + y) * VGA_STRIDE + 161, sprite + y * TILE, TILE);
+            SDL_memcpy(panel + (10 + y) * VGA_STRIDE + 161, sprite + y * TILE, TILE);
+        inventory_blit(pixels, panel, 15, 0, 15, 0, 291, VGA_H);
+        if (jump_step && !draw_inspect_jump(icons, icon_frame, jump_step - 1, pixels)) return false;
         /* sub_278E0 @0x278e0 的翻页箭头每八拍换帧。 */
         const unsigned phase = (clock / 8u) & 1u;
         if (scene->spell_scroll_up && !overlay_cel(&scene->images[COMMAND].cel, 68 + phase, 220, 49, pixels, NULL))
             return false;
-        if (scene->spell_scroll_down && !overlay_cel(&scene->images[COMMAND].cel, 70 + phase, 220, 191, pixels, NULL))
+        if (scene->spell_scroll_down && !command_at_edge(scene, 70 + phase, 220, 191, pixels))
             return false;
         return true;
     }
@@ -1374,9 +1659,9 @@ bool fdps_opening_scene_draw_inventory(const fdps_opening_scene *scene, uint8_t 
     return true;
 }
 
-/* sub_1EE10 @0x1ee10 的模式 3 参数 0xff00 将单位图层的有色像素写成 255。 */
-static bool paint_field_flash(fdps_opening_scene *scene, const fdps_field_view *field,
-                              const fdps_saved_unit *actor, bool white, unsigned clock, uint8_t *pixels) {
+/* sub_1EE10 @0x1ee10 的模式 3 将单位图层的有色像素写成调用方指定的色号。 */
+bool fdps_opening_scene_field_flash(fdps_opening_scene *scene, const fdps_field_view *field,
+                                   const fdps_saved_unit *actor, int color, unsigned clock, uint8_t *pixels) {
     if (!actor) return false;
     const bool walking = actor == field->walking;
     const fdps_saved_cell cell = walking ? field->walking_cell : actor->cell;
@@ -1384,14 +1669,9 @@ static bool paint_field_flash(fdps_opening_scene *scene, const fdps_field_view *
     const int x = TILE * cell.x - field->camera_x + TILE, y = TILE * cell.y - field->camera_y + TILE - 6;
     if (x <= 0 || x >= WORK_WIDTH - TILE || y <= 0 || y >= WORK_HEIGHT - TILE) return true;
     if (!draw_cel(scene, ICON, 12u * actor->icon_id + 3u * facing + idle_phase(clock), x, y,
-                  white ? 0 : 16, 255)) return false;
+                  color < 0 ? 16 : 0, color)) return false;
     if (pixels) copy_view(scene, pixels);
     return true;
-}
-
-bool fdps_opening_scene_field_flash(fdps_opening_scene *scene, const fdps_field_view *field,
-                                   const fdps_saved_unit *actor, bool white, unsigned clock, uint8_t *pixels) {
-    return paint_field_flash(scene, field, actor, white, clock, pixels);
 }
 
 /* sub_1E3F0 @0x1e4e8 在同一张地图缓冲上按槽位合成闪白，最后才复制视口。 */
@@ -1399,17 +1679,18 @@ bool fdps_opening_scene_field_round_rest(fdps_opening_scene *scene, const fdps_f
                                         const fdps_saved_unit *actors, const unsigned *slots, size_t count,
                                         unsigned clock, uint8_t *pixels) {
     for (size_t i = 0; i < count; ++i)
-        if (!paint_field_flash(scene, field, &actors[slots[i]], true, clock, NULL)) return false;
+        if (!fdps_opening_scene_field_flash(scene, field, &actors[slots[i]], 255, clock, NULL)) return false;
     copy_view(scene, pixels);
     return true;
 }
 
 /* sub_1F7D0 @0x1f7d0 登记四个字形，sub_1F340 @0x1f340 从 0x1c2b4 读取浮字高度。 */
 static bool field_status_label(fdps_opening_scene *scene, int x, int y, unsigned tick,
-                               const unsigned glyphs[4], uint8_t *pixels) {
+                               const unsigned glyphs[4], unsigned phase, uint8_t *pixels) {
     if (tick >= 22) return SDL_SetError("Invalid cure status frame %u", tick);
     for (unsigned i = 0; i < SDL_arraysize(status_label_x); ++i) {
-        const int left = x + TILE + status_label_x[i], top = y + 21 + field_number_height[tick + i];
+        if (!glyphs[i]) continue;
+        const int left = x + TILE + status_label_x[i], top = y + 21 + field_number_height[tick + (phase + i) % 4];
         if (left < 0 || left >= WORK_WIDTH - 6 || top < 0 || top >= WORK_HEIGHT - 8) continue;
         if (!draw_cel(scene, NUMBER, glyphs[i], left, top, 16, -1)) return false;
     }
@@ -1418,12 +1699,18 @@ static bool field_status_label(fdps_opening_scene *scene, int x, int y, unsigned
 }
 
 bool fdps_opening_scene_cure_status(fdps_opening_scene *scene, int x, int y, unsigned tick, uint8_t *pixels) {
-    return field_status_label(scene, x, y, tick, cure_glyphs, pixels);
+    return field_status_label(scene, x, y, tick, cure_glyphs, 0, pixels);
+}
+
+/* sub_1FC00 @0x1fc00 将每个可见目标的三个字形连续加入同一浮字队列。 */
+bool fdps_opening_scene_spell_boost(fdps_opening_scene *scene, int x, int y, unsigned stat,
+                                   unsigned tick, unsigned phase, uint8_t *pixels) {
+    return stat < SDL_arraysize(boost_glyphs) && field_status_label(scene, x, y, tick, boost_glyphs[stat], phase, pixels);
 }
 
 /* sub_1F690 @0x1f690 在浮字队列登记四个未命中字形。 */
 bool fdps_opening_scene_spell_miss(fdps_opening_scene *scene, int x, int y, unsigned tick, uint8_t *pixels) {
-    return field_status_label(scene, x, y, tick, miss_glyphs, pixels);
+    return field_status_label(scene, x, y, tick, miss_glyphs, 0, pixels);
 }
 
 /* sub_56C5E @0x56c5e 模式 4 取每个输出列覆盖的最后一个源像素，纵向从当前源行开始采样。 */
@@ -1496,6 +1783,10 @@ unsigned fdps_opening_scene_shop_commands(unsigned group) {
     return group < SDL_arraysize(shop_command_count) ? shop_command_count[group] : 5u;
 }
 
+int fdps_opening_scene_shop_command(unsigned group, unsigned option) {
+    return group < SDL_arraysize(shop_frames) && option < shop_command_count[group] ? shop_frames[group][option] : -1;
+}
+
 static bool village_number(const fdps_opening_scene *scene, int value, unsigned width,
                             unsigned x, unsigned y, unsigned color, uint8_t *pixels) {
     char digits[16];
@@ -1557,6 +1848,63 @@ static bool interlude_images(fdps_opening_scene *scene, unsigned first, unsigned
     return ok;
 }
 
+static bool information_condition(fdps_opening_scene *scene, const char *name, unsigned fragment, unsigned top) {
+    fdps_text_run text = {0};
+    if (!fdps_text_load_fragment(&text, scene->field.file, &scene->field.index, name, fragment)) return false;
+    unsigned x = 35, y = top;
+    bool ok = true;
+    for (size_t i = 0; i < text.count; ++i) {
+        const uint16_t word = text.words[i];
+        if (word == FDPS_TEXT_LINE) {
+            x = 35;
+            y += FONT_LINE;
+            continue;
+        }
+        if (word >= scene->font_size / FD_GLYPH16_SIZE || x + 16 >= INFORMATION_WIDTH || y + 16 >= INFORMATION_HEIGHT) {
+            ok = SDL_SetError("Invalid original condition %s fragment %u", name, fragment);
+            break;
+        }
+        const uint8_t *glyph = scene->font + (size_t)word * FD_GLYPH16_SIZE;
+        const unsigned pos = y * INFORMATION_WIDTH + x;
+        draw_glyph_to(scene->information, INFORMATION_BYTES, INFORMATION_WIDTH, pos + INFORMATION_WIDTH + 1, glyph, 109);
+        draw_glyph_to(scene->information, INFORMATION_BYTES, INFORMATION_WIDTH, pos, glyph, 208);
+        x += 16;
+    }
+    SDL_free(text.words);
+    return ok;
+}
+
+/* sub_17CA0 @0x17ca0 读取本关胜败条件；sub_18350 @0x18350 按阵营和缺席位计数。 */
+bool fdps_opening_scene_prepare_information(fdps_opening_scene *scene, const fdps_active_snapshot *snapshot) {
+    if (!scene || !snapshot || snapshot->header.actor_count > FDPS_SAVE_ACTOR_CAPACITY)
+        return SDL_SetError("Invalid field information snapshot");
+    if (!interlude_images(scene, INFORMATION, SDL_arraysize(information_images), information_images)) return false;
+    if (!scene->information) scene->information = SDL_malloc(INFORMATION_BYTES);
+    if (!scene->information) return SDL_OutOfMemory();
+    uint8_t *panel = scene->information;
+    SDL_memset(panel, 0, INFORMATION_BYTES);
+    const fdps_cel *cel = &scene->images[INFORMATION].cel;
+    if (cel->info.width != INFORMATION_WIDTH || cel->info.height != INFORMATION_HEIGHT ||
+        fdps_cel_decode(cel, 0, panel, INFORMATION_WIDTH, INFORMATION_BYTES) != 0)
+        return SDL_SetError("Invalid WINFAIL.CEL");
+    int counts[3] = {0};
+    for (unsigned i = 0; i < snapshot->header.actor_count; ++i) {
+        const fdps_saved_unit *actor = &snapshot->actors[i];
+        if (actor->side < SDL_arraysize(counts) && !(actor->flags & FDPS_SAVED_UNIT_ABSENT)) ++counts[actor->side];
+    }
+    const int stage = snapshot->header.stage + 1;
+    char name[16];
+    SDL_snprintf(name, sizeof(name), "FDETXT%02d.TXT", stage);
+    return panel_number(scene, panel, INFORMATION_BYTES, INFORMATION_WIDTH, 921, stage, 2, 0) &&
+           panel_number(scene, panel, INFORMATION_BYTES, INFORMATION_WIDTH, 967, snapshot->header.turn, 3, 0) &&
+           panel_number(scene, panel, INFORMATION_BYTES, INFORMATION_WIDTH, 25376,
+                        (int32_t)fdps_session_village_funds(snapshot), 8, 0) &&
+           panel_number(scene, panel, INFORMATION_BYTES, INFORMATION_WIDTH, 21783, counts[0], 2, 0) &&
+           panel_number(scene, panel, INFORMATION_BYTES, INFORMATION_WIDTH, 21855, counts[2], 2, 0) &&
+           panel_number(scene, panel, INFORMATION_BYTES, INFORMATION_WIDTH, 21910, counts[1], 2, 0) &&
+           information_condition(scene, name, 2, 22) && information_condition(scene, name, 3, 59);
+}
+
 /* sub_39E70 @0x39e70 按名册顺序绘制复活费用及驻足小像。 */
 bool fdps_opening_scene_draw_revival(fdps_opening_scene *scene, const fdps_active_snapshot *party,
                                      const uint16_t costs[FDPS_SAVE_ROSTER_CAPACITY], unsigned clock, uint8_t *pixels) {
@@ -1586,12 +1934,13 @@ bool fdps_opening_scene_draw_revival(fdps_opening_scene *scene, const fdps_activ
 }
 
 /* sub_24830 @0x24830 和 sub_24A40 @0x24a40 先合成三槽，再由 sub_24650 绘制选择框。 */
-bool fdps_opening_scene_draw_manual_save(fdps_opening_scene *scene, const fdps_manual_slot *slots,
-                                         unsigned selected, unsigned clock, uint8_t *pixels) {
+bool fdps_opening_scene_draw_slots(fdps_opening_scene *scene, bool loading, const fdps_manual_slot *slots, uint8_t *pixels) {
     _Static_assert(SDL_arraysize(save_images) == MANUAL_SELECT - MANUAL_SAVE + 1, "save image slots");
-    if (!interlude_images(scene, MANUAL_SAVE, SDL_arraysize(save_images), save_images)) return false;
+    const unsigned background = loading ? MANUAL_LOAD : MANUAL_SAVE;
+    if (!interlude_images(scene, background, 1, &save_images[background - MANUAL_SAVE]) ||
+        !interlude_images(scene, MANUAL_SELECT, 1, &save_images[MANUAL_SELECT - MANUAL_SAVE])) return false;
     SDL_memset(pixels, 0, VGA_PAGE_BYTES);
-    if (!overlay_cel(&scene->images[MANUAL_SAVE].cel, 0, 0, 0, pixels, NULL)) return false;
+    if (!overlay_cel(&scene->images[background].cel, 0, 0, 0, pixels, NULL)) return false;
     const fdps_cel *command = &scene->images[COMMAND].cel, *icons = &scene->images[ICON].cel;
     for (unsigned i = 0; i < FDPS_SAVE_MANUAL_SLOTS; ++i) {
         const fdps_manual_slot *slot = &slots[i];
@@ -1625,10 +1974,63 @@ bool fdps_opening_scene_draw_manual_save(fdps_opening_scene *scene, const fdps_m
             !village_number(scene, (int)SDL_Swap32LE(time[0]), 2, 113, y + 29, 2, pixels) ||
             !village_number(scene, (int)SDL_Swap32LE(time[1]), 2, 94, y + 29, 2, pixels)) return false;
     }
+    return true;
+}
+
+bool fdps_opening_scene_draw_slot_selection(const fdps_opening_scene *scene, unsigned selected, unsigned clock, uint8_t *pixels) {
     return overlay_cel(&scene->images[MANUAL_SELECT].cel, idle_phase(clock), 10, 25 + 52 * selected, pixels, NULL);
 }
 
-/* sub_35860 @0x35860、sub_35FD0 @0x35fd0、sub_36210 @0x36210 共用商店面板。 */
+/* sub_1FF60 @0x1ff60 在村庄的既有面板写字，仅遇到 0xfffd 才显示等待箭头。 */
+bool fdps_opening_scene_shop_talk(fdps_opening_scene *scene, unsigned stage, unsigned group) {
+    return group < SDL_arraysize(shop_talk) && fdps_opening_scene_dialogue(scene, stage, shop_talk[group]);
+}
+
+bool fdps_opening_scene_shop_common(fdps_opening_scene *scene, unsigned fragment) {
+    return load_field_dialogue(scene, "FDETXT00.TXT", fragment);
+}
+
+fdps_opening_page_result fdps_opening_scene_next_shop_page(fdps_opening_scene *scene) {
+    const fdps_text_run *text = &scene->dialogue;
+    scene->page_begin = scene->next_word;
+    for (; scene->next_word < text->count; ++scene->next_word) {
+        const uint16_t word = text->words[scene->next_word];
+        if (word == FDPS_TEXT_PAGE) {
+            scene->page_end = scene->next_word++;
+            return FDPS_OPENING_PAGE_READY;
+        }
+        if (word >= 0x8000 && word != FDPS_TEXT_LINE) {
+            SDL_SetError("Unsupported village talk control 0x%04x", word);
+            return FDPS_OPENING_PAGE_ERROR;
+        }
+    }
+    scene->page_end = text->count;
+    return FDPS_OPENING_PAGE_DONE;
+}
+
+bool fdps_opening_scene_draw_shop_page(const fdps_opening_scene *scene, unsigned clock, uint8_t *pixels) {
+    unsigned x = 20, y = 131;
+    for (size_t i = scene->page_begin; i < scene->page_end; ++i) {
+        const uint16_t word = scene->dialogue.words[i];
+        if (word == FDPS_TEXT_LINE) {
+            x = 20;
+            y += VILLAGE_LINE_HEIGHT;
+        } else {
+            if (!village_glyph(scene, word, x, y, 208, pixels)) return false;
+            x += 16;
+        }
+    }
+    return overlay_cel(&scene->images[COMMAND].cel, 72 + (clock / 3u & 3u), 280, 166, pixels, NULL);
+}
+
+/* sub_35860 @0x35860、sub_35CC0 @0x35cc0 等村庄服务共用商店面板。 */
+bool fdps_opening_scene_shop_panel(const fdps_opening_scene *scene, unsigned step, uint8_t *pixels) {
+    if (step > 8) return SDL_SetError("Invalid original shop panel step");
+    return scale_scene_cel(&scene->images[VILLAGE_SHOP_WINDOW].cel, 0, 140 - 136 * (int)step / 8,
+                           80 + 41 * step / 8, step ? 312 * step / 8 : 4, step ? 76 * step / 8 : 2,
+                           pixels, VGA_STRIDE, VGA_H);
+}
+
 bool fdps_opening_scene_draw_shop(const fdps_opening_scene *scene, uint32_t funds, int option,
                                   unsigned zoom, int window, unsigned group, bool show_funds,
                                   bool returning, uint8_t *pixels) {
@@ -1636,7 +2038,7 @@ bool fdps_opening_scene_draw_shop(const fdps_opening_scene *scene, uint32_t fund
     if (group >= SDL_arraysize(shop_frames) || option >= (int)commands || option < -1 || zoom > 8 || window > 8 || window < -1)
         return SDL_SetError("Invalid original shop frame");
     const fdps_cel *base = &scene->images[VILLAGE_ITEM_SHOP + group].cel;
-    const fdps_cel *panel = &scene->images[VILLAGE_SHOP_WINDOW].cel, *command = &scene->images[COMMAND].cel;
+    const fdps_cel *command = &scene->images[COMMAND].cel;
     uint8_t background[VGA_W * VGA_H] = {0};
     if (fdps_cel_decode(base, 0, background, VGA_STRIDE, sizeof(background)) != 0)
         return SDL_SetError("Cannot draw original shop background");
@@ -1645,9 +2047,7 @@ bool fdps_opening_scene_draw_shop(const fdps_opening_scene *scene, uint32_t fund
         return true;
     }
     SDL_memcpy(pixels, background, sizeof(background));
-    if (window >= 0 && !scale_scene_cel(panel, 0, 140 - 136 * window / 8, 80 + 41 * window / 8,
-                                       window ? 312 * window / 8 : 4, window ? 76 * window / 8 : 2,
-                                       pixels, VGA_STRIDE, VGA_H)) return false;
+    if (window >= 0 && !fdps_opening_scene_shop_panel(scene, (unsigned)window, pixels)) return false;
     if (show_funds) {
         for (unsigned i = 0; i < 3; ++i)
             if (!overlay_cel(command, 52 + i, 8 + 25 * i, 104, pixels, NULL)) return false;
@@ -1680,7 +2080,7 @@ static bool village_shop_arrows(const fdps_opening_scene *scene, unsigned first,
     const fdps_cel *command = &scene->images[COMMAND].cel;
     const unsigned phase = (clock / 5) & 1u;
     return (!first || overlay_cel(command, 68 + phase, 153, 127, pixels, NULL)) &&
-           (first + limit >= count || overlay_cel(command, 70 + phase, 153, 186, pixels, NULL));
+           (first + limit >= count || command_at_edge(scene, 70 + phase, 153, 186, pixels));
 }
 
 /* sub_32710 @0x32710、sub_336D0 @0x336d0 将面板从 (5,3) 裁切 304×67 后复制到 (8,125)。 */
@@ -1691,6 +2091,24 @@ static bool village_shop_inner_panel(const fdps_opening_scene *scene, uint8_t *p
         return SDL_SetError("Cannot draw the original shop list panel");
     for (unsigned row = 0; row < INNER_HEIGHT; ++row)
         SDL_memcpy(pixels + (125 + row) * VGA_STRIDE + 8, raw + (3 + row) * PANEL_WIDTH + 5, INNER_WIDTH);
+    return true;
+}
+
+/* sub_336D0 @0x336d0：SELBAR.CEL 第 2 帧只写入左侧 101 列，余下 50 列透明。 */
+static bool village_member_selection(const fdps_opening_scene *scene, unsigned x, unsigned y, uint8_t *pixels) {
+    enum { BAR_WIDTH = 151, BAR_HEIGHT = 17, MEMBER_WIDTH = 101 };
+    const fdps_cel *bar = &scene->images[VILLAGE_SELECTION].cel;
+    uint8_t tile[BAR_WIDTH * BAR_HEIGHT] = {0};
+    if (bar->info.width != BAR_WIDTH || bar->info.height != BAR_HEIGHT ||
+        x > VGA_W - MEMBER_WIDTH || y > VGA_H - BAR_HEIGHT)
+        return SDL_SetError("Invalid village member selection bar");
+    uint8_t *dest = pixels + y * VGA_STRIDE + x;
+    for (unsigned row = 0; row < BAR_HEIGHT; ++row)
+        SDL_memcpy(tile + row * BAR_WIDTH, dest + row * VGA_STRIDE, MEMBER_WIDTH);
+    if (fdps_cel_decode(bar, 2, tile, BAR_WIDTH, sizeof(tile)) != 0)
+        return SDL_SetError("Cannot draw village member selection bar");
+    for (unsigned row = 0; row < BAR_HEIGHT; ++row)
+        SDL_memcpy(dest + row * VGA_STRIDE, tile + row * BAR_WIDTH, MEMBER_WIDTH);
     return true;
 }
 
@@ -1709,7 +2127,7 @@ bool fdps_opening_scene_shop_stock(const fdps_opening_scene *scene, const fdps_v
             !village_text(scene, stock->ids[first + i] + 201u, NULL, x, y, 208, pixels) ||
             !overlay_cel(command, 41, x + 84, y - 1, pixels, NULL) ||
             !village_number(scene, item.price, 5, x + 100, y, 0, pixels) ||
-            !overlay_cel(command, label, x + 84, y + 8, pixels, NULL) ||
+            !command_at_edge(scene, label, x + 84, y + 8, pixels) ||
             (label != 67 && !village_number(scene, value, 4, x + 106, y + 8, 0, pixels))) return false;
     }
     return village_shop_arrows(scene, first, 6, stock->count, clock, pixels);
@@ -1719,16 +2137,18 @@ bool fdps_opening_scene_shop_stock(const fdps_opening_scene *scene, const fdps_v
 bool fdps_opening_scene_shop_members(const fdps_opening_scene *scene, const fdps_active_snapshot *party,
                                      unsigned first, unsigned selection, unsigned clock, uint8_t *pixels) {
     if (!village_shop_inner_panel(scene, pixels)) return false;
-    const fdps_cel *command = &scene->images[COMMAND].cel, *bar = &scene->images[VILLAGE_SELECTION].cel;
+    const fdps_cel *command = &scene->images[COMMAND].cel;
     const fdps_cel *icons = &scene->images[ICON].cel;
     for (unsigned i = 0; i < 6 && first + i < party->header.roster_count; ++i) {
         const fdps_saved_unit *unit = &party->roster[first + i];
         const unsigned x = 14 + 101 * (i % 3), y = 131 + 27 * (i / 3);
         const unsigned pose = idle_phase(4 * (clock / 6));
-        if ((first + i == selection && !overlay_cel(bar, 2, x - 6, y + 5, pixels, NULL)) ||
+        const scene_blend dim = {&scene->mix, 10, -1};
+        const bool unavailable = party->header.stage >= 23 && unit->character_id == 1;
+        if ((first + i == selection && !village_member_selection(scene, x - 6, y + 5, pixels)) ||
             !overlay_cel(command, 42, x - 2, y + 16, pixels, NULL) ||
             !overlay_cel(command, 43, x + 23, y + 16, pixels, NULL) ||
-            !overlay_cel(icons, 12u * unit->icon_id + pose, x, y, pixels, NULL) ||
+            !overlay_cel(icons, 12u * unit->icon_id + pose, x, y, pixels, unavailable ? &dim : NULL) ||
             !village_text(scene, unit->character_id + 1u, NULL, x + 28, y + 6, 208, pixels)) return false;
     }
     return village_shop_arrows(scene, first, 6, party->header.roster_count, clock, pixels);
@@ -1740,13 +2160,13 @@ bool fdps_opening_scene_church_ranks(const fdps_opening_scene *scene, const fdps
                                      unsigned selection, unsigned clock, uint8_t *pixels) {
     if (!village_shop_inner_panel(scene, pixels)) return false;
     const unsigned first = selection - selection % 3;
-    const fdps_cel *command = &scene->images[COMMAND].cel, *bar = &scene->images[VILLAGE_SELECTION].cel;
+    const fdps_cel *command = &scene->images[COMMAND].cel;
     const fdps_cel *icons = &scene->images[ICON].cel;
     for (unsigned i = 0; i < 3 && first + i < count; ++i) {
         const fdps_saved_unit *unit = &party->roster[members[first + i]];
         const unsigned x = 14 + 101 * i, y = 131;
         const unsigned pose = idle_phase(4 * (clock / 6));
-        if ((first + i == selection && !overlay_cel(bar, 2, x - 6, y + 5, pixels, NULL)) ||
+        if ((first + i == selection && !village_member_selection(scene, x - 6, y + 5, pixels)) ||
             !overlay_cel(command, 42, x - 2, y + 16, pixels, NULL) ||
             !overlay_cel(command, 43, x + 23, y + 16, pixels, NULL) ||
             !overlay_cel(icons, 12u * unit->icon_id + pose, x, y, pixels, NULL) ||
@@ -1760,16 +2180,21 @@ bool fdps_opening_scene_church_ranks(const fdps_opening_scene *scene, const fdps
 
 /* sub_345A0 @0x345a0 依次显示移动力、攻防命中、HP 和 MP 的成长。 */
 bool fdps_opening_scene_church_growth(const fdps_opening_scene *scene, const fdps_saved_unit *before,
-                                      const fdps_saved_unit *after, unsigned page, uint8_t *pixels) {
+                                      const fdps_saved_unit *after, unsigned page, unsigned clock, uint8_t *pixels) {
     const fdps_base_stats old = fdps_save_unit_base_stats(before), next = fdps_save_unit_base_stats(after);
     const int gains[][3] = {{0, after->movement_points - before->movement_points},
                             {next.attack - old.attack, next.defense - old.defense, next.accuracy - old.accuracy},
                             {fdps_save_unit_max_hp(after) - fdps_save_unit_max_hp(before),
                              fdps_save_unit_max_mp(after) - fdps_save_unit_max_mp(before)}};
-    if (page >= SDL_arraysize(gains) || !village_shop_inner_panel(scene, pixels)) return false;
-    for (unsigned i = 0; i < (page == 1 ? 3u : 2u); ++i) {
-        const fdps_text_values values = {.decimal_glyphs = &decimal_glyphs, .number = gains[page][i]};
-        if (!village_text(scene, growth_fragments[page] + i, &values, 20, 131 + 19 * i, 208, pixels)) return false;
+    if (page >= SDL_arraysize(gains)) return SDL_SetError("Invalid original church growth page");
+    const unsigned lines = page == 1 ? 3 : 2;
+    for (unsigned i = 0; i < lines; ++i) {
+        /* sub_345A0 @0x3495d 将旧头像名和新职业直接写在打开的对话框上。末行的 -3 显示等键图标。 */
+        const fdps_text_values values = {.common = {{before->icon_id + 1u, true}, {after->class_id + 161u, true}},
+                                         .decimal_glyphs = &decimal_glyphs, .number = gains[page][i]};
+        if (!fdps_opening_scene_shop_message(scene, growth_fragments[page] + i, &values, 131 + 19 * i,
+                                             i + 1 == lines ? FDPS_SHOP_WAIT : FDPS_SHOP_TEXT_ONLY, clock, pixels))
+            return false;
     }
     return true;
 }
@@ -1785,14 +2210,14 @@ bool fdps_opening_scene_shop_equipment(const fdps_opening_scene *scene, const fd
                                        const fdps_village_equipment *equipment, unsigned first,
                                        unsigned selection, unsigned clock, uint8_t *pixels) {
     if (!village_shop_inner_panel(scene, pixels)) return false;
-    const fdps_cel *command = &scene->images[COMMAND].cel, *bar = &scene->images[VILLAGE_SELECTION].cel;
+    const fdps_cel *command = &scene->images[COMMAND].cel;
     const fdps_cel *icons = &scene->images[ICON].cel;
     for (unsigned i = 0; i < 3 && first + i < party->header.roster_count; ++i) {
         const fdps_saved_unit *unit = &party->roster[first + i];
         const fdps_village_equipment *preview = &equipment[first + i];
         const unsigned x = 12 + 101 * i, y = 134;
         const unsigned pose = idle_phase(4 * (clock / 6));
-        if ((first + i == selection && !overlay_cel(bar, 2, x - 4, y + 8, pixels, NULL)) ||
+        if ((first + i == selection && !village_member_selection(scene, x - 4, y + 8, pixels)) ||
             !overlay_cel(command, 42, x - 2, y + 17, pixels, NULL) ||
             !overlay_cel(command, 43, x + 23, y + 17, pixels, NULL) ||
             !overlay_cel(icons, 12u * unit->icon_id + pose, x, y, pixels, NULL) ||
@@ -2004,6 +2429,12 @@ bool fdps_opening_scene_draw_focus_timed(fdps_opening_scene *scene, fdps_opening
     return drawn;
 }
 
+static void retain_vga_pages(uint8_t *work, const uint8_t *front, const uint8_t *back) {
+    SDL_memcpy(work, front, VGA_PAGE_BYTES);
+    SDL_memset(work + VGA_PAGE_BYTES, 0, VGA_PAGE_SPAN - VGA_PAGE_BYTES);
+    SDL_memcpy(work + VGA_PAGE_SPAN, back, WORLD_BYTES - VGA_PAGE_SPAN);
+}
+
 static bool draw_dialogue_backdrop(fdps_opening_scene *scene, fdps_opening_view view, fdps_opening_frame_time time,
                                    bool panel, uint8_t *pixels) {
     const bool retain = panel && scene->fixed_portrait;
@@ -2012,6 +2443,9 @@ static bool draw_dialogue_backdrop(fdps_opening_scene *scene, fdps_opening_view 
         return false;
     scene->dialogue_world_ready = retain;
     copy_view(scene, pixels);
+    /* sub_20820 @0x20820 将无框战场复制到两张相邻 320×200 页。第二张页的前段在收框时保持原图。 */
+    if (scene->stage == 15 && !panel && !scene->fixed_portrait)
+        retain_vga_pages(scene->field_pages, pixels, pixels);
     return true;
 }
 
@@ -2055,9 +2489,7 @@ static void capture_dialogue_bitmap(uint8_t *bitmap, const uint8_t *pixels) {
 void fdps_opening_scene_retain_fixed_dialogue_pages(fdps_opening_scene *scene, const uint8_t *front,
                                                      const uint8_t *back) {
     if (!scene->fixed_portrait) return;
-    SDL_memcpy(scene->temporary, front, VGA_PAGE_BYTES);
-    SDL_memset(scene->temporary + VGA_PAGE_BYTES, 0, VGA_PAGE_SPAN - VGA_PAGE_BYTES);
-    SDL_memcpy(scene->temporary + VGA_PAGE_SPAN, back, WORLD_BYTES - VGA_PAGE_SPAN);
+    retain_vga_pages(scene->temporary, front, back);
     scene->dialogue_world_ready = true;
 }
 
@@ -2081,15 +2513,15 @@ bool fdps_opening_scene_open_confirmation(fdps_opening_scene *scene, const uint8
     return true;
 }
 
-/* sub_14AB0 @0x14ab0 直接在 0xABC0A 写入答复，保留上一帧的地图和选项。 */
-unsigned fdps_opening_scene_draw_reply(const fdps_opening_scene *scene, uint8_t pixels[VGA_W * VGA_H]) {
-    return draw_page_text(scene, 150, pixels);
+/* sub_14AB0 @0x14ab0、sub_14EA0 @0x14ea0 在指定行写入答复，保留上一帧的地图和选项。 */
+unsigned fdps_opening_scene_draw_reply(const fdps_opening_scene *scene, unsigned y, uint8_t pixels[VGA_W * VGA_H]) {
+    return draw_page_text(scene, y, pixels);
 }
 
 static bool draw_opening(fdps_opening_scene *scene, fdps_opening_view view, fdps_opening_frame_time time,
                          const fdps_saf *saf, const fdps_saf_frame *frame, int choice, unsigned wait_clock,
-                         world_surface surface, uint8_t pixels[VGA_W * VGA_H], size_t *drawn_tiles) {
-    if (!draw_world(scene, view, time, scene->cursor, surface, NULL, NULL)) return false;
+                         world_surface surface, const fdps_field_view *field, uint8_t pixels[VGA_W * VGA_H], size_t *drawn_tiles) {
+    if (!draw_world(scene, view, time, !field && scene->cursor, surface, NULL, field)) return false;
     if (saf && fdps_saf_blit_frame_counted(saf, frame, scene->work, WORK_WIDTH, WORK_HEIGHT, WORK_WIDTH,
                                           WORLD_BYTES, TILE, TILE, &scene->mix, drawn_tiles, NULL) != FDPS_SAF_BLIT_OK)
         return SDL_SetError("Cannot compose opening SAF on map %d", scene->stage);
@@ -2097,9 +2529,10 @@ static bool draw_opening(fdps_opening_scene *scene, fdps_opening_view view, fdps
     if ((surface == WORLD_DIALOGUE || surface == WORLD_CONFIRMATION) && scene->dialogue_bitmap_ready)
         page_bitmap = scene->dialogue_bitmap;
     else if (surface == WORLD_CONFIRMATION) page_bitmap = scene->field_pages;
-    if (scene->page_visible && !page_bitmap && !draw_dialogue_panel(scene)) return false;
+    const bool show_page = !field && scene->page_visible;
+    if (show_page && !page_bitmap && !draw_dialogue_panel(scene)) return false;
     copy_view(scene, pixels);
-    if (scene->page_visible) {
+    if (show_page) {
         /* sub_203D0 @0x203d0 和 sub_17990 @0x17a91 都叠加首次发布的非零像素。 */
         if (page_bitmap) {
             for (unsigned y = 0; y < MESSAGE_HEIGHT; ++y) {
@@ -2137,11 +2570,11 @@ static bool draw_opening(fdps_opening_scene *scene, fdps_opening_view view, fdps
 bool fdps_opening_scene_draw(fdps_opening_scene *scene, fdps_opening_view view, fdps_opening_frame_time time,
                              const fdps_saf *saf, const fdps_saf_frame *frame, uint8_t pixels[VGA_W * VGA_H]) {
     return draw_opening(scene, view, time, saf, frame, -1, time.clock,
-                        scene->page_visible ? WORLD_DIALOGUE : WORLD_SCENE, pixels, NULL);
+                        scene->page_visible ? WORLD_DIALOGUE : WORLD_SCENE, NULL, pixels, NULL);
 }
 
 /* sub_222C0 @0x222c0 经 sub_2BF60 重绘地图和单位，再叠加 SAF 当拍画面。 */
-bool fdps_opening_scene_draw_saf_timed(fdps_opening_scene *scene, fdps_opening_view view, unsigned clock,
+bool fdps_opening_scene_draw_saf_timed(fdps_opening_scene *scene, fdps_opening_view view, const fdps_field_view *field, unsigned clock,
                                       const fdps_saf *saf, const fdps_saf_frame *frame,
                                       fdps_opening_clock_reader read_clock, void *clock_context,
                                       uint8_t pixels[VGA_W * VGA_H], uint64_t *ready_us) {
@@ -2150,7 +2583,7 @@ bool fdps_opening_scene_draw_saf_timed(fdps_opening_scene *scene, fdps_opening_v
     scene->clock_context = clock_context;
     size_t drawn_tiles = 0;
     const bool drawn = draw_opening(scene, view, scene->time, saf, frame, -1, clock,
-                                    scene->page_visible ? WORLD_DIALOGUE : WORLD_SCENE, pixels, &drawn_tiles);
+                                    !field && scene->page_visible ? WORLD_DIALOGUE : WORLD_SCENE, field, pixels, &drawn_tiles);
     scene->read_clock = NULL;
     scene->clock_context = NULL;
     /* sub_14140 @0x14140 在地图完成后叠画 SAF。原版 ICON0039 全幅 126 格连续六次约 17.14 ms。 */
@@ -2164,7 +2597,7 @@ bool fdps_opening_scene_draw_saf_timed(fdps_opening_scene *scene, fdps_opening_v
 bool fdps_opening_scene_draw_dialogue(fdps_opening_scene *scene, fdps_opening_view view, fdps_opening_frame_time time,
                                      unsigned wait_clock, uint8_t pixels[VGA_W * VGA_H]) {
     return draw_opening(scene, view, time, NULL, NULL, -1, wait_clock,
-                        scene->page_visible ? WORLD_DIALOGUE : WORLD_SCENE, pixels, NULL);
+                        scene->page_visible ? WORLD_DIALOGUE : WORLD_SCENE, NULL, pixels, NULL);
 }
 
 /* sub_203D0 @0x2049d 至 @0x20523 叠画位图、箭头和头像。sub_2F390 每个非零字节多执行四条指令。 */
@@ -2210,7 +2643,7 @@ bool fdps_opening_scene_draw_dialogue_timed(fdps_opening_scene *scene, fdps_open
 bool fdps_opening_scene_draw_common_dialogue(fdps_opening_scene *scene, fdps_opening_view view,
                                             fdps_opening_frame_time time, int choice, uint8_t pixels[VGA_W * VGA_H]) {
     return draw_opening(scene, view, time, NULL, NULL, choice, time.clock,
-                        scene->page_visible && choice < 0 ? WORLD_DIALOGUE : WORLD_SCENE, pixels, NULL);
+                        scene->page_visible && choice < 0 ? WORLD_DIALOGUE : WORLD_SCENE, NULL, pixels, NULL);
 }
 
 /* sub_17990 @0x17990 用上次回扫等待读到的时钟画选项，sub_2BF60 独立读取地图时钟。 */
@@ -2220,7 +2653,7 @@ bool fdps_opening_scene_draw_confirmation(fdps_opening_scene *scene, fdps_openin
     scene->read_clock = read_clock;
     scene->clock_context = clock_context;
     const bool ok = draw_opening(scene, view, scene->time, NULL, NULL, (int)refused, choice_clock,
-                                 WORLD_CONFIRMATION, pixels, NULL);
+                                 WORLD_CONFIRMATION, NULL, pixels, NULL);
     scene->read_clock = NULL;
     scene->clock_context = NULL;
     if (ok) {

@@ -9,6 +9,10 @@ def cel_frame(data, index):
     directory, width, height, count, mode = unpack_from("<5H", data, 5)
     assert data[:5] == b"CEL\x01\0" and mode == 2 and 0 <= index < count
     offset, end = unpack_from("<2I", data, directory + 4 * index)
+    return rle_frame(data, offset, end, width, height)
+
+
+def rle_frame(data, offset, end, width, height):
     frame = Image.new("I", (width, height), -1)
     for y in range(height):
         x = 0

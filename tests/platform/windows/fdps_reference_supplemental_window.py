@@ -540,8 +540,15 @@ def run(case, app, driver, artifacts, install, cd1, cd2, recording):
         send("RIGHT", "FDPS shop command selection=1")
         checkpoint("church-promotion-list", key="ENTER", response=("FDPS church promotion candidates=1",))
         checkpoint("church-promotion-quote", key="ENTER", response=("FDPS church promotion quote member=0",))
-        output = send("ENTER", f"FDPS church promoted member=0 icon={expected['icon'][1]} level=1", timeout=55)
+        output = send("ENTER", "FDPS church growth page=1", timeout=55)
         assert "FDPS church promotion SAF STAND000.SAF " in output
+        from fdps_reference_church_services import check_growth_pages
+        check_growth_pages(controls, recording, install, report, expected["icon"][0])
+        send("ESC", "FDPS shop notice fragment=532")
+        seen(f"FDPS church promoted member=0 icon={expected['icon'][1]} level=1")
+        seen("FDPS church promotion candidates=0")
+        send("ENTER", "FDPS shop commands restored selection=1")
+        send("LEFT", "FDPS shop command selection=0")
         report["result"] = expected
 
     def good():

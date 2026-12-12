@@ -6,9 +6,37 @@
     "release": {"args":[{"name":"first","min":0,"max":95},{"name":"end","min":1,"max":96}]},
     "spawn_by_turn": {"args":[{"name":"subtract","min":0,"max":255},{"name":"divisor","min":1,"max":255}]},
     "focus": {"args":[{"name":"x","min":0,"max":255},{"name":"y","min":0,"max":255},{"name":"frames","min":1,"max":255}]},
+    "caster_icons": {"args":[{"name":"first","min":0,"max":255},{"name":"last","min":0,"max":255}]},
+    "next_absent": {"args":[{"name":"first_icon","min":0,"max":255},{"name":"second_icon","min":0,"max":255}]},
+    "target_icon": {"args":[{"name":"icon","min":0,"max":255}]},
+    "nearest_free": {"args":[{"name":"x","min":0,"max":255},{"name":"y","min":0,"max":255},{"name":"terrain_limit","min":1,"max":255}]},
+    "focus_target": {"args":[]},
+    "fade_white": {"args":[{"name":"brightness","min":1,"max":64},{"name":"delay_ms","min":1,"max":255}]},
+    "poison_saf": {"args":[]},
+    "restore_unit": {"args":[]},
+    "recover_mp_equipped": {"args":[{"name":"slot","min":0,"max":95},{"name":"item","min":0,"max":250},{"name":"fallback","min":0,"max":255},{"name":"power","min":1,"max":255}]},
+    "recover_mp_carried": {"args":[{"name":"item","min":0,"max":250},{"name":"power","min":1,"max":255}]},
     "end": {"args":[]}
   },
   "flows": [
+    {"id":"player_mp_recovery.0","entry":"weapon","nodes":[
+      {"id":"weapon","op":"recover_mp_equipped","args":[4,166,167,15],"on":{"next":"regalia"}},
+      {"id":"regalia","op":"recover_mp_equipped","args":[8,177,255,15],"on":{"next":"inventory"}},
+      {"id":"inventory","op":"recover_mp_carried","args":[179,15],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"revival.11","entry":"caster","nodes":[
+      {"id":"caster","op":"caster_icons","args":[60,62],"on":{"yes":"next","no":"end"}},
+      {"id":"next","op":"next_absent","args":[85,106],"on":{"yes":"icon","no":"end"}},
+      {"id":"icon","op":"target_icon","args":[85],"on":{"yes":"west","no":"east"}},
+      {"id":"west","op":"nearest_free","args":[5,12,5],"on":{"next":"focus"}},
+      {"id":"east","op":"nearest_free","args":[15,13,5],"on":{"next":"focus"}},
+      {"id":"focus","op":"focus_target","args":[],"on":{"next":"flash"}},
+      {"id":"flash","op":"fade_white","args":[64,4],"on":{"next":"effect"}},
+      {"id":"effect","op":"poison_saf","args":[],"on":{"next":"restore"}},
+      {"id":"restore","op":"restore_unit","args":[],"on":{"next":"next"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
     {"id":"turn.3","entry":"front","nodes":[
       {"id":"front","op":"release","args":[19,22],"on":{"next":"slot17"}},
       {"id":"slot17","op":"release","args":[17,18],"on":{"next":"slot13"}},

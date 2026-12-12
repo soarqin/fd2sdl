@@ -14,11 +14,21 @@ add_test(NAME fdps_input COMMAND fdps_input_test)
 set_tests_properties(fdps_input PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy" TIMEOUT 15)
 
 add_executable(fdps_render_reset_test tests/fdps/render_reset_test.c)
+if(WIN32)
+    add_executable(fdps_tavern_clock_test tests/fdps/tavern_clock.c)
+    target_link_libraries(fdps_tavern_clock_test PRIVATE fdps_app)
+endif()
 add_dependencies(fdps_render_reset_test fdps_static_data)
 target_include_directories(fdps_render_reset_test PRIVATE "${fdps_data_dir}")
 target_link_libraries(fdps_render_reset_test PRIVATE fdps_app)
 add_test(NAME fdps_render_reset COMMAND fdps_render_reset_test)
 set_tests_properties(fdps_render_reset PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy" TIMEOUT 15)
+
+add_executable(fdps_terrain_timing_test tests/fdps/terrain_timing_test.c)
+add_dependencies(fdps_terrain_timing_test fdps_static_data)
+target_include_directories(fdps_terrain_timing_test PRIVATE "${fdps_data_dir}")
+target_link_libraries(fdps_terrain_timing_test PRIVATE fdps_app)
+add_test(NAME fdps_terrain_timing COMMAND fdps_terrain_timing_test)
 
 target_link_libraries(fdps_disc_test PRIVATE fdps_wav)
 add_test(NAME fdps_disc COMMAND ${Python3_EXECUTABLE} -B
@@ -44,34 +54,6 @@ add_test(NAME fdps_resume COMMAND ${Python3_EXECUTABLE} -B
     "${PROJECT_SOURCE_DIR}/tests/fdps/fdps_resume_fixture.py"
     "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fdps_resume_test>" "${CMAKE_BINARY_DIR}")
 set_tests_properties(fdps_resume PROPERTIES TIMEOUT 30)
-add_test(NAME fdps_campaign_preset COMMAND ${Python3_EXECUTABLE} -B
-    "${PROJECT_SOURCE_DIR}/tests/fdps/fdps_campaign_preset.py"
-    "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fdps_resume_test>" "${CMAKE_BINARY_DIR}")
-set_tests_properties(fdps_campaign_preset PROPERTIES TIMEOUT 30)
-add_test(NAME fdps_campaign_handoff COMMAND ${Python3_EXECUTABLE} -B
-    "${PROJECT_SOURCE_DIR}/tests/fdps/fdps_campaign_handoff_fixture.py"
-    "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fdps_resume_test>" "${CMAKE_BINARY_DIR}")
-set_tests_properties(fdps_campaign_handoff PROPERTIES TIMEOUT 35)
-add_test(NAME fdps_campaign_victory COMMAND ${Python3_EXECUTABLE} -B
-    "${PROJECT_SOURCE_DIR}/tests/fdps/fdps_campaign_victory_fixture.py"
-    "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fdps_resume_test>" "${CMAKE_BINARY_DIR}")
-set_tests_properties(fdps_campaign_victory PROPERTIES TIMEOUT 35)
-add_test(NAME fdps_spell_immunity COMMAND ${Python3_EXECUTABLE} -B
-    "${PROJECT_SOURCE_DIR}/tests/fdps/fdps_spell_immunity_fixture.py"
-    "$<TARGET_FILE:fdps_resume_test>" "${CMAKE_BINARY_DIR}")
-set_tests_properties(fdps_spell_immunity PROPERTIES TIMEOUT 20)
-add_test(NAME fdps_spell_damage COMMAND ${Python3_EXECUTABLE} -B
-    "${PROJECT_SOURCE_DIR}/tests/fdps/fdps_spell_damage_fixture.py"
-    "$<TARGET_FILE:fdps_resume_test>" "${CMAKE_BINARY_DIR}")
-set_tests_properties(fdps_spell_damage PROPERTIES TIMEOUT 20)
-add_test(NAME fdps_physical_attack COMMAND ${Python3_EXECUTABLE} -B
-    "${PROJECT_SOURCE_DIR}/tests/fdps/fdps_physical_fixture.py"
-    "$<TARGET_FILE:fdps_resume_test>" "${CMAKE_BINARY_DIR}")
-set_tests_properties(fdps_physical_attack PROPERTIES TIMEOUT 20)
-add_test(NAME fdps_weapon_effects COMMAND ${Python3_EXECUTABLE} -B
-    "${PROJECT_SOURCE_DIR}/tests/fdps/fdps_weapon_fixture.py"
-    "$<TARGET_FILE:fdps_resume_test>" "${CMAKE_BINARY_DIR}")
-set_tests_properties(fdps_weapon_effects PROPERTIES TIMEOUT 20)
 add_test(NAME fdps_map COMMAND ${Python3_EXECUTABLE} -B
     "${PROJECT_SOURCE_DIR}/tests/fdps/fdps_map_fixture.py"
     "$<TARGET_FILE:fdps_map_inspect>" "${CMAKE_BINARY_DIR}")

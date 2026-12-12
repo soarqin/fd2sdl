@@ -9,8 +9,8 @@ import time
 
 from PIL import Image
 
-from fdps_window_support import capture_series, expect_desktop, skip_opening
-from launcher_windows_test import ROOT, setup_glyphs
+from fdps_window_support import capture_series, skip_opening
+from launcher_windows_test import ROOT
 from fd2_app_mix_capture import fact
 from fd2_g2_battle_oracle import crypt
 from fd2_save_checks import decode_save
@@ -98,10 +98,11 @@ def run(app, driver, artifacts, install, cd1, recording, *, short=False):
         controls.key("ENTER", fast=True)
         seen("FDPS field system menu ready")
         controls.key("ENTER", fast=True)
-        expect_desktop(driver, process, work / "save-locked.bmp", setup_glyphs(), report["checkpoints"],
-                       (44, 231, "单位已行动，暂无法保存"))
-        controls.key("TAB")
-        controls.key("ENTER")
+        seen("FDPS field save menu ready choice=0 disabled=2")
+        controls.key("LEFT", fast=True)
+        controls.key("ESC", fast=True)
+        seen("FDPS field save menu input choice=0 confirm=0")
+        seen("FDPS field system menu ready", count=2)
         assert save.read_bytes() == initial
 
     try:

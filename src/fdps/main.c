@@ -1,4 +1,5 @@
 #include "launcher.h"
+#include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #if defined(SDL_PLATFORM_MACOS) || defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
 #include "platform/posix/user_directory.h"
@@ -11,5 +12,5 @@ int main(int argc, char **argv) {
     if (!fd_use_user_directory("fdpssdl")) return 1;
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
-    return fdps_run(argc, argv, NULL);
+    return fdps_run(argc, argv);
 }

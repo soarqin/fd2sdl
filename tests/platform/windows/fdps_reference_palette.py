@@ -14,6 +14,15 @@ def original_dac_run(executable, channels, phase, count):
     return bytes(executable[va - 0xe00 + i] for i in range(phase, phase + count) for va in channels)
 
 
+def command_highlight(executable, dac, highlight):
+    # sub_15BE0 @0x15c5f writes the selected command colors at palette slots 8–15.
+    assert highlight is not None and 0 <= highlight < 16
+    menu = (0x14740, 0x14758, 0x14770)
+    original = next(phase for phase in range(16) if original_dac_run(executable, menu, phase, 8) == dac[24:48])
+    dac[24:48] = original_dac_run(executable, menu, highlight, 8)
+    return {"native": original, "candidate": highlight}
+
+
 def terrain_palette(executable, original_dac, stage, terrain, highlight=None):
     dac = bytearray(original_dac)
     if stage in (3, 7, 17, 25):  # sub_2EAB0 leaves these maps' DAC unchanged.
@@ -37,13 +46,8 @@ def terrain_palette(executable, original_dac, stage, terrain, highlight=None):
     dac[slots] = original_dac_run(executable, ground, terrain // 4, count)
     phases = {"ground": {"native": original_ground, "candidate": terrain // 4}}
     if highlight is not None:
-        # sub_15BE0 @0x15c5f writes the selected command colors at palette slots 8–15.
-        assert stage == 22 and 0 <= highlight < 16
-        menu = (0x14740, 0x14758, 0x14770)
-        original_highlight = next(phase for phase in range(16)
-                                  if original_dac_run(executable, menu, phase, 8) == dac[24:48])
-        dac[24:48] = original_dac_run(executable, menu, highlight, 8)
-        phases["highlight"] = {"native": original_highlight, "candidate": highlight}
+        assert stage == 22
+        phases["highlight"] = command_highlight(executable, dac, highlight)
     return dac, phases
 
 
@@ -56,5 +60,9 @@ def original_vga_plane(raw, original):
 
 def terrain_palette_frame(executable, raw, original, stage, terrain, highlight=None):
     dac, pixels = original_vga_plane(raw, original)
+    if terrain is None:
+        updated = bytearray(dac)
+        phases = {"highlight": command_highlight(executable, updated, highlight)}
+        return indexed_frame(pixels, updated), phases
     updated, phases = terrain_palette(executable, dac, stage, terrain, highlight)
     return indexed_frame(pixels, updated), phases

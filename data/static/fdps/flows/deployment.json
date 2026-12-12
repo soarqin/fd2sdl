@@ -1,0 +1,130 @@
+{
+  "schema_version": 2,
+  "domain": "deployment",
+  "operations": {
+    "recruit": {"args":[{"name":"character","min":0,"max":59}]},
+    "deploy": {"args":[]},
+    "script": {"args":[]},
+    "clear_actions": {"args":[]},
+    "question": {"args":[{"name":"fragment","min":0,"max":255},{"name":"portrait","min":1,"max":255}]},
+    "dialogue": {"args":[{"name":"fragment","min":0,"max":255}]},
+    "select_group": {"args":[{"name":"group","min":1,"max":254}]},
+    "choose_item": {"args":[]},
+    "focus_unit": {"args":[{"name":"target","min":0,"max":1}]},
+    "delay": {"args":[{"name":"ms","min":1,"max":1000}]},
+    "face_target": {"args":[]},
+    "flash_white": {"args":[{"name":"level","min":1,"max":64},{"name":"ms","min":1,"max":100}]},
+    "sweep_ray": {"args":[]},
+    "world_frames": {"args":[{"name":"frames","min":1,"max":255}]},
+    "item_damage": {"args":[]},
+    "show_damage": {"args":[{"name":"frames","min":1,"max":22}]},
+    "fallen": {"args":[]},
+    "spin": {"args":[{"name":"frames","min":1,"max":255}]},
+    "remove_target": {"args":[]},
+    "explosion": {"args":[]},
+    "mark_acted": {"args":[]}
+  },
+  "flows": [
+    {"id":"ray.14","entry":"item","nodes":[
+      {"id":"item","op":"choose_item","args":[],"on":{"next":"source"}},
+      {"id":"source","op":"focus_unit","args":[0],"on":{"next":"aim_wait"}},
+      {"id":"aim_wait","op":"delay","args":[200],"on":{"next":"face"}},
+      {"id":"face","op":"face_target","args":[],"on":{"next":"fire_wait"}},
+      {"id":"fire_wait","op":"delay","args":[200],"on":{"next":"flash"}},
+      {"id":"flash","op":"flash_white","args":[64,4],"on":{"next":"beam"}},
+      {"id":"beam","op":"sweep_ray","args":[],"on":{"next":"hold"}},
+      {"id":"hold","op":"world_frames","args":[8],"on":{"next":"victim"}},
+      {"id":"victim","op":"focus_unit","args":[1],"on":{"next":"impact"}},
+      {"id":"impact","op":"item_damage","args":[],"on":{"next":"digits"}},
+      {"id":"digits","op":"show_damage","args":[22],"on":{"next":"pause"}},
+      {"id":"pause","op":"delay","args":[500],"on":{"next":"dead"}},
+      {"id":"dead","op":"fallen","args":[],"on":{"yes":"turn","no":"acted"}},
+      {"id":"turn","op":"spin","args":[13],"on":{"next":"remove"}},
+      {"id":"remove","op":"remove_target","args":[],"on":{"next":"burst"}},
+      {"id":"burst","op":"explosion","args":[],"on":{"next":"acted"}},
+      {"id":"acted","op":"mark_acted","args":[],"on":{"next":"redraw"}},
+      {"id":"redraw","op":"world_frames","args":[1],"on":{"next":"return"}},
+      {"id":"return","op":"script","args":[],"on":{}}
+    ]},
+    {"id":"stage.0","entry":"member0","nodes":[
+      {"id":"member0","op":"recruit","args":[0],"on":{"next":"map"}},
+      {"id":"map","op":"deploy","args":[],"on":{"next":"script"}},
+      {"id":"script","op":"script","args":[],"on":{}}
+    ]},
+    {"id":"stage.1","entry":"member6","nodes":[
+      {"id":"member6","op":"recruit","args":[6],"on":{"next":"map"}},
+      {"id":"map","op":"deploy","args":[],"on":{"next":"script"}},
+      {"id":"script","op":"script","args":[],"on":{}}
+    ]},
+    {"id":"stage.2","entry":"member4","nodes":[
+      {"id":"member4","op":"recruit","args":[4],"on":{"next":"map"}},
+      {"id":"map","op":"deploy","args":[],"on":{"next":"script"}},
+      {"id":"script","op":"script","args":[],"on":{}}
+    ]},
+    {"id":"stage.3","entry":"member1","nodes":[
+      {"id":"member1","op":"recruit","args":[1],"on":{"next":"map"}},
+      {"id":"map","op":"deploy","args":[],"on":{"next":"script"}},
+      {"id":"script","op":"script","args":[],"on":{}}
+    ]},
+    {"id":"stage.4","entry":"map","nodes":[
+      {"id":"map","op":"deploy","args":[],"on":{"next":"script"}},
+      {"id":"script","op":"script","args":[],"on":{}}
+    ]},
+    {"id":"stage.6","entry":"member3","nodes":[
+      {"id":"member3","op":"recruit","args":[3],"on":{"next":"map"}},
+      {"id":"map","op":"deploy","args":[],"on":{"next":"script"}},
+      {"id":"script","op":"script","args":[],"on":{}}
+    ]},
+    {"id":"stage.7","entry":"member2","nodes":[
+      {"id":"member2","op":"recruit","args":[2],"on":{"next":"map"}},
+      {"id":"map","op":"deploy","args":[],"on":{"next":"script"}},
+      {"id":"script","op":"script","args":[],"on":{}}
+    ]},
+    {"id":"stage.8","entry":"member8","nodes":[
+      {"id":"member8","op":"recruit","args":[8],"on":{"next":"member9"}},
+      {"id":"member9","op":"recruit","args":[9],"on":{"next":"map"}},
+      {"id":"map","op":"deploy","args":[],"on":{"next":"script"}},
+      {"id":"script","op":"script","args":[],"on":{}}
+    ]},
+    {"id":"stage.10","entry":"member7","nodes":[
+      {"id":"member7","op":"recruit","args":[7],"on":{"next":"map"}},
+      {"id":"map","op":"deploy","args":[],"on":{"next":"script"}},
+      {"id":"script","op":"script","args":[],"on":{}}
+    ]},
+    {"id":"stage.14","entry":"member5","nodes":[
+      {"id":"member5","op":"recruit","args":[5],"on":{"next":"map"}},
+      {"id":"map","op":"deploy","args":[],"on":{"next":"script"}},
+      {"id":"script","op":"script","args":[],"on":{"next":"reset"}},
+      {"id":"reset","op":"clear_actions","args":[],"on":{}}
+    ]},
+    {"id":"stage.18","entry":"member11","nodes":[
+      {"id":"member11","op":"recruit","args":[11],"on":{"next":"map"}},
+      {"id":"map","op":"deploy","args":[],"on":{"next":"script"}},
+      {"id":"script","op":"script","args":[],"on":{}}
+    ]},
+    {"id":"rooms.11","entry":"left","nodes":[
+      {"id":"left","op":"question","args":[16,122],"on":{"yes":"accept_left","no":"middle"}},
+      {"id":"accept_left","op":"dialogue","args":[17],"on":{"next":"group1"}},
+      {"id":"group1","op":"select_group","args":[1],"on":{"next":"farewell"}},
+      {"id":"middle","op":"question","args":[19,122],"on":{"yes":"accept_middle","no":"decline"}},
+      {"id":"accept_middle","op":"dialogue","args":[20],"on":{"next":"group2"}},
+      {"id":"group2","op":"select_group","args":[2],"on":{"next":"farewell"}},
+      {"id":"decline","op":"dialogue","args":[21],"on":{"next":"group3"}},
+      {"id":"group3","op":"select_group","args":[3],"on":{"next":"farewell"}},
+      {"id":"farewell","op":"dialogue","args":[18],"on":{"next":"script"}},
+      {"id":"script","op":"script","args":[],"on":{}}
+    ]},
+    {"id":"stage.23","entry":"map","nodes":[
+      {"id":"map","op":"deploy","args":[],"on":{"next":"member10"}},
+      {"id":"member10","op":"recruit","args":[10],"on":{"next":"script"}},
+      {"id":"script","op":"script","args":[],"on":{}}
+    ]}
+  ],
+  "bindings": {
+    "stage.5":"stage.4", "stage.9":"stage.4", "stage.11":"stage.4", "stage.12":"stage.4",
+    "stage.13":"stage.4", "stage.15":"stage.4", "stage.16":"stage.4", "stage.17":"stage.4",
+    "stage.19":"stage.4", "stage.20":"stage.4", "stage.21":"stage.4", "stage.22":"stage.4",
+    "stage.24":"stage.4", "stage.25":"stage.4", "stage.26":"stage.4", "stage.27":"stage.4",
+    "stage.28":"stage.4", "stage.29":"stage.4"
+  }
+}

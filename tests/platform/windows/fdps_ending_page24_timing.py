@@ -1,5 +1,6 @@
 """Schedule ordinary page turns at the clock phase of the original WIN29 witness."""
 
+from bisect import bisect_left
 import re
 import time
 from typing import NamedTuple
@@ -25,10 +26,13 @@ def game_tick(origin, instant):
 
 
 def actor_phase(origin, draw, start, cursor_ns=0):
-    # sub_2CDA0 first reads the shadows, then completes the sprite pass.
+    # sub_2CDA0 逐槽读时钟。第一个影子的取时固定，最后一个小像取决于本轮步态的 CEL。
+    # 与 fdps_original_final_victory_raster 在同一镜头、同一组 13 个单位上的读时点对应。
     shadow = game_tick(origin, start + 27_493_000 + cursor_ns)
-    last = game_tick(origin, start + 30_664_000 + cursor_ns)
-    return (draw.gait + (shadow != draw.clock) + (last != shadow)) % 16, last
+    gait = (draw.gait + (shadow != draw.clock)) % 16
+    last_actor_ns = (30_753_000, 30_557_000, 30_745_000, 30_557_000)[gait // 4]
+    last = game_tick(origin, start + last_actor_ns + cursor_ns)
+    return (gait + (last != shadow)) % 16, last
 
 
 def held_frames(origin, draw, first=0, stop=96):
@@ -73,17 +77,25 @@ def page24_draw(origin, previous):
 def plan_page24(origin, page, current, completed, earliest):
     # Plan across the two preceding speaker changes. A single page's idle
     # cycle can miss the narrow original phase entirely before it times out.
-    choices = {draw: draw.copy for draw in held_frames(origin, current, stop=96 - completed)
-               if draw.copy >= earliest}
+    turns = list(held_frames(origin, current, stop=96 - completed))
+    # 多种翻页时刻可以到达同一后续帧。保留每个可行按键，规划结束后再按实际时钟选取。
+    choices = {draw: 1 << i for i, draw in enumerate(turns)}
     for previous in range(page, 23):
         following = {}
-        for draw, first_turn in choices.items():
+        for draw, first_turns in choices.items():
             # Allow the WGC series to become ready before the page-24 input.
             for future in held_frames(origin, next_page(origin, draw, previous), first=16 if previous == 22 else 8):
-                following.setdefault(future, first_turn)
+                following[future] = following.get(future, 0) | first_turns
         choices = following
-    return min(((start, first_turn) for frame, first_turn in choices.items()
-                if (start := page24_draw(origin, frame)) is not None), default=None)
+    eligible = [(start, bits) for frame, bits in choices.items() if (start := page24_draw(origin, frame)) is not None]
+    first = bisect_left([turn.copy for turn in turns], earliest())
+    available = ~((1 << first) - 1)
+    schedules = []
+    for start, bits in eligible:
+        bits &= available
+        if bits:
+            schedules.append((start, turns[(bits & -bits).bit_length() - 1].copy))
+    return min(schedules, default=None)
 
 
 def page_draws(text, page):
@@ -95,36 +107,35 @@ def page_draws(text, page):
 
 def turn_at_page24_phase(controls, log, page):
     deadline = time.monotonic() + 4
-    with controls.pulse_session():
-        while controls.process.poll() is None and time.monotonic() < deadline:
-            text = log.read_text(encoding="utf-8")
-            draws = page_draws(text, page)
-            if len(draws) >= 3:
-                break
-            time.sleep(.005)
-        else:
-            raise AssertionError(f"Missing WIN29 page {page} draw clocks")
-        tick, stamp, counter, frequency = map(int, re.search(TITLE_TIMER, text, re.MULTILINE).groups())
-        origin = stamp - tick * FIELD_TICK_NS
-        epoch = counter * 10**9 // frequency - stamp
-        allowance = {19: 1_300_000_000, 23: 100_000_000}.get(page, 250_000_000)
-        while True:
-            earliest = time.perf_counter_ns() - epoch + allowance
-            plan = plan_page24(origin, page, draws[-1], len(draws), earliest)
-            assert plan, f"No normal page turn from WIN29 page {page} reaches the original witness phase"
-            start, outgoing = plan
-            send = epoch + outgoing - 10_000_000
-            # 小像 CEL 的绘制耗时取决于姿势。发键前以最新完成的画面核对步态。
-            time.sleep(max(0.0, (send - 26_000_000 - time.perf_counter_ns()) / 10**9))
-            actual = page_draws(log.read_text(encoding="utf-8"), page)
-            advanced = len(actual) - len(draws)
-            assert advanced >= 0
-            predicted = next(held_frames(origin, draws[-1], first=advanced, stop=advanced + 1))
-            if actual[-1] == predicted:
-                delay = (send - time.perf_counter_ns()) / 10**9
-                assert 0 < delay < 6, (page, delay)
+    while controls.process.poll() is None and time.monotonic() < deadline:
+        text = log.read_text(encoding="utf-8")
+        draws = page_draws(text, page)
+        if len(draws) >= 3:
+            break
+        time.sleep(.005)
+    else:
+        raise AssertionError(f"Missing WIN29 page {page} draw clocks")
+    tick, stamp, counter, frequency = map(int, re.search(TITLE_TIMER, text, re.MULTILINE).groups())
+    origin = stamp - tick * FIELD_TICK_NS
+    epoch = counter * 10**9 // frequency - stamp
+    while True:
+        def earliest():
+            return time.perf_counter_ns() - epoch + 60_000_000
+        plan = plan_page24(origin, page, draws[-1], len(draws), earliest)
+        assert plan, f"No normal page turn from WIN29 page {page} reaches the original witness phase"
+        start, outgoing = plan
+        send = epoch + outgoing - 10_000_000
+        # 小像 CEL 的绘制耗时取决于姿势。发键前以最新完成的画面核对步态。
+        time.sleep(max(0.0, (send - 26_000_000 - time.perf_counter_ns()) / 10**9))
+        actual = page_draws(log.read_text(encoding="utf-8"), page)
+        advanced = len(actual) - len(draws)
+        assert advanced >= 0
+        predicted = next(held_frames(origin, draws[-1], first=advanced, stop=advanced + 1))
+        if actual[-1] == predicted:
+            delay = (send - time.perf_counter_ns()) / 10**9
+            if delay > 0:
+                assert delay < 6, (page, delay)
                 time.sleep(delay)
                 controls.key("ENTER", pulse_ms=6)
                 return {"page": page, "outgoing_copy_ns": outgoing, "page24_draw_ns": start, "clock_origin_ns": origin}
-            draws = actual
-            allowance = 100_000_000
+        draws = actual

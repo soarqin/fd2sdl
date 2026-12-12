@@ -1,9 +1,9 @@
 """Check the original first-battle handoff into turn five with Windows capture."""
+import argparse
 import json
 import os
 from pathlib import Path
 import re
-import sys
 import tempfile
 import time
 
@@ -13,7 +13,7 @@ from launcher_windows_test import ROOT
 from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
-from fdps_window_support import capture_series, expect_desktop, skip_opening, wait_for_wgc_frame
+from fdps_window_support import capture_series, skip_opening, wait_for_wgc_frame
 from fdps_reference_cd2_field_window import SIZE, indexed_pixels
 from fdps_reference_defeat_window import reference_entries
 from fdps_reference_first_victory_window import reference_rgb
@@ -21,7 +21,7 @@ from original_resources import ASSET_SUFFIXES, verify
 from run_original_comparison import Capture, running
 
 
-def run(app, driver, artifacts, install, cd1, cd2, recording, hud_recording=None):
+def run(app, driver, artifacts, install, cd1, cd2, recording, hud_recording=None, *, focus_only=False):
     protected = (install, cd1, cd2, recording, hud_recording or recording, (ROOT / "original_game").resolve())
     assert not any(artifacts.is_relative_to(path) for path in protected)
     receipt, fixture, actors, title = (recording / name for name in
@@ -32,6 +32,7 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, hud_recording=None
     assert original["before_hud"]["hud_enabled"] == 0
     assert len(original["draws"]) == 12 and all(row["hud_clock"]["hud_enabled"] == 1 for row in original["draws"])
     names = ["last-focus", *(f"round-draw-{i:02d}" for i in range(12))]
+    requested = names[:1] if focus_only else names
     identity = json.loads((ROOT / "docs/fdps/reference-identity.json").read_bytes())
     program = identity["installation"]["FDPS.EXE"]["sha256"]
     assert any(source["unchanged"] and source["sha256"] == program for source in original["sources"])
@@ -42,8 +43,10 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, hud_recording=None
                                                               for ext in (".vga", "-wgc.png")))))
     timing_path = recording / "strike-timing/timing.json"
     resume_path = recording / "resume-banner-handoff/timing.json"
+    reward_path = recording / "experience-raster/report.json"
     sources.extend(reference_entries(timing_path.parent, (timing_path,)))
     sources.extend(reference_entries(resume_path.parent, (resume_path,)))
+    sources.extend(reference_entries(reward_path.parent, (reward_path,)))
     backdrop = recording / "resume-background"
     backdrop_receipt, backdrop_wgc, backdrop_vga = (backdrop / name for name in
         ("report.json", "resume-background-wgc.png", "resume-background.vga"))
@@ -60,6 +63,9 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, hud_recording=None
 
     timing = json.loads(timing_path.read_bytes())
     assert timing["fixture"] == original["fixture"]
+    reward = json.loads(reward_path.read_bytes())
+    assert reward["passed"] and reward["case"] == "first-round-experience-raster" and reward["fixture"] == original["fixture"]
+    reward_timing = {row["name"]: row for row in reward["timing"]}
     hud = json.loads(hud_receipt.read_bytes())
     assert hud["passed"] and hud["fixture"] == original["fixture"] and not hud["before_hud"]["hud_enabled"]
     assert len(hud["draws"]) == 12
@@ -111,8 +117,11 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, hud_recording=None
     # The software renderer leaves time to bind WGC before the recorded title input tick.
     env.update(FDPSSDL_SAVE_PATH=str(save), SDL_AUDIO_DRIVER="dummy", FDPSSDL_TEST_AUDIO_QUIET="1",
                SDL_RENDER_DRIVER="software", SDL_LOGGING="audio=debug,app=trace", SDL_PREFERRED_LOCALES="zh_CN")
-    report = {"passed": False, "keys": [], "processes": [], "series": {}, "save_window": [],
+    report = {"passed": False, "keys": [], "processes": [], "series": {},
               "hud_reference": {"path": str(hud_receipt), "sha256": fact(hud_receipt)["sha256"]}}
+    if focus_only:
+        report["requested_checkpoints"] = requested
+        report["candidate"] = fact(app)
     matches = {}
 
     def output():
@@ -374,6 +383,12 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, hud_recording=None
                 ("wait", n) for n in range(50)] + [("close", n) for n in range(7)], loot_frames
             assert all(copied <= due <= next_copy for (_, _, copied, due), (_, _, next_copy, _) in
                        zip(loot_frames, loot_frames[1:])), loot_frames
+            copies_ms = {(step, n): copied for step, n, copied, _ in loot_frames}
+            native_wait_ms = reward_timing["close-panel"]["guest_ms"] - reward_timing["wait-funds-message"]["guest_ms"]
+            wait_ms = copies_ms["wait", 49] - copies_ms["text", 0]
+            report["loot_wait_ms"] = {"original": round(native_wait_ms, 3), "sdl": wait_ms}
+            # The text copy precedes entry to sub_203D0 by 0.51 ms. SDL logs integral milliseconds.
+            assert abs(wait_ms - native_wait_ms) <= 3, report["loot_wait_ms"]
             assert handoff.index("FDPS field loot frame close=6") < handoff.index(
                 "FDPS field loot finished actor=0 kind=1 value=500 funds=500") < handoff.index(
                 "FDPS field experience actor=0 amount=37")
@@ -382,6 +397,7 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, hud_recording=None
                 r"FDPS field experience frame=\1 game_tick=(\d+) ready_ns=(\d+) wait=([01])", handoff)]
             report["experience_frames"] = experience
             assert [frame for frame, *_ in experience] == list(range(15)), experience
+            assert experience[0][4] == reward_timing["xp-00-copied"]["clock"], experience[0]
             previous_tick = None
             previous_release = 0
             for _, painted, composed, copied, tick, released, waited in experience:
@@ -393,15 +409,18 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, hud_recording=None
             played = re.findall(r"FDPS CD source CD1/(07|14) (.+)", handoff)
             assert [(n, Path(path).resolve(strict=True)) for n, path in played] == [
                 (n, tracks[n].resolve(strict=True)) for n in ("07", "14")]
+            if focus_only:
+                report["tracks"] = [int(n) for n, _ in played]
             index = handoff.index(ready)
             fade = list(re.finditer(r"FDPS field banner fade frame=\d+ darkness=1 .* copy_ns=(\d+)", handoff[:index]))[-1]
             scroll = [tuple(map(int, row)) for row in re.findall(
-                r"FDPS field round raster camera=\((\d+),(\d+)\) start_us=(\d+) ready_us=(\d+) copy_us=(\d+)",
+                r"FDPS field round raster camera=\((\d+),(\d+)\) start_us=(\d+) ready_us=(\d+) copy_us=\d+ actors=(\d+)",
                 handoff[fade.end():index])]
             assert [(x, y) for x, y, *_ in scroll] == [(264, y) for y in range(48, 289, 24)], scroll
             gap = scroll[0][2] - int(fade[1]) // 1000
             raster_us = [drawn - start for _, _, start, drawn, _ in scroll]
-            report["player_focus_raster"] = {"after_fade_us": gap, "draw_us": raster_us}
+            report["player_focus_raster"] = {"after_fade_us": gap, "draw_us": raster_us,
+                                            "actor_step": scroll[-1][-1], "original_actor_step": hud["before_hud"]["actor_step"]}
             # FDPS.EXE @0x1ecbc → @0x2bed0 takes 5.24 ms. The eleven map draws take 21.47–23.38 ms.
             assert 5200 <= gap <= 5280 and all(21000 <= cost <= 24000 for cost in raster_us), report["player_focus_raster"]
             focus = re.findall(r"FDPS field round focus camera=\(264,288\) cursor=\(360,432\) clock=(\d+) wait=([01])",
@@ -425,7 +444,7 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, hud_recording=None
             first = int(scanout[0]) * 10**7 // frequency
             length_ms = hud["draws"][-1]["copied"]["guest_ms"] - hud["before_hud"]["guest_ms"]
             last = first + round((length_ms + 80) * 10000)
-            matches = report["checkpoints"] = dict.fromkeys(reference)
+            matches = report["checkpoints"] = dict.fromkeys(requested)
             next_checkpoint = 0
             previous_image = None
             for row in record["frames"]:
@@ -437,30 +456,31 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, hud_recording=None
                     pixels = image.convert("RGB").tobytes()
                 if pixels == previous_image:
                     continue
-                if pixels != reference[names[next_checkpoint]]:
+                if pixels != reference[requested[next_checkpoint]]:
                     if not next_checkpoint:
                         continue  # WGC can still deliver the preceding scroll before the final frame.
-                    report["first_wrong_frame"] = {"expected": names[next_checkpoint], "wgc": row["file"]}
+                    report["first_wrong_frame"] = {"expected": requested[next_checkpoint], "wgc": row["file"]}
                     break
                 previous_image = pixels
                 # WGC can coalesce successive presents when every displayed pixel stays the same.
-                while next_checkpoint < len(names) and pixels == reference[names[next_checkpoint]]:
-                    matches[names[next_checkpoint]] = row["file"]
+                while next_checkpoint < len(requested) and pixels == reference[requested[next_checkpoint]]:
+                    matches[requested[next_checkpoint]] = row["file"]
                     next_checkpoint += 1
-                if next_checkpoint == len(names):
+                if next_checkpoint == len(requested):
                     break
 
             assert save.read_bytes() == initial
             press("DOWN", "FDPS field cursor (15,19)")
             press("ENTER", "FDPS field system menu ready")
-            controls.key("ENTER", fast=True)
-
-            expect_desktop(driver, process, work / "save-page.bmp", None, report["save_window"])
-            controls.key("TAB", fast=True)
+            press("ENTER", "FDPS field save menu ready choice=0")
+            press("LEFT", "FDPS field menu choice=1")
+            press("ENTER", "FDPS field question fragment=499")
             controls.key("ENTER", fast=True)
             wait(lambda: save.read_bytes() != initial, "active save written")
             plain = decode_save(save)
             assert plain[0x30c3:0x30c6] == bytes((5, 23, 0))
+            if focus_only:
+                report["saved"] = fact(save)
             actual_actors = plain[0x12a3:0x12a3 + len(expected_actors)]
             differences = report["actor_differences"] = [
                 {"slot": offset // 80, "offset": f"0x{offset % 80:02x}", "original": expected_byte, "sdl": actual_byte}
@@ -480,14 +500,15 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, hud_recording=None
                 if row["file"] not in keep:
                     (series / row["file"]).unlink()
             report["retained_frames"] = sorted(keep)
-        print(f"Turn-five round handoff: {len(names)-len(failed)}/{len(names)} ordered exact 640x400 WGC frames, "
+        print(f"Turn-five round handoff: {len(requested)-len(failed)}/{len(requested)} ordered exact 640x400 WGC frames, "
               f"{len(expected_actors)-len(differences)}/{len(expected_actors)} matching actor bytes, "
               "CD1 tracks 07 and 14.", flush=True)
         assert not (failed or differences) and strikes == expected_strikes, {
             "frames": failed, "first_wrong_frame": report.get("first_wrong_frame"),
+            "player_focus_raster": report["player_focus_raster"],
             "actor_differences": differences, "strikes": report["strikes"]}
-        assert all(matches["last-focus"] < matches[name] for name in names[1:]), matches
-        report["passed"] = True
+        assert all(matches["last-focus"] < matches[name] for name in requested[1:]), matches
+        report["focused_passed" if focus_only else "passed"] = True
     finally:
         if save.is_file() and save.resolve(strict=True).parent == work and save.read_bytes() == initial:
             save.unlink()
@@ -496,5 +517,9 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, hud_recording=None
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("paths", type=Path, nargs="+")
+    parser.add_argument("--focus-only", action="store_true", help="Compare only the final camera frame before the HUD")
+    args = parser.parse_args()
     owned_job_required()
-    run(*(Path(arg).resolve() for arg in sys.argv[1:]))
+    run(*(path.resolve() for path in args.paths), focus_only=args.focus_only)

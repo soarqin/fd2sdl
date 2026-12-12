@@ -14,15 +14,19 @@ python -B tools/fdps/verify_static_data.py original_game/fdps/FDPS.EXE
 
 | 位置（相对于 `data/static/fdps/`） | 内容 |
 |---|---|
-| `tables/attack_terrain.json`、`fdps_battle.json`、`fdps_growth.json` | 七类地形攻防、路线方向、职业与法术判定、成长上限及转职物品 |
+| `tables/attack_terrain.json`、`fdps_battle.json`、`fdps_growth.json` | 七类地形攻防、路线方向、职业与法术判定、成长上限及转职物品。法术按地图、普通战斗及带独立背景的战斗演出分组，29 号在切换目标时沿用同一段背景动画。 |
 | `tables/fdps_turn_events.json`、`fdps_village.json` | 按关卡、回合和阵营区分的事件及后续动作，村庄费用和教堂职业表 |
 | `tables/fdps_scene.json`、`fdps_village_scene.json`、`fdps_interface.json` | 战场与村庄的资源名、画面位置、菜单、调色板和按键序列 |
 | `tables/fdps_motion.json`、`fdps_cel.json`、`fdps_numbers.json`、`fdps_media.json` | 行走方向、CEL 绘制耗时、字形、影片与地形调色板索引 |
-| `tables/fdps_opening.json` | 序章与胜利脚本绑定、首战初始状态、第 26 关经验奖励 |
-| `flows/field_turn.json` | 六个即时回合事件的分支、单位策略释放顺序、增援组和镜头 |
-| `flows/campaign.json` | 首关、第 26 关和最终关的胜负优先级、结局条件和胜利结算顺序 |
+| `tables/fdps_opening.json` | 序章与胜利脚本绑定、30 个章卡结束后的领队槽、首战初始状态、已实测的过场专用角色属性、第 26 关经验奖励 |
+| `flows/field_turn.json` | 即时回合事件的分支、单位策略释放顺序、增援组和镜头，模式 11 首领复活的目标与演出顺序，以及玩家回合开始时的装备回魔条件和顺序 |
+| `flows/field_command.json` | 行军、结束回合、存档、读档和退出的确认对白、读写时点及取消后的返回位置 |
+| `flows/village_service.json` | 五处服务的交谈，酒馆存读档、退出和日期转盘，队员资料、买卖、物品转交及换装。教堂转职图控制名单、拒绝、影片、成长写回、三页等待及重新检查队伍。商店的欢迎语和图标存于 `fdps_village_scene.json`，各关隐藏入口的按键存于 `fdps_interface.json`。 |
+| `flows/field_item.json` | 战场道具效果 33–35 的角色判断、材料、对白及属性和库存写入，以及攻击道具的结算、消耗与倒地顺序。裂地术与地震道具共用声音、震屏和恢复镜头的流程。封神裂震在震屏前播放全屏动画并恢复地图调色板。镇魂之歌在逐人治疗前先播放地图星芒。独立校验器从 `sub_262A0`、`sub_28610` 和 `sub_288F0` 的原版指令核对顺序、参数和资源。 |
+| `flows/campaign.json` | 30 关的章间入口及手工读档分支。第 9 关按前八人的撤离位置重新判定已有结果。清敌退场与名册同步各按原版时点执行。各关的保护目标、胜利对白与结局条件见[逐关清单](../fdps/campaign-outcomes.md)。 |
+| `flows/deployment.json` | 30 个章入口从招募、部署到 ICON 脚本的顺序取自 `0x60074` 入口表。第 11 关的房间选择取自 `sub_22600`。第 14 关剧情道具的镜头、闪白、射线、浮字、倒地和行动标志取自 `sub_27180`、`sub_262A0` 及其调用链。章卡结束后的行动标志清除取自 `0x2126e`。这些顺序和参数均由原程序字节独立核对。 |
 
-两款游戏各自的 `manifest.json` 登记 C 消费方需要的表形状、流程入口、操作参数及出口。默认值来自已实现的原版读表、调用和画面对照。FDPS 独立校验器从指定版本的 EXE 直接核对 11 组有原始地址的字段，包括菜单帧、复活费用、地形攻防和回合数位置。其余行为通过原盘、触发存档与已有 DOSBox 记录回归。地图、角色、法术、商品、文本、图像和音频的原版资源仍由运行时从安装目录及两张盘读取。[FDPS 数据格式](../fdps/data-formats.md)
+两款游戏各自的 `manifest.json` 登记 C 消费方需要的表形状、流程入口、操作参数及出口。FDPS 独立校验器从指定版本的 EXE 核对 20 组字段，包括两级战场菜单、五处村庄服务的图标、复活费用、地形攻防、回合数位置和十个转盘停帧的提示语。它还核对五条战场命令的确认对白和答复等待、五处服务的交谈文本来源，以及酒馆存读档、退出和转盘发奖的调用顺序。地图、角色、法术、商品、文本、图像和音频从安装目录及两张盘读取。[FDPS 数据格式](../fdps/data-formats.md)
 
 ## FD2SDL 构建与修改
 

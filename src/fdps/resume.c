@@ -114,21 +114,27 @@ static SDL_IOStream *open_misc(const fdps_disc *disc, fdps_vfs *index) {
 }
 
 /* sub_18B10 @0x18b10 索引 ENEMYDAT.DAT，sub_19F80 @0x19f80 读取该行末尾的经验。 */
-bool fdps_resume_enemy_reward(const fdps_disc *disc, unsigned icon, unsigned *reward) {
+bool fdps_resume_enemy_reward(const fdps_disc *disc, unsigned stage, unsigned icon, unsigned *reward) {
     enum { ENEMY_FIRST_ICON = 60, ENEMY_ROWS = 91, ENEMY_BYTES = 10 };
-    if (icon < ENEMY_FIRST_ICON || icon - ENEMY_FIRST_ICON >= ENEMY_ROWS)
-        return SDL_SetError("Invalid enemy icon %u for experience", icon);
+    const char *name = "ENEMYDAT.DAT";
+    unsigned size = ENEMY_ROWS * ENEMY_BYTES, offset;
+    if (icon >= ENEMY_FIRST_ICON && icon - ENEMY_FIRST_ICON < ENEMY_ROWS)
+        offset = (icon - ENEMY_FIRST_ICON) * ENEMY_BYTES + 9;
+    else if ((stage == 14 || stage == 18 || stage == 23) && icon == 35) {
+        /* sub_19F80 @0x1a2f1 对决斗对手仍减 60。三关实机整表比对均定位到 FRIAPRDA 的同一字节。 */
+        name = "FRIAPRDA.DAT";
+        size = 1440;
+        offset = 1203;
+    } else return SDL_SetError("Unknown experience source for stage %u enemy icon %u", stage, icon);
     fdps_vfs index = {0};
     SDL_IOStream *file = open_misc(disc, &index);
     if (!file) return false;
-    const fdps_vfs_entry *entry = fdps_vfs_find(&index, "ENEMYDAT.DAT");
+    const fdps_vfs_entry *entry = fdps_vfs_find(&index, name);
     uint8_t value;
-    bool ok = entry && entry->size == ENEMY_ROWS * ENEMY_BYTES &&
-              read_at(file, (uint64_t)entry->offset + (icon - ENEMY_FIRST_ICON) * ENEMY_BYTES + 9,
-                      &value, sizeof(value));
+    bool ok = entry && entry->size == size && read_at(file, (uint64_t)entry->offset + offset, &value, sizeof(value));
     fdps_vfs_close(&index);
     SDL_CloseIO(file);
-    if (!ok) return SDL_SetError("Missing or invalid ENEMYDAT.DAT in MISC.VFS");
+    if (!ok) return SDL_SetError("Missing or invalid %s in MISC.VFS", name);
     *reward = value;
     return true;
 }
@@ -300,25 +306,19 @@ static bool read_class_categories(SDL_IOStream *file, const fdps_vfs *index, uns
     return true;
 }
 
-/* sub_25FE0 @0x25fe0 检查职业，sub_33570 @0x33570 预览基础值和异类装备加成。 */
-bool fdps_resume_village_equipment(const fdps_disc *disc, const fdps_saved_unit *unit,
-                                   const fdps_item_parameters *item, fdps_village_equipment *preview) {
+/* sub_25FE0 @0x25fe0 检查职业，sub_26070 @0x26070 与商店预览按类别区分武器和防具。 */
+static bool inspect_equipment(SDL_IOStream *file, const fdps_vfs *index, const fdps_vfs_entry *table,
+                              const fdps_saved_unit *unit, const fdps_item_parameters *item,
+                              fdps_village_equipment *preview) {
     *preview = (fdps_village_equipment){.replace_slot = FDPS_SAVED_ITEM_SLOTS};
-    if (!item->type || item->type > 39) return true;
-
-    fdps_vfs index = {0};
-    SDL_IOStream *file = open_misc(disc, &index);
-    if (!file) return false;
     uint8_t categories[EQUIPMENT_CATEGORIES];
-    const fdps_vfs_entry *table = item_table(&index, true);
-    bool ok = table ? read_class_categories(file, &index, unit->class_id, categories) :
-                     SDL_SetError("Missing or invalid ITEM.DAT in MISC.VFS");
+    bool ok = table && read_class_categories(file, index, unit->class_id, categories);
     if (ok && memchr(categories, item->type, sizeof(categories))) {
         const fdps_base_stats base = fdps_save_unit_base_stats(unit);
         preview->eligible = true;
         preview->stats = (fdps_combat_stats){base.attack + item->attack, base.defense + item->defense,
                                              base.accuracy + item->accuracy, base.accuracy + item->evasion};
-        const bool weapon = weapon_category(item->type);
+        const bool weapon = item->type <= WEAPON_TYPE_MAX;
         for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i) {
             const fdps_saved_item held = unit->items[i];
             if (!(held.flags & FDPS_SAVED_ITEM_EQUIPPED)) continue;
@@ -342,6 +342,50 @@ bool fdps_resume_village_equipment(const fdps_disc *disc, const fdps_saved_unit 
             }
         }
     }
+    return ok;
+}
+
+/* sub_33570 @0x33570 只为类别 1–39 的商品计算试装属性与折价槽。 */
+bool fdps_resume_village_equipment(const fdps_disc *disc, const fdps_saved_unit *unit,
+                                   const fdps_item_parameters *item, fdps_village_equipment *preview) {
+    *preview = (fdps_village_equipment){.replace_slot = FDPS_SAVED_ITEM_SLOTS};
+    if (!item->type || item->type > 39) return true;
+    fdps_vfs index = {0};
+    SDL_IOStream *file = open_misc(disc, &index);
+    if (!file) return false;
+    const bool ok = inspect_equipment(file, &index, item_table(&index, true), unit, item, preview);
+    fdps_vfs_close(&index);
+    SDL_CloseIO(file);
+    return ok;
+}
+
+/* sub_25DA0 @0x25da0 在清单内换装。同类旧槽的整字节置零，所选槽写 0x40。 */
+bool fdps_resume_equip_item(const fdps_disc *disc, fdps_saved_unit *unit, unsigned slot, bool *equipped) {
+    *equipped = false;
+    if (slot >= FDPS_SAVED_ITEM_SLOTS || (unit->items[slot].flags & FDPS_SAVED_ITEM_EMPTY))
+        return SDL_SetError("Equipment needs an occupied inventory slot");
+    fdps_vfs index = {0};
+    SDL_IOStream *file = open_misc(disc, &index);
+    if (!file) return false;
+    const fdps_vfs_entry *table = item_table(&index, true);
+    uint8_t row[ITEM_BYTES];
+    bool ok = table && read_item(file, table, unit->items[slot].id, row);
+    if (ok) {
+        fdps_village_equipment preview;
+        const fdps_item_parameters item = item_parameters(row);
+        ok = inspect_equipment(file, &index, table, unit, &item, &preview);
+        if (ok && preview.eligible) {
+            fdps_saved_unit next = *unit;
+            for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i)
+                if (preview.replace_mask & (1u << i)) next.items[i].flags = 0;
+            next.items[slot].flags = FDPS_SAVED_ITEM_EQUIPPED;
+            ok = refresh_combat_stats(file, table, &next);
+            if (ok) {
+                *unit = next;
+                *equipped = true;
+            }
+        }
+    } else if (table) SDL_SetError("Invalid inventory item %u in slot %u", (unsigned)unit->items[slot].id, slot + 1);
     fdps_vfs_close(&index);
     SDL_CloseIO(file);
     return ok;
@@ -383,55 +427,6 @@ done:
     SDL_CloseIO(file);
     if (result == FDPS_WEAPON_RANGE_OK) *range = found;
     return result;
-}
-
-/* sub_25FE0 @0x25fe0 读取职业编号对应的六个装备类别。 */
-bool fdps_resume_equip_weapon(const fdps_disc *disc, fdps_saved_unit *unit, unsigned slot) {
-    if (slot >= FDPS_SAVED_ITEM_SLOTS || (unit->items[slot].flags & (FDPS_SAVED_ITEM_EMPTY | FDPS_SAVED_ITEM_EQUIPPED)))
-        return SDL_SetError("Select an unequipped weapon slot");
-    if (unit->class_id >= EQUIPMENT_CLASSES) return SDL_SetError("Class is outside PROEQU.DAT");
-
-    fdps_vfs index = {0};
-    SDL_IOStream *file = open_misc(disc, &index);
-    if (!file) return false;
-    bool equipped = false;
-    const fdps_vfs_entry *table = item_table(&index, true);
-    if (!table) goto done;
-    uint8_t row[ITEM_BYTES];
-    const unsigned id = unit->items[slot].id;
-    if (!read_item(file, table, id, row) || !weapon_category(row[0])) {
-        SDL_SetError("Item %u is not a valid weapon", id);
-        goto done;
-    }
-    if (!valid_weapon_range(row)) {
-        SDL_SetError("Invalid range on weapon %u", id);
-        goto done;
-    }
-    uint8_t categories[EQUIPMENT_CATEGORIES];
-    if (!read_class_categories(file, &index, unit->class_id, categories)) goto done;
-    if (!memchr(categories, row[0], sizeof(categories))) {
-        SDL_SetError("Class %u cannot equip weapon %u", (unsigned)unit->class_id, id);
-        goto done;
-    }
-
-    fdps_saved_unit projected = *unit;
-    for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i) {
-        fdps_saved_item *item = &projected.items[i];
-        if (!(item->flags & FDPS_SAVED_ITEM_EQUIPPED)) continue;
-        if ((item->flags & FDPS_SAVED_ITEM_EMPTY) || !read_item(file, table, item->id, row)) {
-            SDL_SetError("Invalid equipped item %u in slot %u", (unsigned)item->id, i + 1);
-            goto done;
-        }
-        if (weapon_category(row[0])) item->flags &= (uint8_t)~FDPS_SAVED_ITEM_EQUIPPED;
-    }
-    projected.items[slot].flags |= FDPS_SAVED_ITEM_EQUIPPED;
-    if (!refresh_combat_stats(file, table, &projected)) goto done;
-    *unit = projected;
-    equipped = true;
-done:
-    fdps_vfs_close(&index);
-    SDL_CloseIO(file);
-    return equipped;
 }
 
 static bool apply_growth(fdps_saved_unit *unit, const uint8_t row[GROWTH_BYTES], unsigned bound) {
@@ -482,7 +477,7 @@ static bool learn_level_spells(SDL_IOStream *file, const fdps_vfs *index, unsign
     return true;
 }
 
-static bool grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool learn_spells, uint32_t *random,
+static bool grow_level(const fdps_disc *disc, fdps_saved_unit *unit, uint32_t *random,
                        fd_growth_mode mode) {
     fdps_vfs index = {0};
     SDL_IOStream *file = open_misc(disc, &index);
@@ -511,7 +506,7 @@ static bool grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool learn_
         goto done;
     }
     if (!refresh_combat_stats(file, item_table(&index, false), &projected)) goto done;
-    if (learn_spells && !learn_level_spells(file, &index, row[10], &projected)) goto done;
+    if (!learn_level_spells(file, &index, row[10], &projected)) goto done;
     if (random) {
         /* sub_1DD30 @0x1dd30 将成长只写到 +0x42 和 +0x46 的上限。 */
         fdps_save_set_unit_hp(&projected, fdps_save_unit_hp(unit));
@@ -524,11 +519,6 @@ done:
     fdps_vfs_close(&index);
     SDL_CloseIO(file);
     return grown;
-}
-
-bool fdps_resume_grow_level(const fdps_disc *disc, fdps_saved_unit *unit, bool learn_spells,
-                            fd_growth_mode mode) {
-    return grow_level(disc, unit, learn_spells, NULL, mode);
 }
 
 /* sub_1DD30 @0x1dd30 在增加等级后提交成长，经验余额在演出结束才写回。 */
@@ -544,7 +534,7 @@ bool fdps_resume_field_experience(const fdps_disc *disc, fdps_saved_unit *unit, 
     if (next.level < limit) {
         experience += amount;
         if (experience >= 100) {
-            if (!grow_level(disc, &next, true, random, mode)) return false;
+            if (!grow_level(disc, &next, random, mode)) return false;
             ++next.level;
             experience = next.level == limit || next.level == level_limits[0] ? 0 : experience - 100;
         }
@@ -640,7 +630,9 @@ bool fdps_resume_project_church_rank(const fdps_disc *disc, const fdps_saved_uni
     if (character >= RANK_ROWS || before->icon_id >= RANK_ROWS || before->level < 20)
         return SDL_SetError("The unit cannot promote in the original church");
     unsigned slot = 0, item_slot = FDPS_SAVED_ITEM_SLOTS;
-    for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS && !(before->items[i].flags & FDPS_SAVED_ITEM_EMPTY); ++i) {
+    /* sub_34520 @0x34520 按实际件数读取前几个编号，sub_25200 不再判断这个槽的标志。 */
+    const unsigned count = fdps_save_unit_item_count(before);
+    for (unsigned i = 0; i < count; ++i) {
         const unsigned item = before->items[i].id;
         const unsigned rank = item == promotion_items[3] && before->icon_id == 0 ? 3 :
                               item == promotion_items[1] ? 1 : item == promotion_items[2] ? 2 : 0;
@@ -1154,13 +1146,13 @@ bool fdps_resume_load_icon_map(const fdps_disc *disc, unsigned stage, const uint
     return true;
 }
 
-static int stage_disc(unsigned stage) {
+int fdps_stage_disc(unsigned stage) {
     return stage < CD2_FIRST_STAGE ? 1 : 2;
 }
 
 static fdps_disc_result mount_stage_disc(fdps_disc *disc, unsigned stage, const char *directory,
                                          int (*release)(void *), void *userdata) {
-    int number = stage_disc(stage);
+    int number = fdps_stage_disc(stage);
     fdps_disc_result result = fdps_disc_mount_from(disc, number, directory, release, userdata);
     switch (result) {
     case FDPS_DISC_OK: break;
@@ -1201,6 +1193,14 @@ const fdps_tile_attribute *fdps_resume_attribute_at(const fdps_resume_layer *lay
     return tile < layer->attribute_count ? &layer->attributes[tile] : NULL;
 }
 
+/* 早期移植版可能将光标存入 DTL 余区。进入战场时将光标移回底图。 */
+fdps_saved_cell fdps_resume_field_cursor(const fdps_resume_state *state) {
+    const fdps_resume_layer *base = &state->layers[0];
+    const fdps_saved_cell saved = state->snapshot.header.cursor;
+    return (fdps_saved_cell){(uint8_t)SDL_min(saved.x, base->width - 1u),
+                             (uint8_t)SDL_min(saved.y, base->height - 1u)};
+}
+
 /* sub_2DCF0 @0x2dcf0 和 sub_19F80 @0x19f80 共用两张地形修正表。
  * 最终关确实读取类别 6，原 EXE 此时分别读取 0x60058 和 0x60070。 */
 bool fdps_resume_terrain_modifiers(const fdps_resume_state *state, fdps_saved_cell cell,
@@ -1236,6 +1236,23 @@ const fdps_saved_unit *fdps_resume_actor_at(const fdps_resume_state *state, unsi
             return actor;
     }
     return NULL;
+}
+
+/* sub_13670 @0x13670 每格取第一条在场记录。阵营参数非零取敌军，为零取友军和玩家。 */
+unsigned fdps_resume_ray_targets(const fdps_resume_state *state, fdps_saved_cell origin, fdps_saved_cell adjacent,
+                                 unsigned distance, bool enemies, uint8_t targets[FDPS_SAVE_ACTOR_CAPACITY]) {
+    int x = origin.x, y = origin.y;
+    const int dx = adjacent.x - x, dy = adjacent.y - y;
+    if (SDL_abs(dx) + SDL_abs(dy) != 1) return 0;
+    unsigned count = 0;
+    for (unsigned i = 0; i < distance; ++i) {
+        x += dx;
+        y += dy;
+        if (x < 0 || y < 0 || x >= state->detail.width || y >= state->detail.height) break;
+        const fdps_saved_unit *unit = fdps_resume_actor_at(state, (unsigned)x, (unsigned)y);
+        if (unit && (unit->side == 0) == enemies) targets[count++] = (uint8_t)(unit - state->snapshot.actors);
+    }
+    return count;
 }
 
 void fdps_resume_close(fdps_resume_state *state) {
@@ -1278,7 +1295,7 @@ fdps_resume_pending *fdps_resume_begin_active(fdps_disc *disc, const fdps_active
         return NULL;
     }
     candidate->disc = disc;
-    if (target_disc) *target_disc = stage_disc(scene->snapshot.header.stage);
+    if (target_disc) *target_disc = fdps_stage_disc(scene->snapshot.header.stage);
     return candidate;
 }
 
@@ -1365,7 +1382,7 @@ fdps_resume_pending *fdps_resume_begin_manual(fdps_disc *disc, const char *path,
     candidate->directory = NULL;
     candidate->manual = true;
     candidate->data.slot = saved;
-    if (target_disc) *target_disc = stage_disc(stage);
+    if (target_disc) *target_disc = fdps_stage_disc(stage);
     return candidate;
 }
 

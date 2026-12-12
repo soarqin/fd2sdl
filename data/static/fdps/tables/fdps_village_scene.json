@@ -12,23 +12,33 @@
   "shops": [
     {
       "greeting": 500,
+      "talk": 4,
       "returning": 501,
       "command_frames": [36, 20, 21, 4, 16]
     },
     {
       "greeting": 510,
+      "talk": 5,
       "returning": 511,
       "command_frames": [36, 20, 21, 4, 6]
     },
     {
       "greeting": 514,
+      "talk": 8,
       "returning": 501,
       "command_frames": [36, 20, 21, 4, 6, 16]
     },
     {
       "greeting": 512,
+      "talk": 7,
       "returning": 513,
       "command_frames": [36, 18, 4, 16]
+    },
+    {
+      "greeting": 512,
+      "talk": 6,
+      "returning": 513,
+      "command_frames": [36, 9, 10, 8]
     }
   ],
   "growth_fragments": [534, 536, 539],

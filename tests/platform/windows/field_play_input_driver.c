@@ -550,15 +550,15 @@ static int capture(InputTarget *target, const char *path) {
 #include "../field_play_commands.h"
 
 static WORD mapped_key(const char *name) {
+    if (name[0] && !name[1] && ((name[0] >= 'A' && name[0] <= 'Z') || (name[0] >= '0' && name[0] <= '9')))
+        return (WORD)name[0];
     const struct { const char *name; WORD key; } keys[] = {
         {"ENTER", VK_RETURN}, {"TAB", VK_TAB}, {"ESC", VK_ESCAPE}, {"SPACE", VK_SPACE},
         {"UP", VK_UP}, {"DOWN", VK_DOWN}, {"LEFT", VK_LEFT}, {"RIGHT", VK_RIGHT},
-        {"Z", 'Z'}, {"KP5", VK_NUMPAD5}, {"G", 'G'}, {"A", 'A'}, {"B", 'B'}, {"S", 'S'}, {"H", 'H'},
-        {"T", 'T'}, {"P", 'P'},
+        {"KP5", VK_NUMPAD5}, {"PERIOD", VK_OEM_PERIOD}, {"MINUS", VK_OEM_MINUS},
         {"F1", VK_F1}, {"F2", VK_F2}, {"F3", VK_F3}, {"F4", VK_F4}, {"F5", VK_F5}, {"F6", VK_F6},
         {"HOME", VK_HOME}, {"INSERT", VK_INSERT}, {"DELETE", VK_DELETE},
-        {"PAGEUP", VK_PRIOR}, {"PAGEDOWN", VK_NEXT},
-        {"0", '0'}, {"1", '1'}, {"2", '2'}, {"3", '3'}
+        {"PAGEUP", VK_PRIOR}, {"PAGEDOWN", VK_NEXT}
     };
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
         if (strcmp(name, keys[i].name) == 0) return keys[i].key;

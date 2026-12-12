@@ -18,11 +18,10 @@ from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
 from fdps_ending_page24_timing import DIALOGUE_PAGE, FIELD_TICK_NS, TITLE_TIMER, VGA_RETRACE_NS, turn_at_page24_phase
-from fdps_window_support import capture_series, check_fmv_audio_source, skip_opening, wait_for_wgc_frame
+from fdps_window_support import check_music_source, capture_series, check_fmv_audio_source, skip_opening, wait_for_wgc_frame
 from fdps_reference_cd2_field_window import SIZE
 from fdps_reference_first_victory_window import compare_checkpoint, reference_frames, reference_rgb, verify_victory_wait
 from fdps_reference_palette import indexed_frame, original_vga_plane
-from fdps_reference_resume_window import check_music_source
 from original_resources import ASSET_SUFFIXES, verify
 from run_original_comparison import Capture, running
 
@@ -32,7 +31,13 @@ from run_original_comparison import Capture, running
 LAST_STRIKE_PALETTE_PHASE = 13
 
 
-def confirm_last_strike(controls, log):
+class TitleInputPhaseMiss(RuntimeError):
+    def __init__(self, message, tick_difference=0):
+        super().__init__(message)
+        self.tick_difference = tick_difference
+
+
+def confirm_last_strike(controls, log, expected_clock):
     draw = re.compile(r"^FDPS field target (?:painting clock=(\d+) palette_before=(\d+) start_ns=\d+$|draw clock=)",
                       re.MULTILINE)
     deadline = time.monotonic() + 3.5
@@ -41,13 +46,14 @@ def confirm_last_strike(controls, log):
         if frames and frames[-1][1] == str(LAST_STRIKE_PALETTE_PHASE - 2):
             # @0x2b5d5 读键后仍经过 @0x2b9db 提交最后一帧，二者各推进一次换色。
             clock, phase = map(int, frames[-1])
+            assert clock == expected_clock, (clock, expected_clock)
             controls.key("ENTER", pulse_ms=8)
             return {"draw_clock": clock, "palette_before": phase}
         time.sleep(.002)
     raise AssertionError(f"No target frame at the original strike palette phase: {log}")
 
 
-def select_last_strike_target(controls, log, *, complete):
+def select_last_strike_target(controls, log, *, complete, load_offset_ns):
     def seen(pattern):
         match = re.compile(pattern, re.MULTILINE).search
         deadline = time.monotonic() + 8
@@ -65,13 +71,22 @@ def select_last_strike_target(controls, log, *, complete):
         time.sleep(.025)
     # 原版两份选敌取证的地形栏分别在第 163、164 拍读取小像。
     # 用标题的游戏时钟安排读档按键，再按战场换色相位开始选人。
-    load_offset_ns = 10_000_000 if complete else 33_000_000
     delay = (origin + 32 * FIELD_TICK_NS + load_offset_ns - time.perf_counter_ns()) / 10**9
-    assert -.018 < delay < 2, delay
+    if delay <= -.018:
+        raise TitleInputPhaseMiss(f"WGC became ready after the title input phase ({delay:.3f}s)")
+    assert delay < 2, delay
     if delay > 0:
         time.sleep(delay)
     controls.key("ENTER", pulse_ms=4)
     loaded = controls.trace[-1]["delivery"]["down_tick_ms"]
+
+    # 同档的两次原版取证在首张战场复制后分别读到 143、144 拍。
+    # 若标题按键或 Windows 回合数字播放时间相差一拍，从标题重新取样。
+    first_clock = int(seen(r"^FDPS first field ready clock=(\d+)$")[1])
+    expected = 142 if complete else 143
+    if abs(first_clock - expected) == 1:
+        raise TitleInputPhaseMiss(f"First field draw at tick {first_clock}, expected {expected}", first_clock - expected)
+    assert first_clock == expected, (first_clock, expected)
 
     # ending-complete/input-handoff 记录 @0x2bda2 的换色相位为 4。
     seen(r"^FDPS field free copy scheduled palette=4\b")
@@ -110,6 +125,36 @@ def reference_sources(root, paths):
         assert path.resolve(strict=True).is_relative_to(root), path
         sources.append((path, {"size": path.stat().st_size, "sha256": sums[path.relative_to(root).as_posix()]}))
     return sources
+
+
+def original_page24_frames(directory, fixture, baseline, primary):
+    receipt = directory / "report.json"
+    original = json.loads(receipt.read_bytes())
+    assert original["passed"] and original["victory"] == {"result": 2, "stage": 29, "script": "WIN29.DAT"}
+    assert original["fixture"]["sha256"] == fact(fixture)["sha256"] and original["last_strike"] == baseline["last_strike"]
+    assert original["wgc"]["page24"]["summary"]["backend"] == "WGC-HWND-session"
+    names = {"FDPS.EXE", "DOSBOX-X.EXE", "FDPS2.BIN", "FDPS2.CUE", "ICONANI.VFS"}
+    def media(run):
+        return {Path(s["path"]).name.upper(): s["sha256"] for s in run["sources"]
+                if s["unchanged"] and Path(s["path"]).name.upper() in names}
+    assert media(original).keys() == names and media(original) == media(baseline)
+    files = [receipt]
+    frames, paths = [reference_rgb(primary)], [primary]
+    seen = {frames[0].tobytes()}
+    for name, matches in original["page24_matches"].items():
+        assert matches and original["page24_clocks"][name]["camera"] == [216, 0]
+        wgc, plane = directory / f"{name}-wgc.png", directory / f"{name}.vga"
+        files.extend((wgc, plane))
+        raw = plane.read_bytes()
+        assert len(raw) == 64768 and max(raw[:768]) <= 63
+        pixels = movie_pixels(wgc)
+        assert indexed_frame(raw[768:], raw[:768]).tobytes() == pixels
+        if pixels not in seen:
+            seen.add(pixels)
+            frames.append(Image.frombytes("RGB", SIZE, pixels))
+            paths.append(wgc)
+    assert len(files) == 49
+    return frames, paths, reference_sources(directory, files)
 
 
 def compare_target_sequence(renderer, install, cd2, recording):
@@ -208,7 +253,7 @@ def completed_movie_frames(recording, native_movie):
 def verify_victory_fade(log):
     # WIN29's first sub_22410 starts 5.31 ms after the final field wait.
     field, = re.findall(r"^FDPS field victory frame presented .* ready_ns=(\d+)$", log, re.MULTILINE)
-    map_start = re.search(r"^FDPS opening world .* start_ns=(\d+)$", log, re.MULTILINE)
+    map_start = re.search(r"^FDPS opening world .* start_ns=(\d+)\b", log, re.MULTILINE)
     assert map_start
     stages = [tuple(map(int, row)) for row in re.findall(
         r"^FDPS opening fade 0x0 level=(\d+) dac_ns=(\d+) ready_ns=(\d+)$",
@@ -264,7 +309,7 @@ def verify_first_victory_saf(log):
     return {"clip": "ICON0039.SAF", "repeats": len(frames), "copy_intervals_ns": intervals}
 
 
-def run(app, driver, artifacts, install, cd1, cd2, recording, *, complete):
+def run(app, driver, artifacts, install, cd1, cd2, recording, page24_recording=None, *, complete, load_offset_ns):
     protected = (install, cd1, cd2, recording, (ROOT / "original_game").resolve())
     assert not any(artifacts.is_relative_to(path) for path in protected)
     receipt = recording / "report.json"
@@ -308,6 +353,12 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, *, complete):
 
     sources = reference_sources(recording, (receipt, fixture, *frames.values(), *archived_movie)) + movie_sources
     caption_frames = {}
+    phase_paths = {}
+    if page24_recording:
+        assert not complete and not artifacts.is_relative_to(page24_recording)
+        name = "terminal-win-24"
+        caption_frames[name], phase_paths[name], phase_sources = original_page24_frames(page24_recording, fixture, original, frames[name])
+        sources.extend(phase_sources)
     if complete:
         # 原版在最后一名演员字幕出现时连续保存两帧显存。WGC 拍到第一帧，下一帧已开始淡出背景。
         name = "cast-12-line-visible"
@@ -351,7 +402,7 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, *, complete):
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("FDPSSDL_")}
     env.update(FDPSSDL_SAVE_PATH=str(save), SDL_AUDIO_DRIVER="dummy", FDPSSDL_TEST_AUDIO_QUIET="1",
                SDL_LOGGING="audio=debug,app=trace", SDL_PREFERRED_LOCALES="zh_CN")
-    report = {"reference": str(recording), "starting_disc": 2,
+    report = {"reference": str(recording), "starting_disc": 2, "title_confirmation_offset_ns": load_offset_ns,
               "sources": [dict(path=str(path), size=entry["size"], sha256=entry["sha256"]) for path, entry in sources],
               "processes": [], "keys": [], "checkpoints": [], "series": {}, "music": [], "passed": False}
     captures = []
@@ -378,15 +429,23 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, *, complete):
         matches = {}
         windows = {}
         trigger = 0
-        capture_seconds = timeout + seconds + 8 + (26 if following_page else 0)
-        with (controls.pulse_session() if before_enter else nullcontext(),
+        timed_pages = complete and name == "WIN29-page-24"
+        # 第 18 页收框后的剧本约 16 秒，第 19–23 页还可各等近 100 次重绘。
+        capture_seconds, frame_limit = timeout + seconds + 8, 600
+        if timed_pages:
+            capture_seconds += 45
+            frame_limit = 2800
+        elif following_page:
+            capture_seconds += 26
+            frame_limit = 1400
+        with (controls.pulse_session() if before_enter or timed_pages else nullcontext(),
               capture_series(controls, name, record, size=SIZE, interval_ms=8,
-                             max_ms=int(capture_seconds * 1000), frame_limit=1400 if following_page else 600) as folder):
+                             max_ms=int(capture_seconds * 1000), frame_limit=frame_limit) as folder):
             if before_enter:
                 # 选人前启动连续采集，保留读档战场和首次聚焦的画面。
                 matches["title"] = wait_for_wgc_frame(folder, reference_rgb(frames["title"]), 2)
                 assert matches["title"], "Title did not match the original WGC frame"
-                loaded, selected = select_last_strike_target(controls, log, complete=complete)
+                loaded, selected = select_last_strike_target(controls, log, complete=complete, load_offset_ns=load_offset_ns)
                 matches["last-strike-field"] = None
                 windows["last-strike-field"] = (loaded, selected)
                 target_delivery = controls.trace[-1]["delivery"]
@@ -396,14 +455,14 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, *, complete):
                 output = seen("FDPS field target ready at (10,3)")
                 assert "FDPS disc prompt" not in output
                 report["music"].append(check_music_source(log, "final battlefield", 2, 14, music[14]))
-                target = reference_rgb(frames[before_enter])
-                matches[before_enter] = wait_for_wgc_frame(folder, target, 4.65, after_ms=target_trigger)
+                # WGC 已连续录制。选敌截图随后在本次读键区间核对，读图耗时不能推迟最后一击。
+                matches[before_enter] = None
             if after_enter:
                 if before_enter == "last-strike-target":
-                    record["strike_input_frame"] = confirm_last_strike(controls, log)
-                elif complete and name == "WIN29-page-24":
+                    record["strike_input_frame"] = confirm_last_strike(controls, log, 165 if complete else 166)
+                elif timed_pages:
                     # 先建立 WGC 会话，再从第 18 页进入定时翻页段。采集进程启动时曾使第 23 页少推进一次步态。
-                    controls.key("ENTER", fast=True)
+                    controls.key("ENTER", pulse_ms=6)
                     for page in range(19, 24):
                         seen("FDPS opening dialogue ", page)
                         timed_turns.append(turn_at_page24_phase(controls, log, page))
@@ -570,9 +629,12 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, *, complete):
                     paths = [folder / row["file"] for row in rows
                              if first <= row["arrival_tick_ms"] < end]
                 reference = frames[name]
+                phase_key = "native_dialogue_sample" if name in phase_paths else "native_caption_sample"
                 exact = compare_checkpoint(name, reference, reference_rgb(reference), work / f"{name}.png",
-                                           paths, report, variants=caption_frames.get(name, ()),
-                                           phase_key="native_caption_sample") and exact
+                                           paths, report, variants=caption_frames.get(name, ()), phase_key=phase_key) and exact
+                if name in phase_paths:
+                    checkpoint = report["checkpoints"][-1]
+                    checkpoint["reference"] = str(phase_paths[name][checkpoint[phase_key]])
             if exact:
                 for row in rows:
                     (folder / row["file"]).unlink()
@@ -589,6 +651,9 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, *, complete):
                 failed.append("END-movie")
         assert not failed, failed
         report["passed"] = True
+    except TitleInputPhaseMiss as miss:
+        report["title_input_phase_miss"] = str(miss)
+        raise
     finally:
         if save.is_file() and save.read_bytes() == initial:
             save.unlink()
@@ -602,4 +667,14 @@ if __name__ == "__main__":
     else:
         owned_job_required()
         complete = sys.argv[1] == "--complete"
-        run(*(Path(arg).resolve() for arg in sys.argv[2 if complete else 1:]), complete=complete)
+        arguments = [Path(arg).resolve() for arg in sys.argv[2 if complete else 1:]]
+        offset = 10_000_000 if complete else 33_000_000
+        for attempt in range(3):
+            try:
+                run(*arguments, complete=complete, load_offset_ns=offset)
+                break
+            except TitleInputPhaseMiss as miss:
+                if attempt == 2:
+                    raise
+                print(f"{miss}. Restarting from the original save.", flush=True)
+                offset -= miss.tick_difference * (FIELD_TICK_NS // 2)

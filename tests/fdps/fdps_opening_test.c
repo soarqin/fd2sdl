@@ -334,6 +334,57 @@ static bool commit_first_round_moves(fdps_session *session, unsigned side) {
     return true;
 }
 
+static bool check_first_discard(fdps_session *session) {
+    fdps_saved_unit *hero = &session->active.snapshot.actors[0];
+    fdps_saved_unit expected = *hero;
+    fdps_item_parameters rows[FDPS_SAVED_ITEM_SLOTS];
+    if (fdps_session_discard_field_item(session, 0) || !fdps_session_begin_field_route(session) ||
+        !fdps_session_discard_field_item(session, -1) || fdps_session_discard_field_item(session, FDPS_SAVED_ITEM_SLOTS) ||
+        SDL_memcmp(hero, &expected, sizeof(expected)) || !fdps_resume_read_items(session->disc, hero, rows) ||
+        !(hero->items[0].flags & FDPS_SAVED_ITEM_EQUIPPED) || !rows[0].attack)
+        return SDL_SetError("Initial discard selection, cancellation or equipped weapon differs");
+    fdps_combat_stats stats = fdps_save_unit_combat_stats(hero);
+    stats.attack -= rows[0].attack;
+    stats.defense -= rows[0].defense;
+    stats.accuracy -= rows[0].accuracy;
+    stats.evasion -= rows[0].evasion;
+    fdps_save_set_unit_combat_stats(&expected, stats);
+    SDL_memmove(expected.items, expected.items + 1, sizeof(expected.items) - sizeof(expected.items[0]));
+    expected.items[FDPS_SAVED_ITEM_SLOTS - 1].flags = FDPS_SAVED_ITEM_EMPTY;
+    if (!fdps_session_discard_field_item(session, 0) || SDL_memcmp(hero, &expected, sizeof(expected)) ||
+        !fdps_session_can_commit_wait(session))
+        return SDL_SetError("Discard did not compact the bag, remove weapon bonuses and retain the action");
+    fdps_session_cancel_route(session);
+    if (SDL_memcmp(hero, &expected, sizeof(expected))) return SDL_SetError("Movement cancellation restored the discarded item");
+    if (!fdps_session_begin_field_route(session)) return false;
+    for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS && !(hero->items[0].flags & FDPS_SAVED_ITEM_EMPTY); ++i)
+        if (!fdps_session_discard_field_item(session, 0)) return false;
+    if (!(hero->items[0].flags & FDPS_SAVED_ITEM_EMPTY) || fdps_session_discard_field_item(session, 0) ||
+        !fdps_session_can_commit_wait(session)) return SDL_SetError("An empty bag still accepts discards or ended the action");
+    puts("Field discard: cancellation retains the weapon, discarding it refreshes stats and preserves the action");
+    return true;
+}
+
+/* sub_170C0 @0x172c2：小像离开后面板只留影子，翻页和关窗取这份面板。 */
+static bool check_inspect_jump_page(fdps_opening_scene *scene, uint8_t icon, uint8_t *pixels) {
+    uint8_t items[FDPS_INSPECT_PANE_WIDTH * FDPS_INSPECT_PANE_HEIGHT], pane[sizeof(items)];
+    uint8_t shadow[24 * 24];
+    fdps_opening_scene_copy_inspect_pane(scene, NULL, items);
+    const fdps_inspect_portrait portrait = {.step = 16, .last_clock = 4};
+    if (!fdps_opening_scene_draw_inventory(scene, icon, 5, 8, true, &portrait, pixels)) return false;
+    fdps_opening_scene_copy_inspect_pane(scene, pixels, pane);
+    if (!SDL_memcmp(items, pane, sizeof(items))) return SDL_SetError("Inspection portrait never reached the item list");
+    fdps_opening_scene_copy_inspect_pane(scene, NULL, pane);
+    if (SDL_memcmp(items, pane, sizeof(items))) return SDL_SetError("Inspection portrait leaked into page turn");
+    for (unsigned y = 0; y < 24; ++y)
+        SDL_memcpy(shadow + y * 24, pixels + (10+y) * VGA_STRIDE + 161, 24);
+    if (!fdps_opening_scene_draw_inventory(scene, icon, 5, 8, false, NULL, pixels)) return false;
+    for (unsigned y = 0; y < 24; ++y)
+        if (SDL_memcmp(shadow + y * 24, pixels + (10+y) * VGA_STRIDE + 161, 24))
+            return SDL_SetError("Closing inventory lost the retained shadow");
+    return true;
+}
+
 static bool check_first_cure(fdps_session *session, fdps_opening_scene *scene) {
     fdps_active_snapshot *snapshot = &session->active.snapshot;
     fdps_saved_unit *hero = &snapshot->actors[0], *ally = &snapshot->actors[2];
@@ -343,8 +394,9 @@ static bool check_first_cure(fdps_session *session, fdps_opening_scene *scene) {
     if (!fdps_resume_read_items(session->disc, hero, inventory) ||
         !fdps_opening_scene_inventory(scene, hero, inventory, 2)) return false;
     fdps_opening_scene_inventory_background(scene, pixels);
-    if (!fdps_opening_scene_draw_inventory(scene, hero->icon_id, 4, 0, false, pixels) ||
-        !fdps_opening_scene_draw_inventory(scene, hero->icon_id, 4, 0, true, pixels)) return false;
+    if (!fdps_opening_scene_draw_inventory(scene, hero->icon_id, 4, 0, false, NULL, pixels) ||
+        !fdps_opening_scene_draw_inventory(scene, hero->icon_id, 4, 0, true, NULL, pixels) ||
+        !check_inspect_jump_page(scene, hero->icon_id, pixels)) return false;
 
     /* 原版首轮沿 (16,16)→(15,14) 使用第三槽，能选中不同阵营的同盟。 */
     fdps_field_cure selection;
@@ -368,7 +420,7 @@ static bool check_first_cure(fdps_session *session, fdps_opening_scene *scene) {
     if (!fdps_session_commit_field_cure(session)) return false;
     const fdps_saved_cell cursor = fdps_session_cursor(session);
     unsigned poison_damage;
-    if (hero->cell.x != 15 || hero->cell.y != 14 || cursor.x != 15 || cursor.y != 14 ||
+    if (hero->cell.x != 15 || hero->cell.y != 14 || cursor.x != ally->cell.x || cursor.y != ally->cell.y ||
         hero->flags != FDPS_SAVED_UNIT_ACTED || fdps_save_unit_hp(ally) != 100 || ally->poison_turns ||
         SDL_memcmp(hero->items, before_hero.items, 2 * sizeof(hero->items[0])) ||
         SDL_memcmp(hero->items + 2, before_hero.items + 3, 5 * sizeof(hero->items[0])) ||
@@ -661,16 +713,23 @@ static bool check_first_computer_attack(fdps_session *session) {
     fdps_attack_animation exchange;
     uint64_t elapsed;
     session->field_random_state = seed;
+    const uint8_t battle_animations = snapshot->header.battle_animations;
+    snapshot->header.battle_animations = 0;
+    opponent->bytes_03_04[0] = 1;
     const fdps_saved_unit before_ally = *ally, before_opponent = *opponent;
     opponent->flags |= FDPS_SAVED_UNIT_ABSENT;
     if (fdps_session_commit_field_attack(session, &timing, &exchange, &elapsed) ||
         session->field_random_state != seed || SDL_memcmp(ally, &before_ally, sizeof(*ally)))
         return SDL_SetError("A vanished computer target consumed the route or random state");
     *opponent = before_opponent;
-    if (!fdps_session_commit_field_attack(session, NULL, &exchange, &elapsed)) return false;
+    bool counter_available;
+    if (!fdps_session_field_counter_available(session, &counter_available) || !counter_available ||
+        !fdps_session_commit_field_attack(session, NULL, &exchange, &elapsed))
+        return SDL_SetError("The adjacent opponent should be eligible to counter before the lethal strike");
+    snapshot->header.battle_animations = battle_animations;
     if (ally->flags != before_ally.flags || ally->cell.x != 16 || ally->cell.y != 14 ||
         ally->bytes_03_04[0] != 0 || fdps_save_unit_hp(ally) != 4 || exchange.experience ||
-        opponent->flags != 0 || fdps_save_unit_hp(opponent) ||
+        opponent->flags != 0 || opponent->bytes_03_04[0] != 2 || fdps_save_unit_hp(opponent) ||
         exchange.strikes != 1 || exchange.hits[0][0].damage != 723 || exchange.counter || elapsed)
         return SDL_SetError("Computer ally attack differs from the original first-round result");
     unsigned fallen[FDPS_SAVE_ACTOR_CAPACITY];
@@ -703,7 +762,6 @@ static bool check_first_computer_attack(fdps_session *session) {
     const fdps_saved_unit before_player = *player, before_enemy = *enemy;
     fdps_attack_hit hit;
     session->field_random_state = first_roll;
-    bool counter_available;
     player->action_lock = 1;
     if (!fdps_session_field_counter_available(session, &counter_available) || counter_available)
         return SDL_SetError("An action-locked defender should not load a counterattack");
@@ -711,6 +769,28 @@ static bool check_first_computer_attack(fdps_session *session) {
     if (!fdps_session_field_counter_available(session, &counter_available) || !counter_available ||
         session->field_random_state != first_roll)
         return SDL_SetError("Preparing an available counterattack must preserve the RNG");
+    /* sub_1C520 @0x1c520 的简短战斗用有符号属性，并在演出间隔按阶段取随机数。 */
+    fdps_combat_stats short_offense = fdps_save_unit_combat_stats(enemy), short_defense = fdps_save_unit_combat_stats(player);
+    short_offense.attack = 80;
+    short_offense.accuracy = 200;
+    short_defense.defense = -1;
+    fdps_save_set_unit_combat_stats(enemy, short_offense);
+    fdps_save_set_unit_combat_stats(player, short_defense);
+    bool inflicted, critical;
+    if (!fdps_session_begin_field_attack(session) || !fdps_session_prepare_short_strike(session, FDPS_FIELD_STRIKE) ||
+        fdps_session_roll_field_attack(session, FDPS_FIELD_STRIKE, &hit) ||
+        session->field_random_state != UINT32_C(808381751) ||
+        !fdps_session_short_weapon_status(session, FDPS_FIELD_STRIKE, &inflicted) ||
+        !fdps_session_short_aim(session, FDPS_FIELD_STRIKE, &critical) ||
+        !fdps_session_roll_field_attack(session, FDPS_FIELD_STRIKE, &hit) || hit.missed || hit.damage < 50 ||
+        fdps_save_unit_hp(player) != fdps_save_unit_hp(&before_player) ||
+        fdps_save_unit_hp(enemy) != fdps_save_unit_hp(&before_enemy))
+        return SDL_SetError("Short attack must resolve signed damage in presentation order and defer HP changes");
+    fdps_session_cancel_route(session);
+    *player = before_player;
+    *enemy = before_enemy;
+    session->field_random_state = first_roll;
+    if (!fdps_session_begin_field_ai(session, 5, false, NULL)) return false;
     if (!fdps_session_begin_field_attack(session) || fdps_session_field_attack_next(session) != FDPS_FIELD_STRIKE)
         return SDL_SetError("Enemy must strike before the player counter");
     if (fdps_session_roll_field_attack(session, FDPS_FIELD_COUNTER, &hit) || session->field_random_state != first_roll)
@@ -831,12 +911,40 @@ static bool check_victory_dialogue_tile(fdps_opening_scene *scene, fdps_opening_
     return true;
 }
 
+/* 0x210be、0x210c8 在第 8 关部署前连续招募；0x214a3 在第 23 关部署后招募。 */
+static bool check_chapter_deployment_order(const fdps_disc *disc, const fdps_active_snapshot *party) {
+    if (party->header.roster_count != 1) return SDL_SetError("Expected the first victory party");
+    fdps_opening *chapter = fdps_opening_begin_chapter(disc, party, 8);
+    if (!chapter) return false;
+    const fdps_active_snapshot *battle = &fdps_opening_current(chapter).scene->snapshot;
+    bool ok = battle->header.roster_count == 3 && battle->roster[1].character_id == 8 &&
+              battle->roster[2].character_id == 9 && battle->actors[1].character_id == 8 &&
+              battle->actors[2].character_id == 9 && !(battle->actors[2].flags & FDPS_SAVED_UNIT_ABSENT);
+    fdps_opening_close(chapter);
+    if (!ok) return SDL_SetError("Chapter 8 must deploy both recruits");
+    chapter = fdps_opening_begin_chapter(disc, party, 23);
+    if (!chapter) return false;
+    battle = &fdps_opening_current(chapter).scene->snapshot;
+    ok = battle->header.roster_count == 2 && battle->roster[1].character_id == 10 &&
+         (battle->actors[1].flags & FDPS_SAVED_UNIT_ABSENT);
+    fdps_opening_close(chapter);
+    if (!ok) return SDL_SetError("Chapter 23 must add character 10 after map deployment");
+    fdps_active_snapshot full = *party;
+    full.header.roster_count = FDPS_SAVE_ROSTER_CAPACITY;
+    chapter = fdps_opening_begin_chapter(disc, &full, 1);
+    if (chapter) {
+        fdps_opening_close(chapter);
+        return SDL_SetError("Chapter recruitment overflowed a full roster");
+    }
+    return SDL_strstr(SDL_GetError(), "Cannot recruit character 6") != NULL;
+}
+
 static bool check_victory_story(fdps_session *session, fdps_opening_scene *scene) {
     fdps_active_snapshot *snapshot = &session->active.snapshot;
     for (unsigned i = 0; i < snapshot->header.actor_count; ++i)
         if (snapshot->actors[i].side == 0) fdps_save_set_unit_hp(&snapshot->actors[i], 0);
     fdps_active_snapshot victory;
-    if (fdps_session_field_outcome(session) != FDPS_FIELD_UNRESOLVED || fdps_session_prepare_victory(session, &victory))
+    if (fdps_session_field_outcome(session) != FDPS_FIELD_UNRESOLVED || fdps_session_prepare_victory(session, &victory, NULL))
         return SDL_SetError("Victory must wait for the enemies to finish collapsing");
     unsigned fallen[FDPS_SAVE_ACTOR_CAPACITY];
     const size_t count = fdps_session_field_fallen(session, fallen);
@@ -847,7 +955,7 @@ static bool check_victory_story(fdps_session *session, fdps_opening_scene *scene
     hero->attack_boost = 5;
     hero->experience = 75;
     hero->flags |= FDPS_SAVED_UNIT_ACTED;
-    if (fdps_session_field_outcome(session) != FDPS_FIELD_WON || !fdps_session_prepare_victory(session, &victory))
+    if (fdps_session_field_outcome(session) != FDPS_FIELD_WON || !fdps_session_prepare_victory(session, &victory, NULL))
         return SDL_SetError("Last enemy removal must begin first victory");
     const fdps_saved_unit *member = &victory.roster[0];
     if (!(member->learned_spells[0] & 1) || member->attack_boost || member->flags || member->experience != 75 ||
@@ -856,7 +964,7 @@ static bool check_victory_story(fdps_session *session, fdps_opening_scene *scene
         hero->attack_boost != 5 || hero->learned_spells[0] == member->learned_spells[0])
         return SDL_SetError("Victory roster must learn the spell and recover without modifying the battle");
 
-    fdps_opening *story = fdps_opening_begin_victory(session->disc, &victory, 192, 240);
+    fdps_opening *story = fdps_opening_begin_victory(session->disc, &victory, 192, 240, false);
     if (!story) return false;
     static const unsigned maps[] = {0, 36, 41, 42, 43};
     unsigned seen = 1, pages = 0, clips = 0, music = 0;
@@ -898,12 +1006,16 @@ static bool check_victory_story(fdps_session *session, fdps_opening_scene *scene
     if (ok && (seen != SDL_arraysize(maps) || pages != 61 || clips != 4 || music != 3))
         ok = SDL_SetError("WIN00 has %u maps, %u pages, %u clips and %u CD cues", seen, pages, clips, music);
     const fdps_active_snapshot *party = &fdps_opening_current(story).scene->snapshot;
-    fdps_opening *second = ok ? fdps_opening_begin_second(session->disc, party) : NULL;
+    fdps_opening *second = ok ? fdps_opening_begin_chapter(session->disc, party, 1) : NULL;
     if (ok) {
         const fdps_resume_state *state = second ? fdps_opening_current(second).scene : NULL;
         if (!state || state->snapshot.header.stage != 1 ||
+            state->snapshot.header.roster_count != party->header.roster_count + 1 ||
+            state->snapshot.roster[party->header.roster_count].character_id != 6 ||
+            state->snapshot.actors[1].character_id != 6 || state->snapshot.actors[1].cell.x != 14 ||
+            state->snapshot.actors[1].cell.y != 10 || (state->snapshot.actors[1].flags & FDPS_SAVED_UNIT_ABSENT) ||
             SDL_memcmp(&state->snapshot.roster[0], member, sizeof(*member)))
-            ok = SDL_SetError("The second chapter must keep the restored roster and learned spell");
+            ok = SDL_SetError("The second chapter must keep the restored leader and deploy recruit 6 at (14,10)");
         else if (!fdps_opening_scene_load_village(scene) ||
                  !fdps_opening_scene_draw_village(scene, member->icon_id, (fdps_village_frame){.travel = 6, .zoom = 8},
                                                   pixels) ||
@@ -919,6 +1031,7 @@ static bool check_victory_story(fdps_session *session, fdps_opening_scene *scene
         }
     }
     fdps_opening_close(second);
+    if (ok) ok = check_chapter_deployment_order(session->disc, party);
     fdps_opening_close(story);
     if (ok) puts("First victory: original result gate, roster recovery, 61 dialogue pages, village and item shop");
     return ok;
@@ -1013,6 +1126,8 @@ static bool run(fdps_disc *disc, const char *initial, const char *battle, const 
          field_cursor_path(scene, &session, fields, scroll) && check_clock(scene) && check_field_palette(disc) &&
          fdps_session_begin_active(&session, snapshot) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK &&
          check_first_wait(&session) &&
+         fdps_session_begin_active(&session, snapshot) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK &&
+         check_first_discard(&session) &&
          fdps_session_begin_active(&session, snapshot) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK &&
          check_first_cure(&session, scene) &&
          fdps_session_begin_active(&session, snapshot) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK &&
@@ -1164,6 +1279,1097 @@ static bool read_reward_sample(const char *directory, const char *name, const ch
     return ok || SDL_SetError("Invalid original %s%s length", name, suffix);
 }
 
+static bool match_field_item_result(fdps_disc *disc, const char *save, const char *directory, bool boosts) {
+    typedef struct { const char *name; unsigned caster, slot, target, id, amount; fdps_field_cure_kind kind; } item_case;
+    static const item_case mp_items[] = {
+        {"MP183", 1, 3, 0, 183, 36, FDPS_FIELD_CURE_MP}, {"MP184", 3, 2, 3, 184, 91, FDPS_FIELD_CURE_MP},
+        {"MP185", 5, 0, 10, 185, 0, FDPS_FIELD_CURE_MP}
+    }, stat_items[] = {
+        {"ITEM214", 0, 2, 0, 214, 15, FDPS_FIELD_BOOST_MAX_HP}, {"ITEM215", 1, 0, 0, 215, 15, FDPS_FIELD_BOOST_MAX_MP},
+        {"ITEM216", 2, 1, 0, 216, 7, FDPS_FIELD_BOOST_ATTACK}, {"ITEM217", 3, 0, 0, 217, 7, FDPS_FIELD_BOOST_DEFENSE},
+        {"ITEM218", 5, 0, 0, 218, 7, FDPS_FIELD_BOOST_ACCURACY}, {"ITEM221", 10, 0, 10, 221, 1, FDPS_FIELD_BOOST_MOVEMENT}
+    };
+    const item_case *cases = boosts ? stat_items : mp_items;
+    const unsigned count = boosts ? SDL_arraysize(stat_items) : SDL_arraysize(mp_items);
+    const uint32_t seed = UINT32_C(3810069260), next = UINT32_C(3931081813);
+    fdps_session session = {.disc = disc};
+    fdps_saved_unit expected[52], before[52];
+    bool ok = false;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK) goto done;
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    if (snapshot->header.stage != 27 || snapshot->header.actor_count != 52 || snapshot->header.turn != 3) goto done;
+    for (unsigned i = 0; i < count; ++i) {
+        const fdps_saved_cell cursor = fdps_session_cursor(&session);
+        const fdps_saved_cell caster = snapshot->actors[cases[i].caster].cell, aim = snapshot->actors[cases[i].target].cell;
+        fdps_field_cure cure;
+        unsigned amount = ~0u;
+        SDL_memcpy(before, snapshot->actors, sizeof(before));
+        if (!fdps_session_move_cursor(&session, caster.x - cursor.x, caster.y - cursor.y) ||
+            !fdps_session_begin_field_route(&session) || !fdps_session_begin_field_cure(&session, cases[i].slot) ||
+            !fdps_session_select_target(&session, aim.x, aim.y)) goto done;
+        session.field_random_state = seed;
+        fdps_session_cancel_targets(&session);
+        if (fdps_session_apply_field_item_result(&session, cases[i].kind, &amount) || session.field_random_state != seed ||
+            SDL_memcmp(before, snapshot->actors, sizeof(before)) || !fdps_session_begin_field_cure(&session, cases[i].slot) ||
+            !fdps_session_select_target(&session, aim.x, aim.y) || !fdps_session_field_cure(&session, &cure) ||
+            cure.id != cases[i].id || cure.target != cases[i].target || cure.kind != cases[i].kind ||
+            cure.missed != (cases[i].amount == 0) || fdps_session_commit_field_cure(&session) ||
+            fdps_session_apply_field_hp_recovery(&session, &amount) ||
+            !fdps_session_apply_field_item_result(&session, cure.kind, &amount) || amount != cases[i].amount ||
+            session.field_random_state != (boosts || cure.missed ? seed : next) ||
+            fdps_session_apply_field_item_result(&session, cure.kind, &amount) || fdps_session_can_save(&session, 0)) {
+            SDL_SetError("Field item %u: cancellation, result or random draw differs from the original", cases[i].id);
+            goto done;
+        }
+        if (!read_reward_sample(directory, cases[i].name, "-ACTORS", expected, sizeof(expected))) goto done;
+        expected[cases[i].caster].flags = before[cases[i].caster].flags;
+        fdps_session_cancel_targets(&session);
+        fdps_session_cancel_route(&session);
+        if (SDL_memcmp(expected, snapshot->actors, sizeof(expected)) ||
+            fdps_session_select_target(&session, aim.x, aim.y) || !fdps_session_commit_field_cure(&session)) {
+            SDL_SetError("Field item %u: the floating result must consume one item before marking the action", cases[i].id);
+            goto done;
+        }
+        expected[cases[i].caster].flags |= FDPS_SAVED_UNIT_ACTED;
+        if (snapshot->header.cursor.x != aim.x || snapshot->header.cursor.y != aim.y ||
+            SDL_memcmp(expected, snapshot->actors, sizeof(expected))) {
+            SDL_SetError("Field item %u: action and inventory differ from DOSBox-X", cases[i].id);
+            goto done;
+        }
+    }
+    printf("%u %s items match %u DOSBox-X actor tables of %zu bytes; cancellation preserves inventory and RNG\n",
+           count, boosts ? "permanent stat" : "MP", count, sizeof(expected));
+    ok = true;
+done:
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_field_item_targeting(fdps_disc *disc, const char *save, const char *directory) {
+    static const struct { const char *name; unsigned actor, slot, id; fdps_saved_cell center; bool acted; } cases[] = {
+        {"ITEM67", 0, 2, 67, {12, 18}, false}, {"ITEM204", 0, 1, 204, {11, 17}, true},
+        {"ITEM208", 1, 0, 208, {12, 16}, true}, {"ITEM213", 2, 2, 213, {10, 17}, true},
+        {"ITEM14", 6, 0, 14, {10, 17}, true}
+    };
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    fdps_saved_unit expected[52], before[52];
+    const char *phase = "load";
+    unsigned id = 0;
+    bool ok = false;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
+        snapshot->header.stage != 27 || snapshot->header.turn != 3 || snapshot->header.actor_count != 52) goto done;
+    for (unsigned i = 0; i < SDL_arraysize(cases); ++i) {
+        const fdps_saved_cell cursor = fdps_session_cursor(&session);
+        const fdps_saved_unit *unit = &snapshot->actors[cases[i].actor];
+        const fdps_saved_cell caster = unit->cell;
+        id = cases[i].id;
+        phase = "select";
+        SDL_memcpy(before, snapshot->actors, sizeof(before));
+        if (unit->items[cases[i].slot].id != cases[i].id ||
+            !fdps_session_move_cursor(&session, caster.x - cursor.x, caster.y - cursor.y) ||
+            !fdps_session_begin_field_route(&session) || !fdps_session_begin_field_cure(&session, cases[i].slot)) goto done;
+        const uint32_t rng = session.field_random_state;
+        phase = "reject";
+        if (!fdps_session_attack_reachable(&session, caster.x, caster.y) || fdps_session_can_commit_wait(&session) ||
+            fdps_session_commit_field_cure(&session) ||
+            fdps_session_use_field_item_without_effect(&session, (fdps_saved_cell){0, 0}) ||
+            fdps_session_use_field_item_without_effect(&session, caster) ||
+            SDL_memcmp(snapshot->actors, before, sizeof(before))) goto done;
+        fdps_session_cancel_targets(&session);
+        phase = "confirm";
+        if (!fdps_session_begin_field_cure(&session, cases[i].slot) ||
+            fdps_session_use_field_item_without_effect(&session, cases[i].center) != cases[i].acted) goto done;
+        if (!cases[i].acted) {
+            fdps_session_cancel_targets(&session);
+            fdps_session_cancel_route(&session);
+        }
+        phase = "result";
+        if (session.route || session.field_random_state != rng ||
+            fdps_session_use_field_item_without_effect(&session, cases[i].center) ||
+            snapshot->header.cursor.x != cases[i].center.x || snapshot->header.cursor.y != cases[i].center.y ||
+            !read_reward_sample(directory, cases[i].name, "-ACTORS", expected, sizeof(expected)) ||
+            SDL_memcmp(expected, snapshot->actors, sizeof(expected))) goto done;
+    }
+    puts("5 item selections match 5 original 4160-byte actor tables; invalid targets and cancellation preserve the action");
+    ok = true;
+done:
+    if (!ok) fprintf(stderr, "Field item %u failed during %s: %s\n", id, phase, SDL_GetError());
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_special_item_aim(fdps_disc *disc, const char *save, const char *directory) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    fdps_saved_unit expected[52], before[52];
+    fdps_field_cure action;
+    fdps_field_effect_step step;
+    const fdps_saved_cell empty = {12,16};
+    const char *phase = "load";
+    bool ok = false;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
+        snapshot->header.stage != 27 || snapshot->header.turn != 3 || snapshot->header.actor_count != 52) goto done;
+    const fdps_saved_cell start = fdps_session_cursor(&session), priest = snapshot->actors[1].cell;
+    phase = "inspect item 34";
+    if (snapshot->actors[1].items[0].id != 34 ||
+        !fdps_session_move_cursor(&session, priest.x - start.x, priest.y - start.y) ||
+        !fdps_session_begin_field_route(&session) || !fdps_session_begin_field_cure(&session, 0)) goto done;
+    phase = "reject confirmation on item 34";
+    uint32_t rng = session.field_random_state;
+    if (fdps_session_target_count(&session) || !fdps_session_attack_reachable(&session, priest.x, priest.y) ||
+        !fdps_session_attack_reachable(&session, 14, 17) ||
+        fdps_session_select_field_item(&session, priest) ||
+        fdps_session_select_field_item(&session, (fdps_saved_cell){14,17}) ||
+        fdps_session_can_commit_wait(&session) || fdps_session_next_field_effect(&session, &step)) goto done;
+    fdps_session_cancel_targets(&session);
+    fdps_session_cancel_route(&session);
+    phase = "compare item 34 actors";
+    if (session.route || session.field_random_state != rng ||
+        !read_reward_sample(directory, "ITEM34", "-ACTORS", expected, sizeof(expected)) ||
+        SDL_memcmp(expected, snapshot->actors, sizeof(expected))) goto done;
+    const fdps_saved_cell caster = snapshot->actors[0].cell;
+    phase = "aim item 12";
+    SDL_memcpy(before, snapshot->actors, sizeof(before));
+    if (snapshot->actors[0].items[2].id != 12 ||
+        !fdps_session_move_cursor(&session, caster.x - priest.x, caster.y - priest.y) ||
+        !fdps_session_begin_field_route(&session) || !fdps_session_begin_field_cure(&session, 2) ||
+        fdps_session_target_count(&session) || fdps_session_select_field_item(&session, (fdps_saved_cell){0,0}) ||
+        fdps_session_next_field_effect(&session, &step)) goto done;
+    fdps_session_cancel_targets(&session);
+    if (!fdps_session_begin_field_cure(&session, 2) || !fdps_session_select_field_item(&session, empty)) goto done;
+    rng = session.field_random_state;
+    fdps_session_abort_item_presentation(&session);
+    if (fdps_session_next_field_effect(&session, &step) || !fdps_session_select_field_item(&session, empty) ||
+        !fdps_session_field_cure(&session, &action) || action.id != 12 || action.count ||
+        action.cell.x != empty.x || action.cell.y != empty.y || fdps_session_commit_field_cure(&session) ||
+        !fdps_session_next_field_effect(&session, &step) || step.phase != FDPS_QUAKE_SOUND ||
+        session.field_random_state != rng) goto done;
+    phase = "shake and restore";
+    for (unsigned i = 0; i < 25; ++i) {
+        const int dx = (int)(fdps_field_random(&rng) % 4) - 2, dy = (int)(fdps_field_random(&rng) % 4) - 2;
+        if (!fdps_session_next_field_effect(&session, &step) || step.phase != FDPS_QUAKE_DRAW ||
+            step.dx != dx || step.dy != dy || session.field_random_state != rng) goto done;
+        fdps_session_abort_item_presentation(&session);
+        fdps_session_cancel_targets(&session);
+        fdps_session_cancel_route(&session);
+        if (fdps_session_select_field_item(&session, caster) || fdps_session_can_commit_wait(&session) ||
+            SDL_memcmp(snapshot->actors, before, sizeof(before))) goto done;
+    }
+    if (!fdps_session_next_field_effect(&session, &step) || step.phase != FDPS_QUAKE_RESTORE ||
+        !session.route || SDL_memcmp(snapshot->actors, before, sizeof(before)) ||
+        !fdps_session_next_field_effect(&session, &step) || step.phase != FDPS_FIELD_EFFECT_END ||
+        fdps_session_next_field_effect(&session, &step) || session.route || session.field_random_state != rng ||
+        snapshot->header.cursor.x != empty.x || snapshot->header.cursor.y != empty.y ||
+        !read_reward_sample(directory, "ITEM12", "-ACTORS", expected, sizeof(expected)) ||
+        SDL_memcmp(expected, snapshot->actors, sizeof(expected))) goto done;
+    puts("Items 34/12 match 2 original 4160-byte actor tables; 25 camera draws, restoration and retained slots verified");
+    ok = true;
+done:
+    if (!ok) fprintf(stderr, "Special field item failed during %s: %s\n", phase, SDL_GetError());
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_story_items(fdps_disc *disc, const char *save, const char *directory, char group) {
+    static const struct { char group; unsigned item, caster, slot, fragment, portrait; } cases[] = {
+        {'a',164,0,2,541,15}, {'a',173,1,0,541,21}, {'a',187,2,2,541,4},
+        {'a',164,7,2,542,9}, {'a',187,6,4,545,8},
+        {'b',173,7,2,543,9}, {'b',187,6,4,544,8}, {'c',187,6,4,545,8}
+    };
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    fdps_saved_unit before[52], expected[52];
+    bool ok = false;
+    unsigned count = 0, item = 0;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
+        snapshot->header.stage != 27 || snapshot->header.turn != 3 || snapshot->header.actor_count != 52) goto done;
+    for (unsigned i = 0; i < SDL_arraysize(cases); ++i) {
+        if (cases[i].group != group) continue;
+        const unsigned caster = cases[i].caster;
+        const fdps_saved_cell cell = snapshot->actors[caster].cell, cursor = fdps_session_cursor(&session);
+        item = cases[i].item;
+        char name[32];
+        SDL_snprintf(name, sizeof(name), "item%u-%u", item, cases[i].fragment);
+        if (!read_reward_sample(directory, name, "-ACTORS", expected, sizeof(expected)) ||
+            !fdps_session_move_cursor(&session, cell.x - cursor.x, cell.y - cursor.y) ||
+            !fdps_session_begin_field_route(&session)) goto done;
+        SDL_memcpy(before, snapshot->actors, sizeof(before));
+        const uint32_t rng = session.field_random_state;
+        if (!fdps_session_begin_field_cure(&session, cases[i].slot) ||
+            fdps_session_select_field_item(&session, (fdps_saved_cell){0, 0})) goto done;
+        fdps_session_cancel_targets(&session);
+        unsigned fragment;
+        uint8_t portrait;
+        if (fdps_session_begin_story_item(&session, &fragment, &portrait) ||
+            !fdps_session_begin_field_cure(&session, cases[i].slot) || !fdps_session_select_field_item(&session, cell) ||
+            !fdps_session_begin_story_item(&session, &fragment, &portrait)) goto done;
+        fdps_session_abort_item_presentation(&session);
+        if (!fdps_session_select_field_item(&session, cell) ||
+            !fdps_session_begin_story_item(&session, &fragment, &portrait) ||
+            fragment != cases[i].fragment || portrait != cases[i].portrait ||
+            fdps_session_begin_story_item(&session, &fragment, &portrait) || fdps_session_commit_field_cure(&session) ||
+            SDL_memcmp(before, snapshot->actors, sizeof(before))) goto done;
+        expected[caster].flags &= (uint8_t)~FDPS_SAVED_UNIT_ACTED;
+        if (!fdps_session_apply_story_item(&session) || fdps_session_apply_story_item(&session) ||
+            SDL_memcmp(expected, snapshot->actors, sizeof(expected)) || !fdps_session_commit_field_cure(&session)) goto done;
+        expected[caster].flags |= FDPS_SAVED_UNIT_ACTED;
+        if (SDL_memcmp(expected, snapshot->actors, sizeof(expected)) || session.route || session.field_random_state != rng ||
+            snapshot->header.cursor.x != cell.x || snapshot->header.cursor.y != cell.y) goto done;
+        ++count;
+    }
+    ok = count > 0;
+    if (ok) printf("%u conditional item branches match the original dialogue and all 4160 actor bytes\n", count);
+done:
+    if (!ok) SDL_SetError("Original conditional item %u differs in group %c", item, group);
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_reusable_hp(fdps_disc *disc, const char *save, const char *directory) {
+    static const struct {
+        unsigned id, caster, slot, power;
+        fdps_saved_cell center;
+        uint8_t count, targets[12];
+    } cases[] = {
+        {28, 1, 2, 400, {13,17}, 1, {8}},
+        {36, 2, 0, 200, {11,17}, 6, {0,1,2,4,6,8}},
+        {40, 10, 7, 200, {14,17}, 4, {1,5,8,10}},
+        {51, 0, 1, 80, {13,18}, 1, {5}},
+        {52, 3, 0, 120, {12,19}, 5, {0,3,4,7,9}},
+        {74, 9, 1, 200, {11,19}, 8, {0,2,3,4,6,7,9,11}},
+        {168, 4, 1, 120, {12,18}, 11, {0,1,2,3,4,5,6,7,8,9,10}}
+    };
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    fdps_saved_unit before[52], expected[52];
+    unsigned id = 0, rolls = 0, amounts[FDPS_SAVE_ACTOR_CAPACITY];
+    bool ok = false;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
+        snapshot->header.stage != 27 || snapshot->header.turn != 3 || snapshot->header.actor_count != 52) goto done;
+    for (unsigned i = 0; i < SDL_arraysize(cases); ++i) {
+        const fdps_saved_cell cursor = fdps_session_cursor(&session), center = cases[i].center;
+        const unsigned caster = cases[i].caster;
+        const fdps_saved_cell start = snapshot->actors[caster].cell;
+        id = cases[i].id;
+        char name[16];
+        SDL_snprintf(name, sizeof(name), "ITEM%u", id);
+        if (!read_reward_sample(directory, name, "-ACTORS", expected, sizeof(expected)) ||
+            !fdps_session_move_cursor(&session, start.x-cursor.x, start.y-cursor.y) ||
+            !fdps_session_begin_field_route(&session)) goto done;
+        SDL_memcpy(before, snapshot->actors, sizeof(before));
+        uint32_t rng = session.field_random_state;
+        fdps_field_cure choice;
+        if (!fdps_session_begin_field_cure(&session, cases[i].slot) ||
+            fdps_session_select_field_item(&session, (fdps_saved_cell){0,0}) ||
+            !fdps_session_select_field_item(&session, center) || fdps_session_commit_field_cure(&session)) goto done;
+        fdps_session_cancel_targets(&session);
+        if (SDL_memcmp(snapshot->actors, before, sizeof(before)) || session.field_random_state != rng ||
+            !fdps_session_begin_field_cure(&session, cases[i].slot) || !fdps_session_select_field_item(&session, center) ||
+            !fdps_session_field_cure(&session, &choice) || choice.id != id || choice.count != cases[i].count ||
+            SDL_memcmp(choice.targets, cases[i].targets, choice.count) || !fdps_session_apply_reusable_hp(&session, amounts) ||
+            fdps_session_apply_reusable_hp(&session, amounts)) goto done;
+        for (unsigned j = 0; j < choice.count; ++j) {
+            const unsigned roll = fdps_field_random(&rng) % 100, power = cases[i].power;
+            if (amounts[j] != 9*power/10 + power*roll/1000) goto done;
+            ++rolls;
+        }
+        expected[caster].flags &= (uint8_t)~FDPS_SAVED_UNIT_ACTED;
+        if (SDL_memcmp(expected, snapshot->actors, sizeof(expected)) || rng != session.field_random_state) goto done;
+        fdps_session_cancel_targets(&session);
+        if (!fdps_session_commit_field_cure(&session) || fdps_session_commit_field_cure(&session)) goto done;
+        expected[caster].flags |= FDPS_SAVED_UNIT_ACTED;
+        if (SDL_memcmp(expected, snapshot->actors, sizeof(expected)) ||
+            snapshot->header.cursor.x != center.x || snapshot->header.cursor.y != center.y) goto done;
+    }
+    printf("7 reusable items match all 7 DOSBox-X actor tables and %u ordered HP rolls\n", rolls);
+    ok = true;
+done:
+    if (!ok) fprintf(stderr, "Reusable HP item %u: %s\n", id, SDL_GetError());
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_field_damage(fdps_disc *disc, const char *save, const char *directory) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    fdps_saved_unit before[52], expected[52];
+    unsigned cases, id = 0, rolls = 0, kills = 0;
+    bool ok = false;
+    if (scanf("%u", &cases) != 1 || !cases || cases > 6 || !fdps_session_begin_load(&session, save, 0) ||
+        fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK || snapshot->header.stage != 27 ||
+        snapshot->header.turn != 3 || snapshot->header.actor_count != 52) goto done;
+    for (unsigned i = 0; i < cases; ++i) {
+        unsigned caster, slot, x, y, kind, count;
+        int saf;
+        uint32_t seed;
+        if (scanf("%u%u%u%u%u%u%d%" SCNu32 "%u", &id, &caster, &slot, &x, &y, &kind, &saf, &seed, &count) != 9 ||
+            caster >= 52 || slot >= 8 || x > 255 || y > 255 || !count || count > 52) goto done;
+        fdps_saved_cell center = {(uint8_t)x, (uint8_t)y}, cursor = fdps_session_cursor(&session);
+        const fdps_saved_cell start = snapshot->actors[caster].cell;
+        char name[16];
+        SDL_snprintf(name, sizeof(name), "ITEM%u", id);
+        if (!read_reward_sample(directory, name, "-ACTORS", expected, sizeof(expected)) ||
+            !fdps_session_move_cursor(&session, start.x-cursor.x, start.y-cursor.y) ||
+            !fdps_session_begin_field_route(&session)) goto done;
+        SDL_memcpy(before, snapshot->actors, sizeof(before));
+        fdps_field_cure action;
+        unsigned resource, amounts[FDPS_SAVE_ACTOR_CAPACITY], fallen[FDPS_SAVE_ACTOR_CAPACITY];
+        fdps_field_effect_step step;
+        if (!fdps_session_begin_field_cure(&session, slot) || fdps_session_select_field_item(&session, (fdps_saved_cell){0,0})) goto done;
+        if (kind == FDPS_FIELD_RAY_DAMAGE || id == 190) {
+            fdps_saved_cell empty = start;
+            for (unsigned k = 1; k <= 6; ++k) {
+                empty.x = start.x + k;
+                if (fdps_session_attack_reachable(&session, empty.x, empty.y) && !fdps_session_target_cell(&session, empty.x, empty.y)) break;
+            }
+            if (!fdps_session_attack_reachable(&session, empty.x, empty.y) || fdps_session_select_field_item(&session, empty) ||
+                fdps_session_attack_reachable(&session, start.x + 1, start.y + 1)) goto done;
+        }
+        if (!fdps_session_select_field_item(&session, center) ||
+            (saf >= 0 && (!fdps_session_begin_damage_item(&session, &resource) || resource != (unsigned)saf)) ||
+            (kind == FDPS_FIELD_DAMAGE_QUAKE && (!fdps_session_next_field_effect(&session, &step) || step.phase != FDPS_QUAKE_SOUND)) ||
+            fdps_session_commit_field_cure(&session) || fdps_session_settle_damage_item(&session)) goto done;
+        fdps_session_abort_item_presentation(&session);
+        fdps_session_cancel_targets(&session);
+        if (SDL_memcmp(before, snapshot->actors, sizeof(before)) || !fdps_session_begin_field_cure(&session, slot) ||
+            !fdps_session_select_field_item(&session, center) || !fdps_session_field_cure(&session, &action) ||
+            action.id != id || action.kind != kind || action.count != count ||
+            (saf >= 0 && (!fdps_session_begin_damage_item(&session, &resource) || resource != (unsigned)saf)) ||
+            fdps_session_begin_damage_item(&session, &resource)) goto done;
+        if (kind == FDPS_FIELD_DAMAGE_QUAKE) {
+            if (!fdps_session_next_field_effect(&session, &step) || step.phase != FDPS_QUAKE_SOUND) goto done;
+            uint32_t quake_seed = session.field_random_state;
+            for (unsigned frame = 0; frame < 25; ++frame) {
+                const int dx = (int)(fdps_field_random(&quake_seed) % 4) - 2;
+                const int dy = (int)(fdps_field_random(&quake_seed) % 4) - 2;
+                if (fdps_session_apply_damage_item(&session, amounts) || !fdps_session_next_field_effect(&session, &step) ||
+                    step.phase != FDPS_QUAKE_DRAW || step.dx != dx || step.dy != dy) goto done;
+                fdps_session_abort_item_presentation(&session);
+            }
+            if (fdps_session_apply_damage_item(&session, amounts) || !fdps_session_next_field_effect(&session, &step) ||
+                step.phase != FDPS_QUAKE_RESTORE || session.field_random_state != quake_seed ||
+                SDL_memcmp(before, snapshot->actors, sizeof(before))) goto done;
+        }
+        session.field_random_state = seed;
+        if (!fdps_session_apply_damage_item(&session, amounts) || fdps_session_apply_damage_item(&session, amounts)) goto done;
+        for (unsigned j = 0; j < count; ++j) {
+            unsigned target, amount;
+            if (scanf("%u%u", &target, &amount) != 2 || target >= 52 || action.targets[j] != target || amounts[j] != amount ||
+                fdps_save_unit_hp(&snapshot->actors[target]) != fdps_save_unit_hp(&expected[target])) goto done;
+            (void)fdps_field_random(&seed);
+            ++rolls;
+        }
+        if (session.field_random_state != seed || SDL_memcmp(before[caster].items, snapshot->actors[caster].items,
+                                                            sizeof(before[caster].items)) ||
+            fdps_session_commit_field_cure(&session) || !fdps_session_settle_damage_item(&session) ||
+            fdps_session_settle_damage_item(&session) || before[caster].flags != snapshot->actors[caster].flags) goto done;
+        const size_t dead = fdps_session_field_fallen(&session, fallen);
+        fdps_session_remove_field_fallen(&session, fallen, dead);
+        kills += (unsigned)dead;
+        if (!fdps_session_commit_field_cure(&session) || fdps_session_commit_field_cure(&session) ||
+            SDL_memcmp(expected, snapshot->actors, sizeof(expected)) ||
+            snapshot->header.cursor.x != x || snapshot->header.cursor.y != y) goto done;
+    }
+    printf("Items: %u, damage rolls: %u, defeats: %u. All 4160 DOSBox-X actor bytes match after every action.\n",
+           cases, rolls, kills);
+    ok = true;
+done:
+    if (!ok) fprintf(stderr, "Field damage item %u: %s\n", id, SDL_GetError());
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_ai_chest(fdps_disc *disc, const char *save, const char *reference) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot expected;
+    bool ok = false;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
+        !fdps_save_load_active(reference, &expected)) goto done;
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    const fdps_active_snapshot before = *snapshot;
+    const unsigned slot = 11;
+    if (snapshot->header.stage != 19 || snapshot->header.actor_count != 65 ||
+        !fdps_session_begin_field_ai(&session, slot, false, NULL)) goto done;
+    fdps_session_cancel_route(&session);
+    if (SDL_memcmp(snapshot, &before, sizeof(before)) || !fdps_session_begin_field_ai(&session, slot, false, NULL)) goto done;
+    const fdps_saved_cell *path;
+    const fdps_saved_cell north[] = {{21, 2}, {21, 3}};
+    if (fdps_session_route_cells(&session, &path) != 2 || SDL_memcmp(path, north, sizeof(north))) goto done;
+    fdps_session_face_route_actor(&session, 2);
+    fdps_field_event_action result;
+    if (!fdps_session_commit_field_ai_wait(&session, &result) || !result.opened_chest ||
+        !(snapshot->actors[slot].flags & FDPS_SAVED_UNIT_ACTED)) goto done;
+    fdps_save_clear_actions(snapshot);
+    if (SDL_memcmp(&snapshot->actors[slot], &expected.actors[slot], sizeof(fdps_saved_unit)) ||
+        SDL_memcmp(snapshot->terrain_state, expected.terrain_state, sizeof(snapshot->terrain_state))) goto done;
+    puts("Stage 19 AI chest: cancelled route unchanged, northward move, all 80 unit bytes and 32 map flags match DOSBox-X.");
+    ok = true;
+done:
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_spell_quake(fdps_session *session, bool fallen, fdps_map_spell_result *results) {
+    fdps_field_effect_step step;
+    uint32_t seed = fallen ? 0 : 17;
+    session->field_random_state = seed;
+    if (!fdps_session_field_spell_intro(session) || fdps_session_resolve_map_spell(session, results) ||
+        !fdps_session_next_field_effect(session, &step) || step.phase != FDPS_QUAKE_SOUND) return false;
+    for (unsigned i = 0; i < 25; ++i) {
+        const int dx = (int)(fdps_field_random(&seed) % 4) - 2;
+        const int dy = (int)(fdps_field_random(&seed) % 4) - 2;
+        if (!fdps_session_next_field_effect(session, &step) || step.phase != FDPS_QUAKE_DRAW ||
+            step.dx != dx || step.dy != dy || session->field_random_state != seed) return false;
+    }
+    if (fdps_session_resolve_map_spell(session, results) || !fdps_session_next_field_effect(session, &step) ||
+        step.phase != FDPS_QUAKE_RESTORE || fdps_session_field_spell_intro(session) ||
+        fdps_session_next_field_effect(session, &step) || !fdps_session_resolve_map_spell(session, results)) return false;
+    const unsigned hit = fdps_field_random(&seed) % 100;
+    unsigned damage = 0;
+    if (hit < 85) {
+        const unsigned base = 150 * session->active.spell_damage_percent[session->active.snapshot.actors[1].class_id] / 100;
+        damage = 9 * base / 10 + base * (fdps_field_random(&seed) % 100) / 1000;
+    }
+    (void)fdps_field_random(&seed); /* 飞行目标只投命中，不投伤害。 */
+    return session->field_random_state == seed && (damage > 1) == fallen && results[0].value == damage &&
+           results[0].kind == (fallen ? FDPS_MAP_SPELL_DAMAGE : FDPS_MAP_SPELL_MISS) &&
+           results[1].kind == FDPS_MAP_SPELL_MISS && results[1].value == 0;
+}
+
+static bool match_ai_mode11(fdps_disc *disc, const char *save, const char *reference, bool quake) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot expected;
+    bool ok = false;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
+        !fdps_save_load_active(reference, &expected)) goto done;
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    const fdps_active_snapshot before = *snapshot;
+    const unsigned caster = 9;
+    const uint32_t rng = session.field_random_state;
+    if (snapshot->header.stage != 11 || snapshot->header.actor_count != 10 ||
+        fdps_session_continue_field_ai(&session, NULL) || !fdps_session_begin_field_ai(&session, caster, true, NULL)) goto done;
+    fdps_session_cancel_route(&session);
+    if (SDL_memcmp(snapshot, &before, sizeof(before)) || session.field_random_state != rng ||
+        !fdps_session_begin_field_ai(&session, caster, true, NULL)) goto done;
+    const fdps_field_spell_choice *spell = fdps_session_field_spell(&session);
+    fdps_map_spell_result results[FDPS_SAVE_ACTOR_CAPACITY];
+    uint16_t mp;
+    const bool lost = (expected.actors[1].flags & FDPS_SAVED_UNIT_ABSENT) != 0;
+    if (!spell || spell->id != (quake ? 10u : 1u) || spell->count != (quake ? 2u : 1u) || spell->targets[0] != 1 ||
+        (quake && (spell->targets[1] != 6 || spell->cell.x != 7 || spell->cell.y != 6)) ||
+        !fdps_session_spell_on_map(&session) || !fdps_session_charge_field_spell(&session, &mp) ||
+        mp != (quake ? 1355 : 1185)) goto done;
+    session.field_random_state = 0;
+    if (quake) {
+        if (!match_spell_quake(&session, lost, results)) goto done;
+    } else if (!fdps_session_resolve_map_spell(&session, results) || results[0].kind != FDPS_MAP_SPELL_DAMAGE) goto done;
+    if (!fdps_session_commit_field_spell(&session) || !session.field_ai_after_spell) goto done;
+    fdps_session_finish_field_attack(&session);
+    unsigned fallen[FDPS_SAVE_ACTOR_CAPACITY];
+    if (snapshot->actors[caster].flags & FDPS_SAVED_UNIT_ACTED || fdps_session_field_fallen(&session, fallen) != (unsigned)lost)
+        goto done;
+    if (lost) {
+        if (fallen[0] != 1 || fdps_save_unit_hp(&snapshot->actors[1])) goto done;
+        /* 倒地转向的末帧为第 12 刻，面向 0，随后才从占用格中移除。 */
+        snapshot->actors[1].bytes_03_04[0] = 0;
+        fdps_session_remove_field_fallen(&session, fallen, 1);
+    }
+    if (!fdps_session_continue_field_ai(&session, NULL) || fdps_session_field_spell(&session) ||
+        fdps_session_continue_field_ai(&session, NULL)) goto done;
+    const fdps_saved_cell *path;
+    const fdps_saved_cell south[] = {{7,10}, {7,9}, {7,8}, {7,7}, {7,6}};
+    const fdps_saved_cell west[] = {{6,6}, {7,6}};
+    const unsigned count = !lost ? 2 : quake ? 5 : 4;
+    if (fdps_session_route_cells(&session, &path) != count ||
+        SDL_memcmp(path, !lost ? west : quake ? south : south + 1, count * sizeof(*path))) goto done;
+    fdps_session_face_route_actor(&session, lost ? 0 : 1);
+    fdps_field_event_action result;
+    if (!fdps_session_commit_field_ai_wait(&session, &result) || !(snapshot->actors[caster].flags & FDPS_SAVED_UNIT_ACTED) ||
+        fdps_session_continue_field_ai(&session, NULL)) goto done;
+    fdps_save_clear_actions(snapshot);
+    if (SDL_memcmp(snapshot->actors, expected.actors, 10 * sizeof(fdps_saved_unit))) goto done;
+    printf("Stage 11: spell %u, %s, pursuit and all 800 DOSBox-X actor bytes match.\n", quake ? 10u : 1u,
+           lost ? "defeat" : "miss");
+    ok = true;
+done:
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_player_quake(fdps_disc *disc, const char *save, const char *directory, unsigned id) {
+    fdps_session session = {.disc = disc};
+    fdps_saved_unit expected[52];
+    fdps_spell_parameters rows[FDPS_SAVE_SPELL_COUNT];
+    bool ok = false;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
+        !read_reward_sample(directory, "AFTER", "-ACTORS", expected, sizeof(expected)) ||
+        !fdps_resume_read_spell_parameters(disc, rows) || !fdps_session_move_cursor(&session, 3, 0) ||
+        !fdps_session_begin_field_route(&session)) goto done;
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    fdps_saved_unit *caster = &snapshot->actors[5];
+    const fdps_active_snapshot before = *snapshot;
+    const uint32_t rng = session.field_random_state;
+    const fdps_saved_cell aim = {9,18};
+    const fdps_spell_parameters row = rows[id];
+    const uint8_t targets[] = {16,17,18,44};
+    const unsigned first = id == 11 ? 0 : 2;
+    if (snapshot->header.actor_count != 52 || fdps_save_unit_mp(caster) != row.mp_cost || row.range ||
+        row.area != (id == 11 ? 8 : 6) || row.mp_cost != (id == 11 ? 95 : 45)) goto done;
+    fdps_save_set_unit_mp(caster, row.mp_cost - 1);
+    if (fdps_session_begin_field_spell(&session, id, row)) goto done;
+    fdps_save_set_unit_mp(caster, row.mp_cost);
+    const fdps_saved_cell outside = {(uint8_t)(12 - row.area),18};
+    if (!fdps_session_begin_field_spell(&session, id, row) || fdps_session_target_count(&session) ||
+        fdps_session_cursor(&session).x != 13 || fdps_session_select_field_spell(&session, outside)) goto done;
+    fdps_session_cancel_targets(&session);
+    if (SDL_memcmp(snapshot, &before, sizeof(before)) || session.field_random_state != rng) goto done;
+    /* 保留范围外敌人。无目标时原版模式 5 仍允许游标移动，但确认无效。 */
+    for (unsigned i = first; i < SDL_arraysize(targets); ++i) snapshot->actors[targets[i]].flags |= FDPS_SAVED_UNIT_ABSENT;
+    uint16_t mp;
+    if (!fdps_session_begin_field_spell(&session, id, row) || !fdps_session_attack_reachable(&session, aim.x, aim.y) ||
+        fdps_session_select_field_spell(&session, aim) || fdps_session_charge_field_spell(&session, &mp)) goto done;
+    fdps_session_cancel_targets(&session);
+    *snapshot = before;
+    if (!fdps_session_begin_field_spell(&session, id, row) || !fdps_session_select_field_spell(&session, aim)) goto done;
+    const fdps_field_spell_choice *spell = fdps_session_field_spell(&session);
+    if (!spell || spell->cell.x != 13 || spell->cell.y != 18 || spell->count != SDL_arraysize(targets) - first ||
+        SDL_memcmp(spell->targets, targets + first, spell->count) || !fdps_session_charge_field_spell(&session, &mp) ||
+        mp || fdps_save_unit_mp(caster) != row.mp_cost) goto done;
+    fdps_field_effect_step step;
+    if (id == 11 && (!fdps_session_next_field_effect(&session, &step) || step.phase != FDPS_QUAKE_FILM ||
+        step.resource != 11 || step.steps != 31 || !fdps_session_next_field_effect(&session, &step) ||
+        step.phase != FDPS_QUAKE_FADE_IN || step.steps != 5 || step.shade_step != 10)) goto done;
+    if (!fdps_session_next_field_effect(&session, &step) || step.phase != FDPS_QUAKE_SOUND) goto done;
+    for (unsigned i = 0; i < 25; ++i)
+        if (!fdps_session_next_field_effect(&session, &step) || step.phase != FDPS_QUAKE_DRAW) goto done;
+    if (!fdps_session_next_field_effect(&session, &step) || step.phase != FDPS_QUAKE_RESTORE ||
+        fdps_session_field_spell_intro(&session)) goto done;
+    fdps_map_spell_result results[FDPS_SAVE_ACTOR_CAPACITY];
+    if (!fdps_session_resolve_map_spell(&session, results)) goto done;
+    for (unsigned i = 0; i < spell->count; ++i) if (results[i].kind != FDPS_MAP_SPELL_MISS) goto done;
+    if (fdps_session_field_spell_experience(&session) || !fdps_session_commit_field_spell(&session)) goto done;
+    fdps_session_finish_field_attack(&session);
+    if (SDL_memcmp(snapshot->actors, expected, sizeof(expected))) goto done;
+    printf("Player spell %u: fixed center, cancel, %u MP, %u immune targets and 4160 DOSBox-X actor bytes match.\n",
+           id, row.mp_cost, (unsigned)SDL_arraysize(targets) - first);
+    ok = true;
+done:
+    fdps_session_close(&session);
+    return ok;
+}
+
+/* sub_1A4C0 / sub_288F0 在伤害后调用 sub_28EE0，整轮选自第 26 关首领的原版存档。 */
+static bool match_status_spell13(fdps_disc *disc, const char *save) {
+    fdps_session session = {.disc = disc};
+    bool ok = false;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK)
+        goto done;
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    const fdps_active_snapshot original = *snapshot;
+    if (original.header.stage != 26 || original.header.actor_count != 67) goto done;
+    const bool map = !original.header.battle_animations;
+    for (unsigned trial = 0; trial < 72; ++trial) {
+        uint32_t seed, final;
+        unsigned immune, prior, hp, amounts[2], statuses[2][3];
+        if (scanf("%" SCNu32 "%u%u%u%u%u%" SCNu32, &seed, &immune, &prior, &hp, &amounts[0], &amounts[1], &final) != 7)
+            goto done;
+        for (unsigned i = 0; i < 2; ++i)
+            if (scanf("%u%u%u", &statuses[i][0], &statuses[i][1], &statuses[i][2]) != 3) goto done;
+        *snapshot = original;
+        session.field_attack_actor = 0;
+        session.field_ai_after_spell = false;
+        fdps_saved_unit *first = &snapshot->actors[0];
+        if (immune) first->class_id = 38;
+        first->poison_turns = first->action_lock = first->bytes_27_36[0] = (uint8_t)prior;
+        fdps_save_set_unit_hp(first, (uint16_t)hp);
+        fdps_active_snapshot expected = *snapshot;
+        if (!fdps_session_begin_field_ai(&session, 12, true, NULL)) goto done;
+        const fdps_field_spell_choice *spell = fdps_session_field_spell(&session);
+        uint16_t mp;
+        if (!spell || spell->id != 13 || spell->count != 2 || spell->targets[0] != 0 || spell->targets[1] != 1 ||
+            fdps_session_spell_on_map(&session) != map || !fdps_session_charge_field_spell(&session, &mp) || mp) goto done;
+        session.field_random_state = seed;
+        fdps_map_spell_result results[FDPS_SAVE_ACTOR_CAPACITY];
+        if (map && !fdps_session_resolve_map_spell(&session, results)) goto done;
+        for (unsigned i = 0; i < 2; ++i) {
+            fdps_saved_unit *unit = &expected.actors[i];
+            const unsigned old = fdps_save_unit_hp(unit);
+            const uint16_t remaining = (uint16_t)(old - SDL_min(old, amounts[i]));
+            if (map) {
+                if (results[i].value != amounts[i] ||
+                    results[i].kind != (amounts[i] ? FDPS_MAP_SPELL_DAMAGE : FDPS_MAP_SPELL_MISS)) goto done;
+            } else {
+                uint16_t actual;
+                bool hit;
+                if (!fdps_session_roll_field_spell_hit(&session, i, &actual, &hit) || actual != remaining || hit != (amounts[i] > 0))
+                    goto done;
+            }
+            fdps_save_set_unit_hp(unit, remaining);
+            unit->poison_turns = (uint8_t)statuses[i][0];
+            unit->action_lock = (uint8_t)statuses[i][1];
+            unit->bytes_27_36[0] = (uint8_t)statuses[i][2];
+        }
+        fdps_save_set_unit_mp(&expected.actors[12], 0);
+        if (session.field_random_state != final || fdps_session_field_spell_experience(&session) ||
+            !fdps_session_commit_field_spell(&session) || !session.field_ai_after_spell ||
+            SDL_memcmp(snapshot, &expected, sizeof(expected))) goto done;
+    }
+    printf("Spell 13 %s: 72 two-target casts, damage, status, RNG, MP and all 5360 actor bytes match.\n", map ? "map" : "duel");
+    ok = true;
+done:
+    if (!ok) fprintf(stderr, "Spell 13 regression: %s\n", SDL_GetError());
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_support_spell(fdps_disc *disc, const char *save, const char *directory) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    fdps_saved_unit expected[52];
+    fdps_spell_parameters rows[FDPS_SAVE_SPELL_COUNT];
+    unsigned id;
+    bool ok = false;
+    if (scanf("%u", &id) != 1 || (id != 20 && id != 21) || !fdps_session_begin_load(&session, save, 0) ||
+        fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK || snapshot->header.actor_count != 52 ||
+        !read_reward_sample(directory, "AFTER", "-ACTORS", expected, sizeof(expected)) ||
+        !fdps_resume_read_spell_parameters(disc, rows) || !fdps_session_move_cursor(&session, 1, 0) ||
+        !fdps_session_begin_field_route(&session)) goto done;
+    const fdps_active_snapshot before = *snapshot;
+    const uint32_t initial = session.field_random_state;
+    const fdps_saved_cell center = id == 21 ? (fdps_saved_cell){12,18} : (fdps_saved_cell){9,17};
+    const fdps_saved_cell dest = {9,18};
+    uint16_t mp;
+    fdps_save_set_unit_mp(&snapshot->actors[2], 49);
+    if (fdps_session_begin_field_spell(&session, id, rows[id])) goto done;
+    snapshot->actors[2] = before.actors[2];
+    if (!fdps_session_begin_field_spell(&session, id, rows[id]) ||
+        (id == 21 && fdps_session_select_field_spell(&session, before.actors[2].cell)) ||
+        !fdps_session_select_field_spell(&session, center)) goto done;
+    if (id == 21 && (!fdps_session_spell_needs_destination(&session) ||
+        fdps_session_charge_field_spell(&session, &mp) || fdps_session_select_field_spell(&session, center) ||
+        fdps_session_select_field_spell(&session, (fdps_saved_cell){10,18}))) goto done;
+    fdps_session_cancel_targets(&session);
+    if (SDL_memcmp(&before, snapshot, sizeof(before)) || session.field_random_state != initial ||
+        !fdps_session_begin_field_spell(&session, id, rows[id]) || !fdps_session_select_field_spell(&session, center) ||
+        (id == 21 && !fdps_session_select_field_spell(&session, dest))) goto done;
+    if (id == 21) {
+        snapshot->actors[1].cell = dest;
+        if (fdps_session_charge_field_spell(&session, &mp)) goto done;
+        snapshot->actors[1] = before.actors[1];
+    }
+    const fdps_field_spell_choice *spell = fdps_session_field_spell(&session);
+    const uint8_t slots[] = {1, 2, 6};
+    if (!spell || (id == 20 && (spell->count != 3 || SDL_memcmp(spell->targets, slots, 3))) ||
+        (id == 21 && (spell->count != 1 || spell->targets[0])) || !fdps_session_spell_on_map(&session) ||
+        !fdps_session_charge_field_spell(&session, &mp) || mp != 141 || fdps_session_charge_field_spell(&session, &mp)) goto done;
+    fdps_map_spell_result results[FDPS_SAVE_ACTOR_CAPACITY];
+    if (id == 20) {
+        for (unsigned stat = 0; stat < 3; ++stat) {
+            uint32_t seed;
+            if (scanf("%" SCNu32, &seed) != 1) goto done;
+            session.field_random_state = seed;
+            if (fdps_session_commit_field_spell(&session) || !fdps_session_resolve_map_spell(&session, results)) goto done;
+            for (unsigned i = 0; i < 3; ++i) {
+                const bool retained = stat == 1 && slots[i] == 6;
+                if (results[i].kind != (retained ? FDPS_MAP_SPELL_NONE : FDPS_MAP_SPELL_BOOST) ||
+                    (!retained && results[i].value != stat)) goto done;
+                fdps_field_random_advance(&seed, retained ? 1 : 2);
+            }
+            if (seed != session.field_random_state) goto done;
+        }
+    } else {
+        if (!fdps_session_resolve_map_spell(&session, results) || results[0].kind != FDPS_MAP_SPELL_MOVE ||
+            SDL_memcmp(&snapshot->actors[0].cell, &dest, sizeof(dest)) ||
+            !fdps_session_resolve_map_spell(&session, results) || results[0].kind != FDPS_MAP_SPELL_REPEAT ||
+            session.field_random_state != initial) goto done;
+    }
+    fdps_session_cancel_targets(&session);
+    fdps_session_cancel_route(&session);
+    if (fdps_session_field_spell(&session) != spell ||
+        !fdps_session_resolve_map_spell(&session, results) || fdps_session_map_spell_pending(&session) ||
+        fdps_session_resolve_map_spell(&session, results)) goto done;
+    const unsigned exp = fdps_session_field_spell_experience(&session);
+    if (exp != (id == 20 ? 30u : 0u) || !fdps_session_commit_field_spell(&session)) goto done;
+    if (exp) {
+        uint8_t balance;
+        if (!fdps_session_apply_field_growth(&session, 2, (uint8_t)exp, &balance)) goto done;
+        snapshot->actors[2].experience = balance;
+    }
+    fdps_session_finish_field_attack(&session);
+    if (SDL_memcmp(snapshot->actors, expected, sizeof(expected))) goto done;
+    printf("Spell %u: cancelled and rejected selections, 50 MP, %u EXP and all 4160 DOSBox-X actor bytes match.\n", id, exp);
+    ok = true;
+done:
+    if (!ok) fprintf(stderr, "Map support spell failed: %s\n", SDL_GetError());
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_group_heal(fdps_disc *disc, const char *save, const char *directory) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    fdps_saved_unit expected[52];
+    fdps_spell_parameters rows[FDPS_SAVE_SPELL_COUNT];
+    bool ok = false;
+    uint32_t seed;
+    if (scanf("%" SCNu32, &seed) != 1 || !fdps_session_begin_load(&session, save, 0) ||
+        fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK || snapshot->header.actor_count != 52 ||
+        !read_reward_sample(directory, "AFTER", "-ACTORS", expected, sizeof(expected)) ||
+        !fdps_resume_read_spell_parameters(disc, rows) || !fdps_session_move_cursor(&session, 2, -1) ||
+        !fdps_session_begin_field_route(&session)) goto done;
+    const fdps_saved_cell center = {12,18};
+    const fdps_spell_parameters row = rows[33];
+    fdps_saved_unit *caster = &snapshot->actors[1];
+    const fdps_active_snapshot before = *snapshot;
+    const uint32_t initial_rng = session.field_random_state;
+    if (row.power != 800 || row.mp_cost != 55 || row.area != 2 || row.range != 3 || fdps_save_unit_mp(caster) != 313) goto done;
+    fdps_save_set_unit_mp(caster, 54);
+    if (fdps_session_begin_field_spell(&session, 33, row)) goto done;
+    fdps_save_set_unit_mp(caster, 313);
+    const fdps_saved_cell empty = {12,14};
+    if (!fdps_session_begin_field_spell(&session, 33, row) || fdps_session_cursor(&session).x != center.x ||
+        fdps_session_cursor(&session).y != center.y || fdps_session_select_field_spell(&session, (fdps_saved_cell){8,17}) ||
+        !fdps_session_attack_reachable(&session, empty.x, empty.y) || fdps_session_select_field_spell(&session, empty)) goto done;
+    fdps_session_cancel_targets(&session);
+    if (SDL_memcmp(snapshot, &before, sizeof(before)) || session.field_random_state != initial_rng ||
+        !fdps_session_begin_field_spell(&session, 33, row) || !fdps_session_select_field_spell(&session, center)) goto done;
+    const fdps_field_spell_choice *choice = fdps_session_field_spell(&session);
+    fdps_map_spell_result results[FDPS_SAVE_ACTOR_CAPACITY];
+    fdps_field_effect_step step;
+    uint16_t mp;
+    if (!choice || choice->count != 11 || !fdps_session_spell_on_map(&session) ||
+        !fdps_session_charge_field_spell(&session, &mp) || mp != 258 || fdps_session_charge_field_spell(&session, &mp) ||
+        !fdps_session_field_spell_intro(&session) || fdps_session_resolve_map_spell(&session, results) ||
+        !fdps_session_next_field_effect(&session, &step) || step.phase != FDPS_SPELL_MAP_OVERLAY || step.resource != 33 ||
+        fdps_session_resolve_map_spell(&session, results) || fdps_session_commit_field_spell(&session) ||
+        !fdps_session_next_field_effect(&session, &step) || step.phase != FDPS_FIELD_EFFECT_END ||
+        fdps_session_field_spell_intro(&session) || session.field_random_state != initial_rng) goto done;
+    session.field_random_state = seed;
+    if (!fdps_session_resolve_map_spell(&session, results) || fdps_session_resolve_map_spell(&session, results)) goto done;
+    for (unsigned i = 0; i < choice->count; ++i) {
+        unsigned glyph;
+        if (scanf("%u", &glyph) != 1 || choice->targets[i] != i || results[i].kind != FDPS_MAP_SPELL_HEAL ||
+            results[i].value != glyph) goto done;
+    }
+    fdps_field_random_advance(&seed, 11);
+    const uint8_t reward = fdps_session_field_spell_experience(&session);
+    uint8_t balance;
+    if (reward != 30 || session.field_random_state != seed || SDL_memcmp(snapshot, &before, sizeof(before)) ||
+        !fdps_session_commit_field_spell(&session) || !fdps_session_apply_field_growth(&session, 1, reward, &balance)) goto done;
+    caster->experience = balance;
+    fdps_session_finish_field_attack(&session);
+    if (session.field_random_state != seed || SDL_memcmp(snapshot->actors, expected, sizeof(expected))) goto done;
+    puts("Spell 33: 11 ordered DOSBox-X healing numbers, 55 MP, 30 EXP and all 4160 actor bytes match.");
+    ok = true;
+done:
+    if (!ok) fprintf(stderr, "Spell 33: %s\n", SDL_GetError());
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_backdrop_spell(fdps_disc *disc, const char *save, const char *directory) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    fdps_saved_unit expected[52];
+    fdps_spell_parameters rows[FDPS_SAVE_SPELL_COUNT];
+    unsigned spell = 0, actor, x, y, ticks, count, targets[2];
+    uint32_t seed;
+    bool ok = false;
+    if (scanf("%u%u%u%u%" SCNu32 "%u%u", &spell, &actor, &x, &y, &seed, &ticks, &count) != 7 ||
+        spell >= FDPS_SAVE_SPELL_COUNT || actor >= 12 || x > UINT8_MAX || y > UINT8_MAX ||
+        !count || count > SDL_arraysize(targets) || (count == 1 ? ticks != 0 : ticks < 16 || ticks > 255)) goto done;
+    for (unsigned i = 0; i < count; ++i)
+        if (scanf("%u", &targets[i]) != 1 || targets[i] >= 52) goto done;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
+        snapshot->header.actor_count != 52 || !read_reward_sample(directory, "AFTER", "-ACTORS", expected, sizeof(expected)) ||
+        !fdps_resume_read_spell_parameters(disc, rows)) goto done;
+    fdps_saved_unit *caster = &snapshot->actors[actor];
+    if (!fdps_session_move_cursor(&session, caster->cell.x - snapshot->header.cursor.x, caster->cell.y - snapshot->header.cursor.y) ||
+        !fdps_session_begin_field_route(&session)) goto done;
+    const fdps_active_snapshot before = *snapshot;
+    const fdps_spell_parameters row = rows[spell];
+    const unsigned initial_mp = fdps_save_unit_mp(caster);
+    if (!row.mp_cost || initial_mp < row.mp_cost || !fdps_spell_has_backdrop(spell)) goto done;
+    fdps_save_set_unit_mp(caster, row.mp_cost - 1);
+    if (fdps_session_begin_field_spell(&session, spell, row)) goto done;
+    fdps_save_set_unit_mp(caster, initial_mp);
+    if (!fdps_session_begin_field_spell(&session, spell, row) ||
+        (row.range > FDPS_ATTACK_AXIAL_RANGE && fdps_session_attack_reachable(&session, caster->cell.x+1, caster->cell.y+1)) ||
+        fdps_session_select_field_spell(&session, (fdps_saved_cell){0,0})) goto done;
+    if (spell == 31 && count == 2 &&
+        (!fdps_session_attack_reachable(&session, 15, 17) ||
+         fdps_session_select_field_spell(&session, (fdps_saved_cell){15,17}))) goto done;
+    fdps_session_cancel_targets(&session);
+    if (SDL_memcmp(snapshot, &before, sizeof(before)) || !fdps_session_begin_field_spell(&session, spell, row) ||
+        !fdps_session_select_field_spell(&session, (fdps_saved_cell){(uint8_t)x,(uint8_t)y})) goto done;
+    const fdps_field_spell_choice *choice = fdps_session_field_spell(&session);
+    uint16_t mp;
+    if (!choice || choice->count != count || fdps_session_spell_on_map(&session)) goto done;
+    if (row.range >= FDPS_ATTACK_AXIAL_RANGE && count == 2) {
+        /* 远端目标在扣费前离场时须拒绝整条射线，再次确认仍能从原状态施法。 */
+        fdps_saved_unit *far = &snapshot->actors[targets[1]];
+        const uint8_t flags = far->flags;
+        far->flags |= FDPS_SAVED_UNIT_ABSENT;
+        if (fdps_session_charge_field_spell(&session, &mp)) goto done;
+        far->flags = flags;
+    }
+    if (!fdps_session_charge_field_spell(&session, &mp) || mp != initial_mp - row.mp_cost) goto done;
+    session.field_random_state = seed;
+    for (unsigned i = 0; i < choice->count; ++i) {
+        unsigned slot = choice->targets[i];
+        bool hit;
+        uint16_t hp;
+        if (i) fdps_field_random_advance(&session.field_random_state, ticks);
+        if (slot != targets[i] || !fdps_session_roll_field_spell_hit(&session, slot, &hp, &hit) ||
+            hit != (fdps_save_unit_hp(&before.actors[slot]) != fdps_save_unit_hp(&expected[slot])) ||
+            hp != fdps_save_unit_hp(&expected[slot])) goto done;
+    }
+    const uint8_t experience = fdps_session_field_spell_experience(&session);
+    uint8_t balance;
+    if (SDL_memcmp(snapshot, &before, sizeof(before)) || !fdps_session_commit_field_spell(&session)) goto done;
+    if (experience) {
+        if (!fdps_session_apply_field_growth(&session, actor, experience, &balance)) goto done;
+        caster->experience = balance;
+    }
+    fdps_session_finish_field_attack(&session);
+    if (SDL_memcmp(snapshot->actors, expected, sizeof(expected))) goto done;
+    printf("Spell %u: %u DOSBox-X impact(s), %u MP, %u EXP and all 4160 actor bytes match.\n",
+           spell, count, (unsigned)row.mp_cost, (unsigned)experience);
+    ok = true;
+done:
+    if (!ok) fprintf(stderr, "Spell %u: %s\n", spell, SDL_GetError());
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_ai_revival(fdps_disc *disc, const char *save, const char *reference) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot expected;
+    bool ok = false;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
+        !fdps_save_load_active(reference, &expected)) goto done;
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    const fdps_active_snapshot before = *snapshot;
+    const fdps_saved_cell landings[] = {{5,12}, {5,13}, {15,13}, {15,14}};
+    if (snapshot->header.stage != 29 || snapshot->header.actor_count != 19 ||
+        !fdps_session_begin_field_ai(&session, 18, true, NULL) || session.route ||
+        !fdps_session_begin_field_ai(&session, 18, false, NULL)) goto done;
+    fdps_session_cancel_route(&session);
+    if (SDL_memcmp(snapshot, &before, sizeof(before)) || !fdps_session_begin_field_ai(&session, 18, false, NULL)) goto done;
+    for (unsigned i = 0; i < SDL_arraysize(landings); ++i) {
+        unsigned slot = 13 + i;
+        const fdps_field_revival *step = fdps_session_field_revival(&session);
+        if (!step || step->phase != FDPS_REVIVAL_FOCUS || step->target != slot ||
+            SDL_memcmp(&step->cell, &landings[i], sizeof(step->cell)) || fdps_session_can_commit_wait(&session) ||
+            !fdps_session_advance_field_revival(&session) || step->phase != FDPS_REVIVAL_FLASH ||
+            step->brightness != 64 || step->delay_ms != 4 || !fdps_session_advance_field_revival(&session) ||
+            step->phase != FDPS_REVIVAL_SAF || SDL_memcmp(&before.actors[slot], &snapshot->actors[slot], sizeof(fdps_saved_unit)) ||
+            !fdps_session_advance_field_revival(&session) ||
+            SDL_memcmp(&snapshot->actors[slot], &expected.actors[slot], sizeof(fdps_saved_unit))) goto done;
+    }
+    const fdps_saved_cell *path;
+    if (fdps_session_field_revival(&session) || fdps_session_advance_field_revival(&session) ||
+        fdps_session_route_cells(&session, &path) != 1 || fdps_session_field_spell(&session)) goto done;
+    fdps_field_event_action arrival;
+    if (!fdps_session_commit_field_ai_wait(&session, &arrival)) goto done;
+    fdps_save_clear_actions(snapshot);
+    if (SDL_memcmp(snapshot->actors + 1, expected.actors + 1, 18 * sizeof(fdps_saved_unit))) goto done;
+    puts("Stage 29: four original revival landings, HP, flags and 18 complete actor records match DOSBox-X.");
+    ok = true;
+done:
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_field_overview(fdps_disc *disc, const char *save) {
+    /* 原版 sub_2E160 @0x2e160 的显存序列。第 22 关使用活动档，过场地图 32 单独覆盖 56 格高的缩放。 */
+    static const uint32_t expected[] = {0x72ce1f72, 0xc395c940};
+    fdps_session session = {.disc = disc};
+    fdps_resume_state tall = {0};
+    uint8_t pixels[VGA_W * VGA_H];
+    bool ok = false;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
+        session.active.snapshot.header.stage != 22 || !fdps_resume_load_icon_map(disc, 32, NULL, &tall)) goto done;
+    for (unsigned map = 0; map < SDL_arraysize(expected); ++map) {
+        const fdps_resume_state *state = map ? &tall : &session.active;
+        fdps_saved_cell camera = state->snapshot.header.camera;
+        fdps_field_view view = {.mode = FDPS_FIELD_OVERVIEW, .camera_x = camera.x * FDPS_TILE_PREVIEW_SIDE,
+                                .camera_y = camera.y * FDPS_TILE_PREVIEW_SIDE};
+        uint32_t crc = 0;
+        for (unsigned step = 1; step <= FDPS_OVERVIEW_ZOOM_STEPS; ++step) {
+            if (!fdps_opening_scene_overview(state, &view, step, -1, pixels)) goto done;
+            crc = SDL_crc32(crc, pixels, sizeof(pixels));
+        }
+        for (int i = 0; i < 16; ++i) {
+            if (!fdps_opening_scene_overview(state, &view, FDPS_OVERVIEW_ZOOM_STEPS, i < 8 ? 7-i : i-8, pixels))
+                goto done;
+            crc = SDL_crc32(crc, pixels, sizeof(pixels));
+        }
+        for (unsigned step = FDPS_OVERVIEW_ZOOM_STEPS - 1; step; --step) {
+            if (!fdps_opening_scene_overview(state, &view, step, -1, pixels)) goto done;
+            crc = SDL_crc32(crc, pixels, sizeof(pixels));
+        }
+        if (crc != expected[map]) {
+            SDL_SetError("Map %u overview CRC %08" PRIx32 ", expected %08" PRIx32,
+                         state->snapshot.header.stage, crc, expected[map]);
+            goto done;
+        }
+    }
+    puts("Maps 22 and 32: 58 complete index frames match the FDPS.EXE sequence CRCs.");
+    ok = true;
+done:
+    fdps_resume_close(&tall);
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_field_information(fdps_disc *disc, const char *save) {
+    /* 第 27 关原版实窗四块完整面板的 RGB，每个 VGA 像素只取一次。 */
+    static const struct { int x, y, width, height; uint32_t crc; } panels[] = {
+        {111, 39, 99, 16, 0xd794ebab}, {56, 56, 209, 82, 0x6c43c1d6},
+        {56, 139, 209, 16, 0x5e8d3419}, {125, 156, 71, 16, 0xd535c2f1}
+    };
+    fdps_session session = {.disc = disc};
+    fdps_opening_scene *scene = fdps_opening_scene_create(disc);
+    bool ok = false;
+    if (!scene || !fdps_session_begin_load(&session, save, 0) ||
+        fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK) goto done;
+    const fdps_active_snapshot *snapshot = &session.active.snapshot;
+    fdps_active_snapshot sample = *snapshot;
+    if (snapshot->header.stage != 27 || snapshot->header.turn != 3) goto done;
+    for (unsigned stage = 0; stage < FDPS_CAMPAIGN_STAGE_COUNT; ++stage) {
+        sample.header.stage = (uint8_t)stage;
+        if (!fdps_opening_scene_prepare_information(scene, &sample)) goto done;
+    }
+    uint8_t pixels[VGA_W * VGA_H] = {0};
+    const fdps_field_view field = {.mode = FDPS_FIELD_INFORMATION, .information_step = FDPS_INFORMATION_OPEN_STEPS - 1,
+        .camera_x = snapshot->header.camera.x * FDPS_TILE_PREVIEW_SIDE,
+        .camera_y = snapshot->header.camera.y * FDPS_TILE_PREVIEW_SIDE};
+    if (!fdps_opening_scene_prepare_information(scene, snapshot) ||
+        !fdps_opening_scene_draw_field(scene, &session, (fdps_opening_frame_time){0}, &field, pixels)) goto done;
+    for (unsigned i = 0; i < SDL_arraysize(panels); ++i) {
+        uint32_t crc = 0;
+        for (int y = 0; y < panels[i].height; ++y) {
+            uint8_t rgb[209 * 3];
+            for (int x = 0; x < panels[i].width; ++x) {
+                unsigned index = pixels[(y + panels[i].y) * VGA_STRIDE + panels[i].x + x];
+                for (unsigned channel = 0; channel < 3; ++channel) {
+                    const unsigned v = session.active.palette[index * 3 + channel];
+                    rgb[3*x + channel] = (uint8_t)((v << 2) | (v >> 4));
+                }
+            }
+            crc = SDL_crc32(crc, rgb, 3 * panels[i].width);
+        }
+        if (crc != panels[i].crc) {
+            SDL_SetError("Information panel %u RGB CRC %08" PRIx32 ", expected %08" PRIx32, i, crc, panels[i].crc);
+            goto done;
+        }
+    }
+    ok = true;
+    puts("All 30 original condition pairs load. Four complete stage 27 panels match DOSBox-X.");
+done:
+    fdps_opening_scene_close(scene);
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_field_settings(fdps_disc *disc, const char *save, const char *reference) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot expected;
+    uint8_t value = 255;
+    const unsigned choices[] = {0, 1, 2, 3, 0};
+    bool ok = !fdps_session_toggle_field_setting(&session, 0, &value) &&
+              fdps_session_begin_load(&session, save, 0) && !fdps_session_toggle_field_setting(&session, 1, &value) &&
+              fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK && fdps_save_load_active(reference, &expected) &&
+              !fdps_session_toggle_field_setting(&session, 4, &value) && value == 255;
+    for (size_t i = 0; ok && i < SDL_arraysize(choices); ++i)
+        ok = fdps_session_toggle_field_setting(&session, choices[i], &value) && value == (i == 4);
+    ok = ok && !SDL_memcmp(&session.active.snapshot, &expected, sizeof(expected)) && fdps_session_can_save(&session, 0);
+    if (ok) puts("Five setting changes match the complete DOSBox-X active snapshot.");
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_field_equipment(fdps_disc *disc, const char *save, const char *directory) {
+    fdps_session session = {.disc = disc};
+    fdps_saved_unit expected[52];
+    bool equipped = false, ok = false;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
+        !read_reward_sample(directory, "AFTER", "-ACTORS", expected, sizeof(expected))) goto done;
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    const fdps_saved_unit before = snapshot->actors[0];
+    if (snapshot->header.stage != 27 || snapshot->header.actor_count != 52 || snapshot->header.turn != 3 ||
+        fdps_session_equip_field_item(&session, 1, &equipped) || equipped ||
+        !fdps_session_move_cursor(&session, 1, 0) || !fdps_session_move_cursor(&session, 1, 0) ||
+        !fdps_session_begin_field_route(&session) || fdps_session_equip_field_item(&session, 6, &equipped) ||
+        fdps_session_equip_field_item(&session, FDPS_SAVED_ITEM_SLOTS, &equipped) ||
+        !fdps_session_equip_field_item(&session, 2, &equipped) || equipped ||
+        SDL_memcmp(snapshot->actors, &before, sizeof(before))) {
+        SDL_SetError("Field equipment: selection or rejection changed the original inventory");
+        goto done;
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!fdps_session_equip_field_item(&session, 1, &equipped) || !equipped ||
+            SDL_memcmp(snapshot->actors, expected, sizeof(expected)) || !fdps_session_can_commit_wait(&session)) {
+            SDL_SetError("Field equipment: confirmation %u differs from DOSBox-X", i + 1);
+            goto done;
+        }
+    }
+    if (!fdps_session_equip_field_item(&session, 2, &equipped) || equipped) goto done;
+    fdps_session_cancel_route(&session);
+    ok = !SDL_memcmp(snapshot->actors, expected, sizeof(expected)) ||
+         SDL_SetError("Field equipment: rejection or movement cancellation changed the original actor table");
+    if (ok) printf("Field equipment: weapon change, second confirmation and rejection match %zu DOSBox-X actor bytes\n", sizeof(expected));
+done:
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_field_give(fdps_disc *disc, const char *save, const char *directory) {
+    fdps_session session = {.disc = disc};
+    fdps_saved_unit expected[52], before[52];
+    bool full, ok = false;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
+        !fdps_session_move_cursor(&session, 1, 0) || !fdps_session_move_cursor(&session, 1, 0) ||
+        !fdps_session_begin_field_route(&session)) goto done;
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    SDL_memcpy(before, snapshot->actors, sizeof(before));
+    if (snapshot->header.stage != 27 || snapshot->header.actor_count != 52 || !fdps_session_field_can_give(&session) ||
+        fdps_session_begin_field_give(&session, 6) || !fdps_session_begin_field_give(&session, 0) ||
+        fdps_session_target_count(&session) != 4 || fdps_session_select_target(&session, 12, 18) ||
+        fdps_session_field_give_recipient(&session, &full) != &snapshot->actors[1] || !full ||
+        fdps_session_commit_field_give(&session, -1) || fdps_session_commit_field_give(&session, 8)) {
+        SDL_SetError("Field transfer: sender, first recipient or full bag differs from DOSBox-X");
+        goto done;
+    }
+    fdps_session_cancel_targets(&session);
+    if (fdps_session_field_gave_item(&session) || fdps_session_finish_field_give(&session) ||
+        SDL_memcmp(before, snapshot->actors, sizeof(before)) || !fdps_session_can_commit_wait(&session) ||
+        !fdps_session_begin_field_give(&session, 0) || !fdps_session_commit_field_give(&session, 1) ||
+        !read_reward_sample(directory, "EXCHANGE", "-ACTORS", expected, sizeof(expected)) ||
+        SDL_memcmp(expected, snapshot->actors, sizeof(expected)) || !fdps_session_field_gave_item(&session)) {
+        SDL_SetError("Field transfer: cancelled or completed exchange differs from DOSBox-X");
+        goto done;
+    }
+    if (!fdps_session_begin_field_give(&session, 0) || !fdps_session_select_target(&session, 11, 18) ||
+        fdps_session_field_give_recipient(&session, &full) != &snapshot->actors[2] || full ||
+        fdps_session_commit_field_give(&session, 0) || !fdps_session_commit_field_give(&session, -1) ||
+        !read_reward_sample(directory, "GIVEN", "-ACTORS", expected, sizeof(expected)) ||
+        SDL_memcmp(expected, snapshot->actors, sizeof(expected)) || !fdps_session_can_commit_wait(&session) ||
+        !fdps_session_finish_field_give(&session) || session.route ||
+        !read_reward_sample(directory, "AFTER", "-ACTORS", expected, sizeof(expected)) ||
+        SDL_memcmp(expected, snapshot->actors, sizeof(expected))) {
+        SDL_SetError("Field transfer: free-slot item, equipment stats or final action differs from DOSBox-X");
+        goto done;
+    }
+    printf("Field transfer: cancellation, exchange, free slot and action match three DOSBox-X tables of %zu bytes\n", sizeof(expected));
+    ok = true;
+done:
+    fdps_session_close(&session);
+    return ok;
+}
+
 typedef struct {
     unsigned terrain_reads, reads, terrain_clock, actor_clock, last_raster_us;
 } dialogue_clock_recording;
@@ -1306,11 +2512,11 @@ static bool match_first_victory_dialogue(fdps_disc *disc, const char *victory_di
         ok = active->header.stage == 0 && match_first_target_draw_time(&session) &&
              read_reward_sample(victory_directory, "LAST-STRIKE-RESULT", "-ACTORS", active->actors,
                                 active->header.actor_count * sizeof(*active->actors)) &&
-             fdps_session_prepare_victory(&session, &victory);
+             fdps_session_prepare_victory(&session, &victory, NULL);
     }
     const fdps_saved_cell camera = session.active.snapshot.header.camera;
     fdps_opening *script = ok ? fdps_opening_begin_victory(disc, &victory, camera.x * FDPS_TILE_PREVIEW_SIDE,
-                                                          camera.y * FDPS_TILE_PREVIEW_SIDE) : NULL;
+                                                          camera.y * FDPS_TILE_PREVIEW_SIDE, false) : NULL;
     fdps_opening_scene *scene = script ? fdps_opening_scene_create(disc) : NULL;
     ok = scene != NULL;
     unsigned pages = 0;
@@ -1442,6 +2648,65 @@ static bool match_first_round_hud_clock(fdps_opening_scene *scene, const fdps_se
     return true;
 }
 
+/* 槽 21 交回时为第 758 拍。以这一拍为起点，绘制过程中每 40 ms 读取下一拍。 */
+static unsigned last_enemy_walk_clock(void *userdata, unsigned raster_us) {
+    const unsigned start = *(const unsigned *)userdata;
+    return 758 + (start + raster_us) / 40000;
+}
+
+/* sub_126B0 / sub_127C0：首战第 4 回合，前四个敌军已移动，后五个均原地追击两次。 */
+static bool match_first_round_pursuit(fdps_session *session, fdps_opening_scene *scene,
+                                      const char *directory, uint8_t *pixels) {
+    /* DOSBox-X 20000 cycles，enemy-action-timing 中首次 plan-route 到 wait，含按格距回退。 */
+    static const unsigned original_us[] = {27972, 34025, 31359, 34679, 34449};
+    fdps_active_snapshot *snapshot = &session->active.snapshot;
+    fdps_saved_unit committed[23];
+    if (snapshot->header.stage != 0 || snapshot->header.turn != 4 ||
+        snapshot->header.actor_count != SDL_arraysize(committed) ||
+        !read_reward_sample(directory, "END-ROUND", "-ACTORS", committed, sizeof(committed))) return false;
+    SDL_memcpy(snapshot->actors, committed, 9 * sizeof(*committed));
+    for (unsigned i = 9; i < 9 + SDL_arraysize(original_us); ++i) {
+        const fdps_saved_cell *path;
+        uint64_t score;
+        if (!fdps_session_begin_field_ai(session, i, false, &score) ||
+            fdps_session_route_cells(session, &path) != 1 || fdps_session_target_count(session) ||
+            SDL_memcmp(path, &committed[i].cell, sizeof(*path)))
+            return SDL_SetError("First-round pursuit %u moved or selected an attack", i);
+        const uint64_t pursuit = fdps_session_take_field_pursuit_work(session) / 1000;
+        const unsigned expected = original_us[i - 9];
+        /* 邻格耗时为估算值。两次追击总误差须小于一次清图（720 格约 470 微秒）。 */
+        if (!score || fdps_session_take_field_pursuit_work(session) ||
+            pursuit + 470 <= expected || pursuit >= expected + 470)
+            return SDL_SetError("First-round pursuit %u: expected %u us, got %" PRIu64 " us", i, expected, pursuit);
+        fdps_session_cancel_route(session);
+        snapshot->actors[i].flags |= FDPS_SAVED_UNIT_ACTED;
+    }
+    /* 用交接记录复原已走完的槽位，最后一个敌人仍在读档时的起点。 */
+    SDL_memcpy(snapshot->actors, committed, 22 * sizeof(*committed));
+    for (unsigned i = 1; i < 22; ++i) snapshot->actors[i].flags |= FDPS_SAVED_UNIT_ACTED;
+    const fdps_saved_cell *path;
+    uint64_t work;
+    if (!fdps_session_begin_field_ai(session, 22, false, &work) ||
+        fdps_session_route_cells(session, &path) != 2 || SDL_memcmp(path, &committed[22].cell, sizeof(*path)))
+        return SDL_SetError("Last first-round pursuit missed its single southward step");
+    unsigned start = (unsigned)((work + fdps_session_take_field_pursuit_work(session)) / 1000);
+    fdps_field_view walk = {.mode = FDPS_FIELD_WALK, .camera_x = 264, .camera_y = 48,
+                            .walking = &snapshot->actors[22], .walking_cell = path[1], .substep = 1, .measured_raster = true};
+    fdps_opening_frame_time time = {759, 7, true};
+    fdps_opening_scene_restore_time(scene, time, 755, 757);
+    unsigned duration;
+    if (!fdps_opening_scene_draw_field_timed(scene, session, &walk, &time, last_enemy_walk_clock, &start,
+                                             &duration, pixels)) return false;
+    /* first-round-late-pursuit：前一单位交回到首次移动重绘约 61.39 ms，绘制约 23.39 ms。
+     * 从绘制第一个影子到最后一个小像，均已进入下一拍，步态只前进一次。 */
+    if (time.actor_steps != 8 || start < 61000 || start > 61800 || duration < 23000 || duration > 23800)
+        return SDL_SetError("Last enemy walk: start %u us, raster %u us, actor step %u", start, duration, time.actor_steps);
+    fdps_session_cancel_route(session);
+    SDL_memcpy(snapshot->actors, committed, sizeof(committed));
+    printf("First-round pursuit: 5 stationary units, last enemy starts at %u us with one pose change\n", start);
+    return true;
+}
+
 /* sub_2BEB0 @0x2bed0 → sub_2DCF0 @0x2deaf：恢复地形栏后连续绘制，沿用上次镜头的取时状态。 */
 static bool match_first_round_hud(fdps_disc *disc, const char *save, const char *directory) {
     enum { ACTOR_STEP = 0, CURSOR_Y = 1, CURSOR_STYLE = 2, CURSOR_X = 3, CAMERA_Y = 6, CAMERA_X = 7,
@@ -1457,7 +2722,7 @@ static bool match_first_round_hud(fdps_disc *disc, const char *save, const char 
     fdps_active_snapshot *snapshot = &session.active.snapshot;
     if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
         !(scene = fdps_opening_scene_create(disc)) || !fdps_media_load_program(disc, &program) ||
-        !read_reward_sample(directory, "END-ROUND", "-ACTORS", snapshot->actors, ACTORS * sizeof(snapshot->actors[0])) ||
+        !match_first_round_pursuit(&session, scene, directory, pixels) ||
         !read_reward_sample(directory, "00-START", "-WORLD", initial, sizeof(initial)) ||
         !read_reward_sample(directory, "00-START", "-TERRAIN", tile, sizeof(tile)) ||
         !read_vga_sample(directory, "last-focus", dac, pixels)) goto done;
@@ -1740,7 +3005,7 @@ static bool match_final_target_sequence(fdps_disc *disc, const char *save, const
     if (!frames || !begin_reference_target(&session, save, 29, &field) ||
         !(scene = fdps_opening_scene_create(disc)) || !fdps_media_load_program(disc, &program)) goto done;
     /* 光标显示时，每格都应提交，即使镜头本身没有移动。 */
-    const fdps_opening_view start = {&session.active, field.camera_x, field.camera_y, 216, 72};
+    const fdps_opening_view start = {&session.active, field.camera_x, field.camera_y, 216, 72, NULL};
     fdps_opening_motion focus = fdps_opening_focus_path(start, (fdps_saved_cell){12, 3});
     for (int x = 240; x <= 288; x += FDPS_TILE_PREVIEW_SIDE) {
         if (!fdps_opening_motion_next(&focus, true) || focus.view.cursor_x != x || focus.view.cursor_y != 72 ||
@@ -1836,9 +3101,9 @@ static bool match_march_reply(fdps_disc *disc, const char *save, const char *dir
         uint8_t pixels[VGA_W * VGA_H], expected[sizeof(pixels)], dac[VGA_PALETTE_SIZE], expected_dac[sizeof(dac)];
         ok = read_vga_sample(directory, replies[i].before, dac, pixels) &&
              read_vga_sample(directory, replies[i].after, expected_dac, expected) &&
-             fdps_opening_scene_common_dialogue(scene, replies[i].fragment, 0, NULL);
+             fdps_opening_scene_common_dialogue(scene, replies[i].fragment, 0, false, NULL);
         if (!ok) break;
-        fdps_opening_scene_draw_reply(scene, pixels);
+        fdps_opening_scene_draw_reply(scene, 150, pixels);
         const unsigned diff = different_indices(expected, pixels);
         if (diff || SDL_memcmp(dac, expected_dac, sizeof(dac)))
             ok = SDL_SetError("%s: %u VGA indices differ or the reply changed the palette", replies[i].after, diff);
@@ -1873,13 +3138,13 @@ static bool match_march_open(fdps_disc *disc, const char *save, const char *dire
         !read_reward_sample(directory, sample, "-BEGIN-TERRAIN", terrain, sizeof(terrain)) ||
         !read_reward_sample(directory, sample, "-CLOCK-READS", recording.ticks,
                             recording.count * sizeof(recording.ticks[0])) ||
-        !fdps_opening_scene_common_dialogue(scene, 490, 0, NULL) ||
+        !fdps_opening_scene_common_dialogue(scene, 490, 0, false, NULL) ||
         !read_vga_sample(directory, "march-background", dac, background)) goto done;
     const fdps_opening_view view = {state, (int)SDL_Swap32LE(before[7]), (int)SDL_Swap32LE(before[6]),
-                                   header->cursor.x * TILE, header->cursor.y * TILE};
+                                   header->cursor.x * TILE, header->cursor.y * TILE, NULL};
     const unsigned actor_steps = 25u * SDL_Swap32LE(terrain[2]) + SDL_Swap32LE(before[21]);
     const fdps_opening_frame_time time = {SDL_Swap32LE(before[39]), actor_steps, SDL_Swap32LE(terrain[0]) != 0};
-    if (!fdps_opening_scene_draw_resume(scene, state, time.clock, NULL, NULL, false, NULL, pixels)) goto done;
+    if (!fdps_opening_scene_draw_resume(scene, state, time.clock, NULL, NULL, FDPS_RESUME_MAP, NULL, pixels)) goto done;
     for (unsigned i = 0; i <= FDPS_MESSAGE_SLIDE_STEPS; ++i) {
         char name[24] = "march-question";
         if (i < FDPS_MESSAGE_SLIDE_STEPS) SDL_snprintf(name, sizeof(name), "march-open-%u", i);
@@ -1932,7 +3197,7 @@ static bool match_disc_close_clock(fdps_opening_scene *scene, const fdps_resume_
     const fdps_opening_frame_time time = {SDL_Swap32LE(before[39]), step, SDL_Swap32LE(terrain[0]) != 0};
     fdps_opening_scene_restore_time(scene, time, SDL_Swap32LE(terrain[1]), SDL_Swap32LE(before[20]));
     if (!fdps_opening_scene_draw_resume(scene, state, time.clock, read_recorded_field_clock, &recording,
-                                       false, NULL, pixels)) return false;
+                                       FDPS_RESUME_MAP, NULL, pixels)) return false;
     const fdps_opening_frame_time completed = fdps_opening_scene_tick(scene, SDL_Swap32LE(after[20]));
     const unsigned differences = different_indices(expected, pixels);
     if (differences || recording.used != recording.count || completed.actor_steps != step + advances ||
@@ -2137,21 +3402,21 @@ static bool match_final_victory_gate(fdps_disc *disc, fdps_active_snapshot *snap
     fdps_field_loot events[FDPS_SAVE_ACTOR_CAPACITY];
     if (fdps_session_field_loot(&session, events) != 1 || events[0].source != 18 ||
         events[0].kind != FDPS_FIELD_LOOT_VICTORY || events[0].value != -1 ||
-        fdps_session_commit_final_victory(&session, &events[0]))
+        fdps_session_commit_fallen_result(&session, &events[0]))
         return SDL_SetError("Final victory event must wait for removal of the target");
     SDL_ClearError();
     const unsigned slot = events[0].source;
     fdps_session_remove_field_fallen(&session, &slot, 1);
     if (fdps_session_field_outcome(&session) != FDPS_FIELD_UNRESOLVED ||
-        !fdps_session_commit_final_victory(&session, &events[0]) ||
+        !fdps_session_commit_fallen_result(&session, &events[0]) ||
         fdps_session_field_outcome(&session) != FDPS_FIELD_WON)
         return SDL_SetError("Original final victory gate differs");
     if (!read_reward_sample(directory, "LAST-STRIKE-RESULT", "-ACTORS", session.active.snapshot.actors,
                             snapshot->header.actor_count * sizeof(*snapshot->actors))) return false;
     if (fdps_save_unit_hp(target) || !(target->flags & FDPS_SAVED_UNIT_ABSENT))
         return SDL_SetError("Original final target survived the strike");
-    fdps_session_finish_final_enemies(&session);
-    if (!fdps_session_prepare_victory(&session, snapshot)) return false;
+    fdps_session_clear_enemy_hp(&session.active.snapshot);
+    if (!fdps_session_prepare_victory(&session, snapshot, NULL)) return false;
     const fdps_saved_unit *leader = &session.active.snapshot.actors[0];
     if (SDL_memcmp(snapshot->actors[0].learned_spells, leader->learned_spells, sizeof(leader->learned_spells)) ||
         fdps_save_unit_hp(&snapshot->roster[0]) != fdps_save_unit_max_hp(&snapshot->roster[0]))
@@ -2369,6 +3634,18 @@ static bool match_final_victory_raster(fdps_opening_scene *scene, fdps_opening_v
 
     /* sub_2CDA0 @0x2cda0 逐个绘制影子和小像。原版第 24 页的影子和前两个小像仍为旧相位。 */
     const unsigned crossing = LAYERS + ACTORS + FIRST_ACTORS;
+    for (unsigned pose = 0; pose < 3; ++pose) {
+        static const unsigned last_actor_us[] = {30753, 30557, 30745};
+        field_clock_recording held = {.count = LAYERS + 2 * ACTORS};
+        for (size_t i = 0; i < held.count; ++i) held.ticks[i] = SDL_Swap32LE(CLOCK);
+        const fdps_opening_frame_time fixed = {.clock = CLOCK, .actor_steps = 4 * pose};
+        fdps_opening_scene_restore_time(scene, fixed, CLOCK, CLOCK);
+        if (!fdps_opening_scene_draw_dialogue_timed(scene, view, CLOCK, 0, FDPS_OPENING_DIALOGUE_TEXT,
+                read_recorded_field_clock, &held, NULL, pixels) || held.used != held.count) return false;
+        if (held.raster_us[LAYERS] != 27493 || held.raster_us[held.count - 1] != last_actor_us[pose])
+            return SDL_SetError("WIN29 page 24 pose %u: first shadow %u us, last actor %u us",
+                                pose, held.raster_us[LAYERS], held.raster_us[held.count - 1]);
+    }
     field_clock_recording trace = {.count = LAYERS + 2 * ACTORS};
     for (size_t i = 0; i < trace.count; ++i)
         trace.ticks[i] = SDL_Swap32LE(CLOCK + (i >= crossing));
@@ -2448,7 +3725,7 @@ static bool match_final_victory_script(fdps_disc *disc, const char *save, const 
     uint32_t win;
     if (!read_reward_sample(directory, "ORIGINAL-WIN-RESULT", "", &win, sizeof(win)) || SDL_Swap32LE(win) != 2 ||
         !match_final_victory_gate(disc, &snapshot, directory)) return false;
-    fdps_opening *script = fdps_opening_begin_victory(disc, &snapshot, 144, 48);
+    fdps_opening *script = fdps_opening_begin_victory(disc, &snapshot, 144, 48, false);
     if (!script) return false;
     fdps_opening_scene *scene = fdps_opening_scene_create(disc);
     unsigned map = 0, cut = 0, track = 0, flashes = 0, pages = 0;
@@ -2861,7 +4138,7 @@ static bool match_defeat_prelude(fdps_disc *disc, const char *save, const char *
             const fdps_field_view field = {.mode = clocks[2] ? FDPS_FIELD_PHASE_CURSOR : FDPS_FIELD_PHASE,
                 .camera_x = (int)clocks[7], .camera_y = (int)clocks[6],
                 .cursor_x = (int)clocks[3], .cursor_y = (int)clocks[1]};
-            const fdps_opening_view view = {&session.active, field.camera_x, field.camera_y, field.cursor_x, field.cursor_y};
+            const fdps_opening_view view = {&session.active, field.camera_x, field.camera_y, field.cursor_x, field.cursor_y, NULL};
             const fdps_saved_unit *actor = &snapshot->actors[2];
             const int x = FDPS_TILE_PREVIEW_SIDE * actor->cell.x - field.camera_x;
             const int y = FDPS_TILE_PREVIEW_SIDE * actor->cell.y - field.camera_y;
@@ -3030,8 +4307,8 @@ static bool match_loot_presentation(fdps_disc *disc, const char *save, const cha
     const unsigned value = (unsigned)drop[1] | (unsigned)drop[2] << 8;
     const fdps_text_values values = {.common = {{.fragment = 201u + value, .present = item}},
                                      .decimal_glyphs = &digits, .number = (int32_t)value};
-    if (!fdps_opening_scene_common_dialogue(scene, item ? 486 : 489, snapshot->actors[0].icon_id, &values)) goto done;
-    const fdps_opening_view view = {&session.active, (int)SDL_Swap32LE(camera_x), (int)SDL_Swap32LE(camera_y), 0, 0};
+    if (!fdps_opening_scene_common_dialogue(scene, item ? 486 : 489, snapshot->actors[0].icon_id, false, &values)) goto done;
+    const fdps_opening_view view = {&session.active, (int)SDL_Swap32LE(camera_x), (int)SDL_Swap32LE(camera_y), 0, 0, NULL};
     unsigned best = sizeof(pixels);
     /* 原版第一帧的箭头计时器为零，图块和单位沿用进入掉落演出前的相位。 */
     for (unsigned tile = 0; tile < 2 && !ok; ++tile) {
@@ -3315,6 +4592,74 @@ done:
     return ok;
 }
 
+static bool match_map02_player_arrival(fdps_disc *disc, const char *save) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    fdps_field_event_action event;
+    bool restored_hp, ok = false;
+    unsigned chest_actor;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK)
+        goto done;
+
+    /* sub_2D2D0 @0x2d2d0 只检查进入的格。领队的起点也是伏兵格，原地待机不会分派。 */
+    if (!fdps_session_move_cursor(&session, -1, 0) || !fdps_session_begin_field_route(&session) ||
+        fdps_session_route_cells(&session, NULL) != 1 || !fdps_session_field_walk_event(&session, &event) ||
+        event.code != FDPS_FIELD_EVENT_DONE || !fdps_session_commit_player_field_wait(&session, &restored_hp, &chest_actor) ||
+        chest_actor || !fdps_session_begin_field_landing(&session, 0, event.code, &event) ||
+        event.code != FDPS_FIELD_EVENT_DONE || snapshot->terrain_state[16] || snapshot->header.actor_count != 5) {
+        SDL_SetError("MAP02 waiting in place triggered the original movement event");
+        goto done;
+    }
+
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK ||
+        !fdps_session_move_cursor(&session, -1, 0) || !fdps_session_begin_field_route(&session) ||
+        !fdps_session_move_cursor(&session, -2, 0) || !fdps_session_field_walk_event(&session, &event)) goto done;
+    const fdps_saved_cell *cells;
+    if (fdps_session_route_cells(&session, &cells) != 3 || cells[0].x != 23 || cells[1].x != 24 ||
+        cells[2].x != 25 || cells[0].y != 16 || cells[1].y != 16 || cells[2].y != 16 ||
+        event.code != FDPS_FIELD_EVENT_ARRIVAL_REINFORCEMENT || snapshot->terrain_state[16] ||
+        snapshot->header.actor_count != 5) {
+        SDL_SetError("MAP02 did not queue the event in the middle of the uncommitted route");
+        goto done;
+    }
+    fdps_session_cancel_route(&session);
+    if (!fdps_session_field_walk_event(&session, &event) || event.code != FDPS_FIELD_EVENT_DONE ||
+        snapshot->actors[0].cell.x != 25 || snapshot->actors[0].cell.y != 16 ||
+        (snapshot->actors[0].flags & FDPS_SAVED_UNIT_ACTED) || snapshot->terrain_state[16] || snapshot->header.actor_count != 5) {
+        SDL_SetError("Canceled MAP02 route changed the player or the reinforcement state");
+        goto done;
+    }
+
+    if (!fdps_session_begin_field_route(&session) || !fdps_session_move_cursor(&session, -2, 0) ||
+        !fdps_session_field_walk_event(&session, &event) ||
+        !fdps_session_commit_player_field_wait(&session, &restored_hp, &chest_actor) || chest_actor ||
+        snapshot->actors[0].cell.x != 23 || snapshot->actors[0].cell.y != 16 || snapshot->terrain_state[16] ||
+        !(snapshot->actors[0].flags & FDPS_SAVED_UNIT_ACTED) ||
+        !fdps_session_begin_field_landing(&session, 0, event.code, &event) ||
+        event.code != FDPS_FIELD_EVENT_ARRIVAL_REINFORCEMENT || event.fragment != 18 || event.group != 1 ||
+        !snapshot->terrain_state[16] || snapshot->header.actor_count != 5 ||
+        !fdps_session_continue_field_event(&session, &event) || snapshot->header.actor_count != 10) {
+        SDL_SetError("MAP02 player wait must start the ambush before reinforcing at the last dialogue acknowledgement");
+        goto done;
+    }
+
+    if (!fdps_session_move_cursor(&session, 1, 2) || !fdps_session_begin_field_route(&session) ||
+        !fdps_session_move_cursor(&session, 1, 0) || !fdps_session_field_walk_event(&session, &event) ||
+        event.code != FDPS_FIELD_EVENT_ARRIVAL_REINFORCEMENT ||
+        !fdps_session_commit_player_field_wait(&session, &restored_hp, &chest_actor) || chest_actor ||
+        !fdps_session_begin_field_landing(&session, 1, event.code, &event) || event.fragment || event.group ||
+        snapshot->terrain_state[16] != 1 || snapshot->header.actor_count != 10 ||
+        snapshot->header.turn != 3) {
+        SDL_SetError("A second committed player move repeated the MAP02 ambush");
+        goto done;
+    }
+    puts("Original MAP02 player arrival: intermediate cell, canceled route, stationary wait and one-shot reinforcements checked");
+    ok = true;
+done:
+    fdps_session_close(&session);
+    return ok;
+}
+
 static bool match_arrival_layer_work(fdps_opening_scene *scene, const fdps_session *session) {
     /* 原版事件 47 actor-raster-timing 的两层地图时间，从各层入口读至第一个影子。 */
     static const struct { int x, y; unsigned background_us, map_us; } samples[] = {
@@ -3465,15 +4810,15 @@ static bool match_arrival_confirmation(fdps_opening_scene *scene, const fdps_ses
     const fdps_resume_state *state = &session->active;
     if (state->snapshot.header.actor_count != ACTORS || state->layer_count != LAYERS)
         return SDL_SetError("Unexpected original arrival confirmation actors or layers");
-    const fdps_opening_view view = {state, 120, 72, 144, 144};
+    const fdps_opening_view view = {state, 120, 72, 144, 144, NULL};
     fdps_media_program program;
     if (!fdps_media_load_program(session->disc, &program) ||
-        !fdps_opening_scene_common_dialogue(scene, 490, 0, NULL)) return false;
+        !fdps_opening_scene_common_dialogue(scene, 490, 0, false, NULL)) return false;
     for (size_t i = 0; i < SDL_arraysize(cases); ++i) {
         uint8_t background[VGA_W * VGA_H], pixels[sizeof(background)], expected[sizeof(background)];
         uint8_t dac[VGA_PALETTE_SIZE], original_dac[sizeof(dac)];
         const fdps_opening_frame_time frame = {.clock = cases[i].clock, .actor_steps = cases[i].actor_steps};
-        if (!fdps_opening_scene_draw_resume(scene, state, frame.clock, NULL, NULL, false, NULL, background) ||
+        if (!fdps_opening_scene_draw_resume(scene, state, frame.clock, NULL, NULL, FDPS_RESUME_MAP, NULL, background) ||
             !fdps_opening_scene_slide_message(scene, background, FDPS_MESSAGE_SLIDE_STEPS, pixels) ||
             !fdps_opening_scene_open_confirmation(scene, background, pixels) ||
             !read_vga_sample(directory, cases[i].sample, original_dac, expected)) return false;
@@ -3653,6 +4998,53 @@ done:
     return ok;
 }
 
+static bool match_stage28_mode10(fdps_session *session) {
+    fdps_saved_unit *actors = session->active.snapshot.actors;
+    fdps_field_event_action arrival;
+    fdps_field_cure item;
+    const fdps_saved_cell *path;
+    for (unsigned slot = 90; slot <= 91; ++slot) {
+        const unsigned x = actors[slot].cell.x;
+        const fdps_saved_unit original = actors[slot];
+        /* sub_13040 后无直线目标，sub_126B0 选队长 (5,19)，两格向南。 */
+        if (!fdps_session_begin_field_ai(session, slot, false, NULL) ||
+            fdps_session_route_cells(session, &path) != 3 ||
+            path[0].x != x || path[0].y != 5 || path[1].x != x || path[1].y != 4 ||
+            fdps_session_field_cure(session, &item) || fdps_session_target_count(session) ||
+            !fdps_session_commit_field_ai_wait(session, &arrival) ||
+            actors[slot].cell.x != x || actors[slot].cell.y != 5 || !(actors[slot].flags & FDPS_SAVED_UNIT_ACTED))
+            return SDL_SetError("MAP28 mode 10 did not pursue from slot %u", slot);
+        actors[slot] = original;
+    }
+
+    /* 同一张原版图与队伍，把前两名队员放入 199 号道具的射线内。 */
+    actors[0].cell = (fdps_saved_cell){10, 4};
+    actors[1].cell = (fdps_saved_cell){10, 5};
+    session->field_random_state = UINT32_C(0x12345678);
+    unsigned amounts[FDPS_SAVE_ACTOR_CAPACITY];
+    const fdps_saved_item retained = actors[90].items[0];
+    if (!fdps_session_begin_field_ai(session, 90, false, NULL) || !fdps_session_field_cure(session, &item) ||
+        item.id != 199 || item.kind != FDPS_FIELD_RAY_DAMAGE || item.count != 2 || item.targets[0] != 0 || item.targets[1] != 1 ||
+        item.ray_end.x != 10 || item.ray_end.y != 17 ||
+        !fdps_session_apply_damage_item(session, amounts) || !fdps_session_settle_damage_item(session) ||
+        !fdps_session_commit_field_cure(session) || !session->field_ai_after_item ||
+        (actors[90].flags & FDPS_SAVED_UNIT_ACTED) || actors[90].items[0].id != retained.id ||
+        actors[90].items[0].flags != retained.flags)
+        return SDL_SetError("MAP28 mode 10 did not commit the reusable ray before its next action");
+    const fdps_saved_unit *attacker, *defender;
+    /* sub_28460 两次取数后，sub_12230 从原地选刚受伤的队员 1。 */
+    if (session->field_random_state != UINT32_C(0x6f47bdb6) || amounts[0] != 278 || amounts[1] != 296 ||
+        fdps_save_unit_hp(&actors[0]) != 593 || fdps_save_unit_hp(&actors[1]) != 287 ||
+        !fdps_session_continue_field_ai(session, NULL) || session->field_ai_after_item ||
+        fdps_session_field_cure(session, &item) || !fdps_session_target_pair(session, &attacker, &defender) ||
+        attacker != &actors[90] || defender != &actors[1] ||
+        fdps_session_route_cells(session, &path) != 1 || path[0].x != 10 || path[0].y != 3)
+        return SDL_SetError("MAP28 mode 10 did not select its physical follow-up from the post-ray state");
+    fdps_session_cancel_route(session);
+    puts("Original MAP28 mode 10: two real pursuit routes, reusable multi-target ray, and same-unit physical follow-up.");
+    return true;
+}
+
 static bool match_strategy_march_arrival(fdps_disc *disc, const char *save, const char *directory, int code) {
     fdps_session session = {.disc = disc};
     bool ok = false;
@@ -3707,6 +5099,7 @@ static bool match_strategy_march_arrival(fdps_disc *disc, const char *save, cons
     }
     printf("Original MAP%02u event %d: %u strategy bytes changed, %zu actor bytes and 32 state bytes exact\n",
            snapshot->header.stage, code, changed, size);
+    if (code == 46 && !match_stage28_mode10(&session)) goto done;
     ok = true;
 done:
     fdps_session_close(&session);
@@ -3726,7 +5119,7 @@ static bool match_landing_refusal(fdps_session *session, unsigned mover, unsigne
                             sizeof(snapshot->header.funds_le))) return false;
     const uint32_t funds = fdps_session_funds(session);
     fdps_field_event_action action;
-    if (!fdps_session_begin_field_landing(session, mover, &action)) return false;
+    if (!fdps_session_begin_field_landing(session, mover, FDPS_FIELD_EVENT_DONE, &action)) return false;
     unsigned choices = 0, last_fragment = 0;
     while (action.landing) {
         if (action.fragment) last_fragment = action.fragment;
@@ -3738,7 +5131,7 @@ static bool match_landing_refusal(fdps_session *session, unsigned mover, unsigne
     }
     if (choices != 1 || last_fragment != refused_fragment || fdps_session_funds(session) != funds ||
         snapshot->terrain_state[latch] != 1 ||
-        !fdps_session_begin_field_landing(session, mover, &action) || action.landing)
+        !fdps_session_begin_field_landing(session, mover, FDPS_FIELD_EVENT_DONE, &action) || action.landing)
         return SDL_SetError("Incorrect landing refusal or repeated event");
     size_t compared = 0;
     return match_turn_event_actors(directory, "EVENT-BEFORE", snapshot, count, count, &compared);
@@ -3787,7 +5180,7 @@ static bool match_landing_event(fdps_disc *disc, const char *save, const char *d
     if (manual) {
         if (!fdps_session_commit_field_wait(&session, &rested) ||
             !match_turn_event_actors(directory, "EVENT-BEFORE", snapshot, before_count, before_count, &compared) ||
-            !fdps_session_begin_field_landing(&session, mover, &action)) goto done;
+            !fdps_session_begin_field_landing(&session, mover, FDPS_FIELD_EVENT_DONE, &action)) goto done;
     } else if (!fdps_session_commit_field_march(&session, &action)) goto done;
     if ((unsigned)action.code != code || !action.landing ||
         !(action.fragment || action.focus_frames) || !!action.actor_after == manual) {
@@ -3821,6 +5214,123 @@ done:
     return ok;
 }
 
+static bool march_party_to_cell(fdps_session *session, fdps_saved_cell destination) {
+    const fdps_active_snapshot *snapshot = &session->active.snapshot;
+    for (unsigned i = 0; i < snapshot->header.actor_count; ++i) {
+        if (!fdps_session_field_actor_ready(session, i, FDPS_PLAYER_SIDE) || snapshot->actors[i].flags & 4u)
+            continue;
+        if (!fdps_session_begin_field_march(session, i, destination, NULL)) return false;
+        const fdps_saved_cell *path;
+        if (fdps_session_route_cells(session, &path) > 1) {
+            const uint8_t facing = path[0].x != path[1].x ? (path[0].x > path[1].x ? 3 : 1) :
+                                                           (path[0].y > path[1].y ? 0 : 2);
+            fdps_session_face_route_actor(session, facing);
+        }
+        fdps_field_event_action moved;
+        if (!fdps_session_commit_field_march(session, &moved) || moved.code != FDPS_FIELD_EVENT_DONE) return false;
+    }
+    return true;
+}
+
+/* sub_3A710 @0x3a710 在对白 27 前写败北，在对白 35 关闭后才写胜利。 */
+static bool match_stage7_results(const char *file) {
+    fdps_session session = {0};
+    fdps_active_snapshot *battle = &session.active.snapshot;
+    if (!fdps_save_load_active(file, battle) || battle->header.stage != 7 ||
+        battle->header.turn != 4 || battle->header.actor_count != 20) return SDL_SetError("Expected MAP07 turn 4");
+    const fdps_active_snapshot initial = *battle;
+    const uint8_t rescued_counts[] = {0, 1, 255};
+    for (unsigned turn = 3; turn <= 4; ++turn)
+        for (unsigned gone = 0; gone < 64; ++gone)
+            for (unsigned n = 0; n < SDL_arraysize(rescued_counts); ++n)
+                for (unsigned prior = 0; prior < 3; ++prior) {
+                    *battle = initial;
+                    battle->header.turn = (uint8_t)turn;
+                    battle->terrain_state[17] = rescued_counts[n];
+                    const unsigned slots[] = {15, 16, 17, 18, 0, 19};
+                    for (unsigned i = 0; i < SDL_arraysize(slots); ++i) {
+                        fdps_saved_unit *unit = &battle->actors[slots[i]];
+                        unit->flags = (uint8_t)((unit->flags & ~FDPS_SAVED_UNIT_ABSENT) | ((gone >> i) & 1u));
+                    }
+                    const fdps_active_snapshot before = *battle;
+                    session.field_event_defeat = prior == 1;
+                    session.field_victory = prior == 2;
+                    session.victory_dialogue = (fdps_field_story){0};
+                    bool failed = prior == 1 || (gone & 16) || (turn >= 4 && (gone & 32));
+                    const bool last = (gone & 15) == 15;
+                    const bool farewell = last && rescued_counts[n];
+                    if (last && !farewell) failed = true;
+                    const bool won = prior == 2 && !failed;
+                    const fdps_field_outcome expected = last ? (farewell ? FDPS_FIELD_VICTORY_DIALOGUE : FDPS_FIELD_ALLY_FALLEN) :
+                        failed ? FDPS_FIELD_DEFEATED_BY_EVENT : won ? FDPS_FIELD_WON : FDPS_FIELD_UNRESOLVED;
+                    uint8_t fragment;
+                    fdps_field_outcome result;
+                    if (fdps_session_query_field_outcome(&session, &fragment) != expected ||
+                        session.field_event_defeat != (prior == 1) || session.field_victory != (prior == 2) ||
+                        !fdps_session_check_field_outcome(&session, &result, &fragment) || result != expected ||
+                        fragment != (last ? (farewell ? 35 : 27) : 0) ||
+                        session.field_event_defeat != failed || session.field_victory != won ||
+                        (farewell && (!fdps_session_finish_victory_dialogue(&session, 35) || session.field_event_defeat ||
+                                      !session.field_victory || fdps_session_field_outcome(&session) != FDPS_FIELD_WON)) ||
+                        SDL_memcmp(battle, &before, sizeof(before)))
+                        return SDL_SetError("Stage 7 result: turn %u, absent mask %u, rescued %u, prior %u",
+                                            turn, gone, rescued_counts[n], prior);
+                }
+    puts("Stage 7: 1152 rescue outcomes, dialogue latches and unchanged snapshots match");
+    return true;
+}
+
+/* sub_37600 @0x37600 先计数再对话，在赠礼对白返回之后写入物品并让最后一名友军撤离。 */
+static bool match_rescue_departure(fdps_disc *disc, const char *save, const char *directory) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    bool ok = false;
+    if (!fdps_session_begin_load(&session, save, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK)
+        goto done;
+    if (snapshot->header.stage != 7 || snapshot->header.turn != 3 || snapshot->header.actor_count != 20 ||
+        snapshot->terrain_state[17] != 3 || snapshot->actors[19].character_id != 2) {
+        SDL_SetError("Expected original MAP07 last rescue fixture");
+        goto done;
+    }
+    uint8_t expected_state[sizeof(snapshot->terrain_state)];
+    SDL_memcpy(expected_state, snapshot->terrain_state, sizeof(expected_state));
+    expected_state[17] = 4;
+    if (!march_party_to_cell(&session, (fdps_saved_cell){6, 4}) ||
+        !fdps_session_begin_field_ai(&session, 15, false, NULL)) goto done;
+    const fdps_saved_cell *path;
+    if (fdps_session_route_cells(&session, &path) != 2 || path[0].x != 23 || path[0].y != 5 ||
+        path[1].x != 23 || path[1].y != 6) {
+        SDL_SetError("Fourth MAP07 ally did not march to the exit");
+        goto done;
+    }
+    fdps_session_face_route_actor(&session, 2);
+    fdps_field_event_action action;
+    const fdps_saved_item *gift = &snapshot->actors[19].items[2];
+    if (!fdps_session_commit_field_ai_wait(&session, &action) || (unsigned)action.code != 13 ||
+        action.fragment != 28 || SDL_memcmp(expected_state, snapshot->terrain_state, sizeof(expected_state)) ||
+        !fdps_session_continue_field_event(&session, &action) || action.fragment != 32 ||
+        snapshot->actors[15].flags != FDPS_SAVED_UNIT_ACTED || gift->flags != FDPS_SAVED_ITEM_EMPTY ||
+        !fdps_session_continue_field_event(&session, &action) || action.fragment ||
+        snapshot->actors[15].flags != FDPS_SAVED_UNIT_ABSENT || gift->flags || gift->id != 221) {
+        SDL_SetError("MAP07 last rescuer or gift diverged before the objective dialogue");
+        goto done;
+    }
+    size_t compared = 0;
+    uint8_t fragment;
+    fdps_field_outcome outcome;
+    if (!match_turn_event_actors(directory, "RESCUE", snapshot, 20, 20, &compared) ||
+        !fdps_session_check_field_outcome(&session, &outcome, &fragment) ||
+        outcome != FDPS_FIELD_VICTORY_DIALOGUE || fragment != 35 || session.field_victory || session.field_event_defeat ||
+        fdps_session_finish_victory_dialogue(&session, 32) || session.field_victory ||
+        !fdps_session_finish_victory_dialogue(&session, 35) || fdps_session_field_outcome(&session) != FDPS_FIELD_WON)
+        goto done;
+    printf("Original MAP07 last rescue: fragments 28, 32 and 35, item 221, %zu actor bytes match\n", compared);
+    ok = true;
+done:
+    fdps_session_close(&session);
+    return ok;
+}
+
 static bool match_map07_arrival(fdps_disc *disc, const char *save, const char *directory, unsigned code) {
     fdps_session session = {.disc = disc};
     fdps_opening_scene *scene = NULL;
@@ -3845,19 +5355,7 @@ static bool match_map07_arrival(fdps_disc *disc, const char *save, const char *d
         if (!read_reward_sample(directory, "MAP07-ARRIVAL-EMPTY-CELL", "-TO-CURSOR", cursor, sizeof(cursor))) goto done;
         const fdps_saved_cell destination = {(uint8_t)(SDL_Swap32LE(cursor[2]) / FDPS_TILE_PREVIEW_SIDE),
                                              (uint8_t)(SDL_Swap32LE(cursor[0]) / FDPS_TILE_PREVIEW_SIDE)};
-        for (unsigned i = 0; i < count; ++i) {
-            if (!fdps_session_field_actor_ready(&session, i, FDPS_PLAYER_SIDE) || snapshot->actors[i].flags & 4u)
-                continue;
-            if (!fdps_session_begin_field_march(&session, i, destination, NULL)) goto done;
-            const fdps_saved_cell *path;
-            if (fdps_session_route_cells(&session, &path) > 1) {
-                const uint8_t facing = path[0].x != path[1].x ? (path[0].x > path[1].x ? 3 : 1) :
-                                                               (path[0].y > path[1].y ? 0 : 2);
-                fdps_session_face_route_actor(&session, facing);
-            }
-            fdps_field_event_action moved;
-            if (!fdps_session_commit_field_march(&session, &moved) || moved.code != FDPS_FIELD_EVENT_DONE) goto done;
-        }
+        if (!march_party_to_cell(&session, destination)) goto done;
     }
     if (!(march ? fdps_session_begin_field_march(&session, mover, goal, NULL) :
                   fdps_session_begin_field_ai(&session, mover, false, NULL))) goto done;
@@ -3882,7 +5380,7 @@ static bool match_map07_arrival(fdps_disc *disc, const char *save, const char *d
     if (!match_turn_event_actors(directory, "EVENT-BEFORE", snapshot, count, count, &compared)) goto done;
     const int tile = FDPS_TILE_PREVIEW_SIDE;
     const fdps_opening_view view = {&session.active, tile * snapshot->header.camera.x,
-                                   tile * snapshot->header.camera.y, tile * goal.x, tile * goal.y};
+                                   tile * snapshot->header.camera.y, tile * goal.x, tile * goal.y, NULL};
     scene = fdps_opening_scene_create(disc);
     script = march ? fdps_opening_begin_field_script(disc, &session.active, view, action.script) :
                      fdps_opening_begin_field_dialogue(view, action.fragment);
@@ -4120,7 +5618,8 @@ static bool match_turn_event(fdps_disc *disc, const char *save, const char *dire
         SDL_SetError("Unexpected saved actor count for turn event %s", code);
         goto done;
     }
-    if (cases[i].event == FDPS_FIELD_EVENT_REINFORCE_CHAIN && !match_map02_march_arrival(&session, directory))
+    if (cases[i].event == FDPS_FIELD_EVENT_REINFORCE_CHAIN &&
+        (!match_map02_march_arrival(&session, directory) || !match_map02_player_arrival(disc, save)))
         goto done;
     /* 在原版调用点取数，保留此前本回合的实际行动结果。 */
     snapshot->header.turn = (uint8_t)cases[i].turn;
@@ -4255,7 +5754,7 @@ static bool match_turn_event(fdps_disc *disc, const char *save, const char *dire
             goto done;
         }
         const fdps_opening_view view = {&session.active, header.camera.x * TILE, header.camera.y * TILE,
-                                        header.cursor.x * TILE, header.cursor.y * TILE};
+                                        header.cursor.x * TILE, header.cursor.y * TILE, NULL};
         dialogue = event.script ? fdps_opening_begin_field_script(disc, &session.active, view, event.script) :
                                   fdps_opening_begin_field_dialogue(view, fragment);
         if (!scene) scene = fdps_opening_scene_create(disc);
@@ -4537,6 +6036,50 @@ static bool match_village_trades(const fdps_disc *disc, const char *directory) {
     return true;
 }
 
+/* 按营业清单的实际读取入口导出顺序、类别与售价，由独立归档解码器逐项对照。 */
+static bool print_village_stock(const fdps_disc *disc) {
+    for (unsigned stage = 0; stage < 30; ++stage) {
+        for (unsigned group = 0; group < FDPS_SHOP_COUNT; ++group) {
+            fdps_village_stock stock;
+            if (!fdps_resume_read_village_stock(disc, stage, group, &stock)) return false;
+            printf("%u %u", stage, group);
+            for (unsigned i = 0; i < stock.count; ++i)
+                printf(" %u/%u/%u", (unsigned)stock.ids[i], (unsigned)stock.items[i].type, (unsigned)stock.items[i].price);
+            putchar('\n');
+        }
+    }
+    return true;
+}
+
+/* sub_31210 @0x31210 进入村庄，sub_1FF60 @0x1ff60 按各店片段中的 0xfffd 等待翻页。 */
+static bool match_village_talk(const fdps_disc *disc) {
+    fdps_opening_scene *scene = fdps_opening_scene_create(disc);
+    uint8_t pixels[VGA_W * VGA_H];
+    unsigned fragments = 0, pages = 0;
+    bool ok = scene && fdps_opening_scene_load_village(scene);
+    for (unsigned stage = 0; ok && stage < FDPS_CAMPAIGN_STAGE_COUNT; ++stage) {
+        if (fdps_session_chapter_entry(stage, true) != FDPS_CHAPTER_VILLAGE) continue;
+        for (unsigned group = 0; ok && group <= FDPS_VILLAGE_TAVERN; ++group) {
+            ok = fdps_opening_scene_shop_talk(scene, stage, group);
+            if (!ok) break;
+            ++fragments;
+            fdps_opening_page_result page = FDPS_OPENING_PAGE_ERROR;
+            while (ok && (page = fdps_opening_scene_next_shop_page(scene)) == FDPS_OPENING_PAGE_READY) {
+                SDL_zeroa(pixels);
+                ok = fdps_opening_scene_draw_shop_page(scene, pages, pixels);
+                ++pages;
+            }
+            ok = ok && page == FDPS_OPENING_PAGE_DONE;
+        }
+    }
+    fdps_opening_scene_close(scene);
+    if (!ok) return false;
+    if (fragments != 110 || pages != 169)
+        return SDL_SetError("Original village talk: expected 110 fragments and 169 pages, got %u and %u", fragments, pages);
+    printf("Original village talk: %u fragments and %u pages render across all 22 village chapters\n", fragments, pages);
+    return true;
+}
+
 static bool match_village_services(const fdps_disc *disc, const char *directory) {
     static const char *const names[] = {"SALE", "TRANSFER", "WEAPON"};
     static const int prices[] = {22, 0, 75};
@@ -4586,7 +6129,43 @@ static bool match_village_services(const fdps_disc *disc, const char *directory)
         printf("Original village %s: %zu roster bytes and balance %u exact\n",
                names[i], sizeof(after), (unsigned)fdps_session_village_funds(&party));
     }
-    return true;
+    /* sub_33B80 @0x33dd9 对零差价走退款分支；原价 750 的防具可与原价 1000 的防具等价换购。 */
+    fdps_active_snapshot even = party;
+    for (unsigned slot = 0; slot < FDPS_SAVED_ITEM_SLOTS; ++slot)
+        even.roster[0].items[slot] = (fdps_saved_item){.id = 180};
+    even.roster[0].items[1] = (fdps_saved_item){.flags = FDPS_SAVED_ITEM_EQUIPPED, .id = 120};
+    SDL_zeroa(even.header.funds_le);
+    int even_price;
+    const fdps_active_snapshot before_exchange = even;
+    if (fdps_session_village_trade(disc, &even, 0, 118, false, true, false, &even_price) != FDPS_VILLAGE_TRADE_READY ||
+        even_price || SDL_memcmp(&even, &before_exchange, sizeof(even)) ||
+        fdps_session_village_trade(disc, &even, 0, 118, false, false, true, &even_price) != FDPS_VILLAGE_TRADE_FULL ||
+        SDL_memcmp(&even, &before_exchange, sizeof(even)) ||
+        fdps_session_village_trade(disc, &even, 0, 118, false, true, true, &even_price) != FDPS_VILLAGE_TRADE_READY ||
+        even_price || fdps_session_village_funds(&even) || even.roster[0].items[7].id != 118 ||
+        even.roster[0].items[7].flags != FDPS_SAVED_ITEM_EQUIPPED)
+        return SDL_SetError("Full-bag even exchange at zero funds differs from sub_33B80");
+    for (unsigned slot = 0; slot < 7; ++slot)
+        if (even.roster[0].items[slot].id != 180 || even.roster[0].items[slot].flags)
+            return SDL_SetError("Even exchange changed the remaining inventory");
+    even.roster[0].items[7].flags = FDPS_SAVED_ITEM_EMPTY;
+    even.header.funds_le[0] = 30;
+    if (fdps_session_village_trade(disc, &even, 0, 180, false, false, true, &even_price) != FDPS_VILLAGE_TRADE_READY ||
+        even_price != 30 || fdps_session_village_funds(&even) || even.roster[0].items[7].id != 180 ||
+        even.roster[0].items[7].flags)
+        return SDL_SetError("Spending the exact balance did not complete the purchase");
+    /* sub_36AF0 对满栏者继续扫描，也在第 23 关起跳过名册下标 3。 */
+    for (unsigned stage = 22; stage <= 23; ++stage) {
+        fdps_active_snapshot gift = {.header = {.stage = (uint8_t)stage, .roster_count = 5}};
+        for (unsigned member = 1; member < 5; ++member)
+            gift.roster[member].items[2] = (fdps_saved_item){.flags = FDPS_SAVED_ITEM_EMPTY, .id = 17};
+        fdps_active_snapshot expected = gift;
+        for (unsigned member = 1; member < 5; ++member)
+            if (member != 3 || stage == 22) expected.roster[member].items[2] = (fdps_saved_item){.id = 180};
+        if (!fdps_session_village_gift(&gift, 180, 23, 3) || SDL_memcmp(&gift, &expected, sizeof(gift)))
+            return SDL_SetError("Original village gift changed an ineligible slot at stage %u", stage);
+    }
+    return match_village_talk(disc);
 }
 
 static bool match_player_spell(fdps_disc *disc, const char *file, const char *directory, bool field_capture) {
@@ -4714,6 +6293,21 @@ done:
     return ok;
 }
 
+/* sub_345A0 @0x345a0 完成后的原版酒馆槽包含转职等级、六项成长和实际消耗的道具。 */
+static bool match_church_rank_slots(fdps_disc *disc, const char *input_path, const char *saved_path) {
+    fdps_manual_slot input, saved;
+    if (!fdps_save_load_manual(input_path, 3, &input) || !fdps_save_load_manual(saved_path, 1, &saved)) return false;
+    if (input.header.roster_count != 1 || SDL_memcmp(&input.header, &saved.header, sizeof(saved.header)) != 0)
+        return SDL_SetError("Original church slot headers differ");
+    fdps_saved_unit promoted;
+    if (!fdps_resume_project_church_rank(disc, &input.roster[0], &promoted)) return false;
+    if (SDL_memcmp(&promoted, &saved.roster[0], sizeof(promoted)) != 0)
+        return SDL_SetError("Church promotion differs from original slot 1 in %s", saved_path);
+    printf("Original church slot 1: level %u, class %u, icon %u, %zu unit bytes exact\n",
+           (unsigned)promoted.level, (unsigned)promoted.class_id, (unsigned)promoted.icon_id, sizeof(promoted));
+    return true;
+}
+
 static bool match_church(fdps_disc *disc, const char *directory) {
     fdps_active_snapshot party = {.header.roster_count = 2};
     fdps_saved_unit revived[2], promoted[2];
@@ -4739,6 +6333,1353 @@ static bool match_church(fdps_disc *disc, const char *directory) {
     return true;
 }
 
+typedef struct {
+    unsigned map, fragment, pages;
+} expected_dialogue;
+
+static bool check_script_pages_with_actions(fdps_opening *script, fdps_opening_scene *scene, const expected_dialogue *expected,
+                                            size_t count, unsigned room, fdps_session *owner) {
+    const bool check_turns = owner && owner->active.snapshot.header.stage == 27;
+    unsigned turn_frames = 0;
+    size_t dialogues = 0;
+    for (unsigned i = 0; i < 20000; ++i) {
+        fdps_opening_step step;
+        if (!fdps_opening_next(script, &step)) return false;
+        if (step.kind == FDPS_OPENING_FINISHED) {
+            if (check_turns && turn_frames != 50)
+                return SDL_SetError("ICON28 script composed %u of 50 turning frames", turn_frames);
+            return dialogues == count || SDL_SetError("Script ended after %zu of %zu dialogue fragments", dialogues, count);
+        }
+        if (step.kind == FDPS_OPENING_ITEM) {
+            fdps_opening_step pending;
+            if (!owner || !fdps_opening_next(script, &pending) || pending.kind != FDPS_OPENING_ITEM ||
+                !fdps_opening_resolve_item(script, owner) || fdps_opening_resolve_item(script, owner)) return false;
+        }
+        if (check_turns && step.kind == FDPS_OPENING_FRAME &&
+            (step.script_offset == 0x99 || step.script_offset == 0xae)) {
+            /* ICON28 从 @0x221a8 到 @0x2bee4 实测 25.14–25.42 ms，扣除回扫前约 260 µs。 */
+            const fdps_opening_view view = fdps_opening_current(script);
+            unsigned clock = i, ready_us;
+            uint8_t pixels[VGA_W * VGA_H];
+            if (!fdps_opening_scene_draw_focus_timed(scene, view, clock, false, -1, read_fixed_sample_clock,
+                                                      &clock, pixels, &ready_us)) return false;
+            if (ready_us < 24800 || ready_us > 25250)
+                return SDL_SetError("ICON28 turning scene at %#zx composed in %u us", step.script_offset, ready_us);
+            ++turn_frames;
+        }
+        if (step.kind != FDPS_OPENING_DIALOGUE) continue;
+        const fdps_active_snapshot *active = &fdps_opening_current(script).scene->snapshot;
+        if (dialogues >= count || active->header.stage != expected[dialogues].map || step.value != expected[dialogues].fragment)
+            return SDL_SetError("Unexpected dialogue on map %u, fragment %u", active->header.stage, step.value);
+        unsigned map = active->header.stage;
+        if (map == 14 && (step.value == 17 || step.value == 10)) {
+            const bool after = step.value == 10;
+            if (active->header.actor_count != 52 ||
+                !!(active->actors[35].flags & FDPS_SAVED_UNIT_ACTED) != after ||
+                !!(active->actors[9].flags & FDPS_SAVED_UNIT_ABSENT) != after ||
+                fdps_save_unit_hp(&active->actors[9]) != (after ? 0 : 255))
+                return SDL_SetError("ICON14 actor flags or HP differ at fragment %u", step.value);
+        }
+        if (!fdps_opening_scene_dialogue(scene, map, step.value)) return false;
+        unsigned pages = 0;
+        fdps_opening_page_result page;
+        while ((page = fdps_opening_scene_next_page(scene, script, NULL)) == FDPS_OPENING_PAGE_READY) ++pages;
+        if (page != FDPS_OPENING_PAGE_DONE) return false;
+        if (pages != expected[dialogues].pages) return SDL_SetError("Map %u fragment %u produced %u pages", map, step.value, pages);
+        if (room && map == 40 && (step.value == 16 || step.value == 19)) {
+            fdps_opening_step pending;
+            const bool refused = step.value == 16 ? room != 1 : room == 3;
+            if (step.choice_portrait != 122 || !fdps_opening_next(script, &pending) ||
+                pending.value != step.value || pending.choice_portrait != step.choice_portrait ||
+                !fdps_opening_answer_room(script, refused) || fdps_opening_answer_room(script, refused))
+                return SDL_SetError("Map 40 room %u did not wait for one answer at fragment %u", room, step.value);
+        } else if (step.choice_portrait)
+            return SDL_SetError("Unexpected choice in map %u fragment %u", map, step.value);
+        ++dialogues;
+    }
+    return SDL_SetError("Dialogue script did not finish");
+}
+
+static bool check_script_pages(fdps_opening *script, fdps_opening_scene *scene, const expected_dialogue *expected, size_t count) {
+    return check_script_pages_with_actions(script, scene, expected, count, 0, NULL);
+}
+
+static bool match_story_actors(const fdps_disc *disc, const char *file, const char *recording, unsigned map) {
+    fdps_active_snapshot battle;
+    const bool chapter = map != 46;
+    const unsigned stage = map == 46 ? 5 : map == 52 ? 10 : 7;
+    const unsigned count = map == 46 ? 10 : map == 52 ? 19 : 2;
+    const unsigned fragment = chapter ? 9 : 10;
+    if (!fdps_save_load_active(file, &battle) || battle.header.stage != stage) return false;
+    fdps_opening *story = chapter ? fdps_opening_begin_chapter(disc, &battle, stage + 1) :
+                                   fdps_opening_begin_victory(disc, &battle, 0, 0, false);
+    if (!story) return false;
+    bool ok = false;
+    fdps_opening_step step;
+    while (fdps_opening_next(story, &step) && step.kind != FDPS_OPENING_FINISHED) {
+        if (step.kind != FDPS_OPENING_DIALOGUE || step.value != fragment) continue;
+        const fdps_active_snapshot *scene = &fdps_opening_current(story).scene->snapshot;
+        if (scene->header.stage != map) continue;
+        char name[32];
+        SDL_snprintf(name, sizeof(name), "MAP%02u-ACTORS", map);
+        ok = ((scene->header.actor_count == count) ||
+              SDL_SetError("Unexpected story map/actor count at fragment %u", fragment)) &&
+             match_units(recording, name, scene->actors, count, false);
+        break;
+    }
+    fdps_opening_close(story);
+    if (ok) printf("Map %u, fragment %u: all %u original scene actors matched\n", map, fragment, count);
+    return ok;
+}
+
+static bool check_stage17_handoff(const fdps_disc *disc, const fdps_active_snapshot *victory, bool alternate) {
+    const char *name = alternate ? "WIN17-1.DAT" : "WIN17.DAT";
+    fdps_opening *story = fdps_opening_begin_victory(disc, victory, victory->header.camera.x * FDPS_TILE_PREVIEW_SIDE,
+                                                    victory->header.camera.y * FDPS_TILE_PREVIEW_SIDE, alternate);
+    if (!story) return false;
+    fdps_opening_scene *scene = fdps_opening_scene_create(disc);
+    const fdps_victory_script *route = fdps_opening_victory_info(story);
+    bool ok = scene && ((!SDL_strcmp(route->script, name) && route->next_stage == 18) ||
+                        SDL_SetError("Unexpected route from stage 17"));
+    const expected_dialogue win = {45, alternate ? 10u : 9u, alternate ? 26u : 19u};
+    if (ok) ok = check_script_pages(story, scene, &win, 1);
+    fdps_opening *chapter = NULL;
+    if (ok) {
+        fdps_active_snapshot party = fdps_opening_current(story).scene->snapshot;
+        uint16_t costs[FDPS_SAVE_ROSTER_CAPACITY];
+        party.header.stage = (uint8_t)route->next_stage;
+        ok = fdps_session_village_revive(&party, costs);
+        if (ok) chapter = fdps_opening_begin_chapter(disc, &party, party.header.stage);
+        const expected_dialogue entry = {18, 9, 6};
+        ok = chapter && check_script_pages(chapter, scene, &entry, 1);
+    }
+    if (ok) {
+        const fdps_active_snapshot *battle = &fdps_opening_current(chapter).scene->snapshot;
+        ok = (battle->header.stage == 18 && battle->header.turn == 1 && battle->header.actor_count == 54 &&
+              battle->header.roster_count == 13 && battle->roster[12].character_id == 11 &&
+              battle->header.cursor.x == 11 && battle->header.cursor.y == 6 &&
+              !SDL_memcmp(battle->actors[0].items, victory->actors[0].items, sizeof(battle->actors[0].items))) ||
+             SDL_SetError("Stage 18 deployment or leader inventory differs after %s", name);
+    }
+    fdps_opening_close(chapter);
+    fdps_opening_scene_close(scene);
+    fdps_opening_close(story);
+    return ok;
+}
+
+/* sub_3A560 @0x3a560 等检查单位 3，sub_3A840 @0x3a840 检查单位 6、7，sub_3A9A0 @0x3a9a0 检查单位 8。
+ * sub_3AD10 @0x3ad10 两次检查单位 3，单位 0 的离场位不参与第 16 关的判负。 */
+static bool check_protected_units(fdps_session *session, unsigned foe) {
+    fdps_saved_unit *units = session->active.snapshot.actors;
+    const unsigned stage = session->active.snapshot.header.stage;
+    const bool two_allies = stage == 8;
+    const unsigned slots[] = {0, foe, two_allies ? 6u : stage == 10 ? 8u : 3u, 7};
+    const unsigned count = two_allies ? 4u : 3u;
+    uint8_t initial[SDL_arraysize(slots)];
+    for (unsigned i = 0; i < count; ++i) initial[i] = units[slots[i]].flags;
+    for (unsigned previous = 0; previous < 3; ++previous) {
+        session->field_event_defeat = previous == 1;
+        session->field_victory = previous == 2;
+        for (unsigned mask = 0; mask < (1u << count); ++mask) {
+            for (unsigned i = 0; i < count; ++i)
+                units[slots[i]].flags = (uint8_t)((initial[i] & ~FDPS_SAVED_UNIT_ABSENT) | ((mask >> i) & 1u));
+            fdps_field_outcome expected = mask & 2u ? FDPS_FIELD_WON : FDPS_FIELD_UNRESOLVED;
+            if (stage != 16 && (mask & 1u)) expected = FDPS_FIELD_LEADER_FALLEN;
+            if (previous == 2) expected = FDPS_FIELD_WON;
+            if (mask >> 2) expected = FDPS_FIELD_LEADER_FALLEN;
+            if (previous == 1) expected = FDPS_FIELD_DEFEATED_BY_EVENT;
+            if (fdps_session_field_outcome(session) != expected)
+                return SDL_SetError("Stage %u protected unit priority, flags=%u previous=%u",
+                                    session->active.snapshot.header.stage, mask, previous);
+        }
+    }
+    session->field_victory = session->field_event_defeat = false;
+    for (unsigned i = 0; i < count; ++i) units[slots[i]].flags = initial[i];
+    return true;
+}
+
+/* sub_3A8C0 @0x3a8c0 允许已离场的队员留在出口以外，主角离场仍优先判负。 */
+static bool check_stage9_exit(fdps_session *session) {
+    fdps_active_snapshot *battle = &session->active.snapshot;
+    fdps_saved_unit *units = battle->actors;
+    fdps_saved_unit party[8];
+    SDL_memcpy(party, units, sizeof(party));
+    if (units[0].cell.x != 3 || units[0].cell.y != 22 || fdps_session_actor_at(session, 3, 23))
+        return SDL_SetError("Expected the leader one step from the stage 9 exit");
+    for (unsigned i = 0; i < 8; ++i) {
+        if (units[i].side != FDPS_PLAYER_SIDE || units[i].flags & FDPS_SAVED_UNIT_ABSENT ||
+            (i && units[i].cell.y != 23) || units[i + 8].side || !fdps_save_unit_hp(&units[i + 8]) ||
+            (units[i + 8].flags & FDPS_SAVED_UNIT_ABSENT))
+            return SDL_SetError("Unexpected stage 9 exit party or enemy in slot %u", i);
+        units[i].cell.y = 23;
+    }
+    const fdps_field_outcome prior[] = {FDPS_FIELD_UNRESOLVED, FDPS_FIELD_DEFEATED_BY_EVENT, FDPS_FIELD_WON};
+    for (unsigned i = 0; i < 8; ++i) {
+        for (unsigned p = 0; p < SDL_arraysize(prior); ++p) {
+            session->field_event_defeat = prior[p] == FDPS_FIELD_DEFEATED_BY_EVENT;
+            session->field_victory = prior[p] == FDPS_FIELD_WON;
+            for (unsigned y = 22; y <= 24; ++y) {
+                units[i].cell.y = (uint8_t)y;
+                for (unsigned gone = 0; gone <= 1; ++gone) {
+                    units[i].flags = party[i].flags | (gone ? FDPS_SAVED_UNIT_ABSENT : 0);
+                    fdps_field_outcome expected = y == 23 || gone ? FDPS_FIELD_WON : prior[p];
+                    if (i == 0 && gone) expected = FDPS_FIELD_LEADER_FALLEN;
+                    if (fdps_session_field_outcome(session) != expected)
+                        return SDL_SetError("Stage 9 exit slot %u row %u absent %u prior %u", i, y, gone, p);
+                }
+            }
+            units[i].flags = party[i].flags;
+            units[i].cell.y = 23;
+        }
+    }
+    SDL_memcpy(units, party, sizeof(party));
+    session->field_victory = session->field_event_defeat = false;
+    if (!fdps_session_begin_field_route(session) || !fdps_session_move_cursor(session, 0, 1)) return false;
+    fdps_session_cancel_route(session);
+    if (fdps_session_cursor(session).y != 22 || fdps_session_field_outcome(session) != FDPS_FIELD_UNRESOLVED ||
+        SDL_memcmp(units, party, sizeof(party))) return SDL_SetError("Cancelled exit move changed the field");
+    bool rested;
+    unsigned cost, budget;
+    if (!fdps_session_begin_field_route(session) || !fdps_session_move_cursor(session, 0, 1) ||
+        !fdps_session_route_movement(session, &cost, &budget) || !fdps_session_commit_field_wait(session, &rested)) return false;
+    party[0].cell.y = 23;
+    party[0].flags |= FDPS_SAVED_UNIT_ACTED;
+    return (!rested && cost == 1 && budget == 7 && !SDL_memcmp(units, party, sizeof(party)) &&
+            fdps_session_field_outcome(session) == FDPS_FIELD_WON) || SDL_SetError("Stage 9 did not end on the final step");
+}
+
+/* sub_3B150 @0x3b150 在共用胜负判定前更新策略，先前已有结果也照常更新。 */
+static bool check_stage19_strategies(fdps_session *session, unsigned foe) {
+    fdps_active_snapshot *battle = &session->active.snapshot;
+    const fdps_active_snapshot initial = *battle;
+    fdps_saved_unit expected[FDPS_SAVE_ACTOR_CAPACITY];
+    const fdps_field_outcome previous[] = {FDPS_FIELD_UNRESOLVED, FDPS_FIELD_DEFEATED_BY_EVENT, FDPS_FIELD_WON};
+    for (unsigned turn = 1; turn <= 18; ++turn) {
+        for (unsigned flags = 0; flags < 4; ++flags) {
+            for (unsigned p = 0; p < SDL_arraysize(previous); ++p) {
+                *battle = initial;
+                battle->header.turn = (uint8_t)turn;
+                for (unsigned i = 0; i < SDL_arraysize(expected); ++i) {
+                    fdps_saved_unit *unit = &battle->actors[i];
+                    if (i < battle->header.actor_count && !unit->side && (i != foe || (flags & 1)))
+                        unit->flags |= FDPS_SAVED_UNIT_ABSENT;
+                    unit->bytes_27_36[0x34 - 0x27] = (uint8_t)((i % 16) * 16 + i % 15 + 1);
+                }
+                if (flags & 2) battle->actors[0].flags |= FDPS_SAVED_UNIT_ABSENT;
+                session->field_event_defeat = p == 1;
+                session->field_victory = p == 2;
+                fdps_field_outcome wanted = previous[p];
+                if (!p && flags) wanted = flags & 2 ? FDPS_FIELD_LEADER_FALLEN : FDPS_FIELD_WON;
+                SDL_memcpy(expected, battle->actors, sizeof(expected));
+                if (fdps_session_field_outcome(session) != wanted || SDL_memcmp(expected, battle->actors, sizeof(expected)))
+                    return SDL_SetError("Stage 19 outcome preview changed state or result");
+                if (turn <= 17) {
+                    const unsigned offsets[] = {12, 29, 46};
+                    for (unsigned i = 0; i < SDL_arraysize(offsets); ++i)
+                        expected[turn + offsets[i]].bytes_27_36[0x34 - 0x27] &= 0xf0;
+                }
+                fdps_field_outcome result;
+                if (!fdps_session_check_field_outcome(session, &result, NULL) || result != wanted ||
+                    SDL_memcmp(expected, battle->actors, sizeof(expected)))
+                    return SDL_SetError("Stage 19 turn %u, flags %u, previous %u", turn, flags, p);
+            }
+        }
+    }
+    *battle = initial;
+    session->field_event_defeat = session->field_victory = false;
+    SDL_Log("Stage 19: 216 strategy and outcome checks across all 96 actor records");
+    return true;
+}
+
+/* sub_388B0 @0x388b0 由击倒者取得物品，先恢复单位 11 的标志，等对白收框才写入物品和结果。 */
+static bool check_stage21_reward(fdps_session *session) {
+    fdps_active_snapshot *battle = &session->active.snapshot;
+    const fdps_active_snapshot initial = *battle;
+    const fdps_field_outcome prior[] = {FDPS_FIELD_UNRESOLVED, FDPS_FIELD_DEFEATED_BY_EVENT, FDPS_FIELD_WON};
+    for (unsigned flags = 0; flags < 4; ++flags) {
+        *battle = initial;
+        if (flags & 1) battle->actors[3].flags |= FDPS_SAVED_UNIT_ABSENT;
+        if (flags & 2) battle->actors[11].flags |= FDPS_SAVED_UNIT_ABSENT;
+        for (unsigned p = 0; p < SDL_arraysize(prior); ++p) {
+            session->field_event_defeat = prior[p] == FDPS_FIELD_DEFEATED_BY_EVENT;
+            session->field_victory = prior[p] == FDPS_FIELD_WON;
+            if (fdps_session_field_outcome(session) != (flags & 1 ? FDPS_FIELD_LEADER_FALLEN : prior[p]))
+                return SDL_SetError("Stage 21 gate flags %u, previous %u", flags, p);
+        }
+    }
+    *battle = initial;
+    fdps_save_set_unit_hp(&battle->actors[11], 0);
+    fdps_field_loot loot[FDPS_SAVE_ACTOR_CAPACITY];
+    const unsigned fallen = 11;
+    if (fdps_session_field_loot(session, loot) != 1 || loot[0].source != fallen ||
+        loot[0].kind != FDPS_FIELD_LOOT_EVENT || loot[0].value != 32)
+        return SDL_SetError("Stage 21 fallen event missing from the original unit");
+    fdps_session_remove_field_fallen(session, &fallen, 1);
+    const fdps_active_snapshot collapsed = *battle;
+    for (unsigned actor = 2; actor <= 3; ++actor) {
+        for (unsigned empty = 0; empty <= FDPS_SAVED_ITEM_SLOTS; ++empty) {
+            for (unsigned gone = 0; gone <= 1; ++gone) {
+                for (unsigned p = 0; p < SDL_arraysize(prior); ++p) {
+                    *battle = collapsed;
+                    if (gone) battle->actors[3].flags |= FDPS_SAVED_UNIT_ABSENT;
+                    for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i)
+                        battle->actors[actor].items[i] = i == empty ? (fdps_saved_item){FDPS_SAVED_ITEM_EMPTY, UINT8_MAX}
+                                                                    : (fdps_saved_item){0, 194};
+                    fdps_saved_unit expected[FDPS_SAVE_ACTOR_CAPACITY];
+                    SDL_memcpy(expected, battle->actors, sizeof(expected));
+                    session->field_event_defeat = prior[p] == FDPS_FIELD_DEFEATED_BY_EVENT;
+                    session->field_victory = prior[p] == FDPS_FIELD_WON;
+                    fdps_field_story story = {0};
+                    fdps_field_story_step step;
+                    if (!fdps_session_step_fallen_event(session, loot, actor, &story, false, &step)) return false;
+                    if (actor == 3 && empty < FDPS_SAVED_ITEM_SLOTS) {
+                        expected[11].flags = 0;
+                        if (step.kind != FDPS_STORY_DIALOGUE || step.fragment != 18 ||
+                            session->field_victory != (prior[p] == FDPS_FIELD_WON) ||
+                            session->field_event_defeat != (prior[p] == FDPS_FIELD_DEFEATED_BY_EVENT) ||
+                            SDL_memcmp(expected, battle->actors, sizeof(expected)))
+                            return SDL_SetError("Stage 21 gift was committed before dialogue 18");
+                        expected[actor].items[empty] = (fdps_saved_item){0, 186};
+                        if (!fdps_session_step_fallen_event(session, loot, actor, &story, false, &step)) return false;
+                    }
+                    if (step.kind != FDPS_STORY_DONE || !session->field_victory || session->field_event_defeat ||
+                        fdps_session_field_outcome(session) != (gone ? FDPS_FIELD_LEADER_FALLEN : FDPS_FIELD_WON) ||
+                        SDL_memcmp(expected, battle->actors, sizeof(expected)))
+                        return SDL_SetError("Stage 21 reward actor %u, slot %u, leader %u, previous %u", actor, empty, gone, p);
+                }
+            }
+        }
+    }
+    *battle = collapsed;
+    session->field_event_defeat = session->field_victory = false;
+    fdps_field_story story = {0};
+    fdps_field_story_step step;
+    if (!fdps_session_step_fallen_event(session, loot, 2, &story, false, &step) || step.kind != FDPS_STORY_DONE)
+        return false;
+    SDL_Log("Stage 21: 12 outcome and 108 reward checks across all 96 actor records");
+    return true;
+}
+
+/* sub_3B2E0 @0x3b2e0 和 sub_38950 @0x38950 分别检查保护目标和击倒者的背包。 */
+static bool check_stage22_trade(fdps_session *session) {
+    fdps_active_snapshot *battle = &session->active.snapshot;
+    const fdps_active_snapshot initial = *battle;
+    const fdps_field_outcome prior[] = {FDPS_FIELD_UNRESOLVED, FDPS_FIELD_DEFEATED_BY_EVENT, FDPS_FIELD_WON};
+    for (unsigned flags = 0; flags < 4; ++flags) {
+        *battle = initial;
+        if (flags & 1) battle->actors[3].flags |= FDPS_SAVED_UNIT_ABSENT;
+        if (flags & 2) battle->actors[31].flags |= FDPS_SAVED_UNIT_ABSENT;
+        for (unsigned p = 0; p < SDL_arraysize(prior); ++p) {
+            session->field_event_defeat = prior[p] == FDPS_FIELD_DEFEATED_BY_EVENT;
+            session->field_victory = prior[p] == FDPS_FIELD_WON;
+            uint8_t fragment = 0;
+            fdps_field_outcome result;
+            if (!fdps_session_check_field_outcome(session, &result, &fragment) ||
+                result != (flags & 1 ? FDPS_FIELD_LEADER_FALLEN : flags == 2 ? FDPS_FIELD_ALLY_FALLEN : prior[p]) ||
+                fragment != (flags == 2 ? 20 : 0))
+                return SDL_SetError("Stage 22 protection flags %u, previous %u", flags, p);
+        }
+    }
+    *battle = initial;
+    const unsigned boss = 32;
+    fdps_save_set_unit_hp(&battle->actors[boss], 0);
+    fdps_field_loot loot[FDPS_SAVE_ACTOR_CAPACITY];
+    if (fdps_session_field_loot(session, loot) != 1 || loot[0].source != boss ||
+        loot[0].kind != FDPS_FIELD_LOOT_EVENT || loot[0].value != 33)
+        return SDL_SetError("Stage 22 boss did not dispatch event 33");
+    fdps_session_remove_field_fallen(session, &boss, 1);
+    const fdps_active_snapshot collapsed = *battle;
+    for (unsigned killer = 2; killer <= 3; ++killer) {
+        for (unsigned gift = 0; gift <= FDPS_SAVED_ITEM_SLOTS; ++gift) {
+            for (unsigned p = 0; p < SDL_arraysize(prior); ++p) {
+                *battle = collapsed;
+                fdps_saved_unit *actor = &battle->actors[killer];
+                for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i)
+                    actor->items[i] = (fdps_saved_item){(uint8_t)i, (uint8_t)(i == gift ? 186 : 194)};
+                fdps_saved_unit expected[FDPS_SAVE_ACTOR_CAPACITY];
+                SDL_memcpy(expected, battle->actors, sizeof(expected));
+                expected[boss].flags = 0;
+                session->field_victory = prior[p] == FDPS_FIELD_WON;
+                session->field_event_defeat = prior[p] == FDPS_FIELD_DEFEATED_BY_EVENT;
+                fdps_field_story story = {0};
+                fdps_field_story_step step;
+                const bool trade = actor->character_id == 1 && gift < FDPS_SAVED_ITEM_SLOTS;
+                for (unsigned page = 26; page <= (trade ? 27u : 26u); ++page) {
+                    if (!fdps_session_step_fallen_event(session, loot, killer, &story, false, &step)) return false;
+                    if (step.kind != FDPS_STORY_DIALOGUE || step.fragment != page ||
+                        session->field_victory != (prior[p] == FDPS_FIELD_WON) ||
+                        session->field_event_defeat != (prior[p] == FDPS_FIELD_DEFEATED_BY_EVENT) ||
+                        SDL_memcmp(battle->actors, expected, sizeof(expected)))
+                        return SDL_SetError("Stage 22 premature trade before fragment %u", page);
+                }
+                if (trade) {
+                    for (unsigned i = gift; i + 1 < FDPS_SAVED_ITEM_SLOTS; ++i)
+                        expected[killer].items[i] = expected[killer].items[i + 1];
+                    expected[killer].items[FDPS_SAVED_ITEM_SLOTS - 1] = (fdps_saved_item){0, 220};
+                }
+                if (!fdps_session_step_fallen_event(session, loot, killer, &story, false, &step)) return false;
+                if (step.kind != FDPS_STORY_DONE || session->field_event_defeat ||
+                    fdps_session_field_outcome(session) != FDPS_FIELD_WON || SDL_memcmp(battle->actors, expected, sizeof(expected)))
+                    return SDL_SetError("Stage 22 trade actor %u, slot %u, previous %u", killer, gift, p);
+            }
+        }
+    }
+    *battle = collapsed;
+    session->field_victory = session->field_event_defeat = false;
+    fdps_field_story story = {0};
+    fdps_field_story_step step;
+    do {
+        if (!fdps_session_step_fallen_event(session, loot, 3, &story, false, &step)) return false;
+    } while (step.kind == FDPS_STORY_DIALOGUE);
+    SDL_Log("Stage 22: 12 protection and 54 fallen-event checks across all 96 actor records");
+    return step.kind == FDPS_STORY_DONE;
+}
+
+/* sub_3A470 @0x3a470 直接同步名册，后续各关的过关入口先调用 sub_39E10 清敌军 HP。 */
+/* sub_3B6B0 @0x3b6b0 只检查三个首领，主角离场可以覆盖刚写入的胜利。 */
+static bool check_stage24_bosses(fdps_session *session) {
+    fdps_active_snapshot *battle = &session->active.snapshot;
+    const fdps_active_snapshot initial = *battle;
+    const unsigned slots[] = {12, 13, 14, 0};
+    const fdps_field_outcome prior[] = {FDPS_FIELD_UNRESOLVED, FDPS_FIELD_DEFEATED_BY_EVENT, FDPS_FIELD_WON};
+    for (unsigned mask = 0; mask < 16; ++mask) {
+        *battle = initial;
+        for (unsigned i = 0; i < SDL_arraysize(slots); ++i)
+            battle->actors[slots[i]].flags |= (uint8_t)((mask >> i) & 1u);
+        const fdps_active_snapshot before = *battle;
+        for (unsigned n = 0; n < SDL_arraysize(prior); ++n) {
+            session->field_event_defeat = n == 1;
+            session->field_victory = n == 2;
+            fdps_field_outcome expected = prior[n];
+            if ((mask & 7) == 7) expected = FDPS_FIELD_WON;
+            if (mask & 8) expected = FDPS_FIELD_LEADER_FALLEN;
+            if (fdps_session_field_outcome(session) != expected || SDL_memcmp(&before, battle, sizeof(before)))
+                return SDL_SetError("Stage 24 boss set %u with prior result %u", mask, n);
+        }
+    }
+    *battle = initial;
+    for (unsigned i = 12; i < 15; ++i) battle->actors[i].flags |= FDPS_SAVED_UNIT_ABSENT;
+    session->field_event_defeat = session->field_victory = false;
+    return true;
+}
+
+/* sub_3B760 @0x3b760 在四首领离场后仍检查败北，sub_3B800 @0x3b800 在对白收框后写赠礼。 */
+static bool check_stage25_bosses(fdps_session *session) {
+    fdps_active_snapshot *battle = &session->active.snapshot;
+    const fdps_active_snapshot initial = *battle;
+    const unsigned slots[] = {12, 13, 14, 15, 0, 91};
+    const uint8_t flags[] = {0, 1, 2, 255};
+    const fdps_field_outcome prior[] = {FDPS_FIELD_UNRESOLVED, FDPS_FIELD_DEFEATED_BY_EVENT, FDPS_FIELD_WON};
+    battle->actors[0].items[0] = (fdps_saved_item){.id = 162};
+    for (unsigned mask = 0; mask < 64; ++mask) {
+        for (unsigned i = 0; i < SDL_arraysize(slots); ++i) {
+            fdps_saved_unit *unit = &battle->actors[slots[i]];
+            unit->flags = (uint8_t)((unit->flags & ~FDPS_SAVED_UNIT_ABSENT) | ((mask >> i) & 1));
+        }
+        for (unsigned f = 0; f < SDL_arraysize(flags); ++f) {
+            battle->terrain_state[16] = flags[f];
+            const fdps_active_snapshot before = *battle;
+            for (unsigned n = 0; n < SDL_arraysize(prior); ++n) {
+                session->field_event_defeat = n == 1;
+                session->field_victory = n == 2;
+                fdps_field_outcome expected = (mask & 15) == 15 ? FDPS_FIELD_WON : prior[n];
+                if ((mask & 16) || (flags[f] == 1 && (mask & 32))) expected = FDPS_FIELD_LEADER_FALLEN;
+                if (fdps_session_field_outcome(session) != expected || SDL_memcmp(&before, battle, sizeof(before)))
+                    return SDL_SetError("Stage 25 boss set %u, flag %u, prior %u", mask, flags[f], n);
+            }
+        }
+    }
+    *battle = initial;
+    for (unsigned i = 12; i <= 15; ++i) battle->actors[i].flags |= FDPS_SAVED_UNIT_ABSENT;
+    session->field_event_defeat = session->field_victory = false;
+    battle->header.actor_count = 12;
+    if (fdps_session_field_outcome(session) != FDPS_FIELD_VICTORY_STORY)
+        return SDL_SetError("Stage 25 skipped stored boss slots outside the active count");
+    battle->header.actor_count = initial.header.actor_count;
+    for (unsigned used = 0; used <= FDPS_SAVED_ITEM_SLOTS; ++used) {
+        for (unsigned pos = 0; pos <= FDPS_SAVED_ITEM_SLOTS; ++pos) {
+            session->field_event_defeat = session->field_victory = false;
+            session->victory_dialogue = (fdps_field_story){0};
+            for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i)
+                battle->actors[0].items[i] = (fdps_saved_item){i < used ? 0 : FDPS_SAVED_ITEM_EMPTY, i == pos ? 162 : 194};
+            fdps_active_snapshot expected = *battle;
+            fdps_field_story_step step;
+            if (used < FDPS_SAVED_ITEM_SLOTS && pos >= used) {
+                if (fdps_session_field_outcome(session) != FDPS_FIELD_VICTORY_STORY ||
+                    !fdps_session_step_victory_story(session, false, &step) || step.kind != FDPS_STORY_DIALOGUE ||
+                    step.fragment != 24 || !session->field_victory || SDL_memcmp(&expected, battle, sizeof(expected)))
+                    return SDL_SetError("Stage 25 gift before dialogue close, used %u, position %u", used, pos);
+                if (fdps_session_field_outcome(session) != FDPS_FIELD_VICTORY_DIALOGUE ||
+                    fdps_session_finish_victory_dialogue(session, 23) || SDL_memcmp(&expected, battle, sizeof(expected)) ||
+                    !fdps_session_finish_victory_dialogue(session, 24))
+                    return SDL_SetError("Stage 25 gift did not finish after dialogue");
+                expected.actors[0].items[used] = (fdps_saved_item){.id = 98};
+            }
+            if (fdps_session_field_outcome(session) != FDPS_FIELD_WON ||
+                fdps_session_step_victory_story(session, false, &step) || SDL_memcmp(&expected, battle, sizeof(expected)))
+                return SDL_SetError("Stage 25 gift repeated or changed another slot, used %u, position %u", used, pos);
+            SDL_ClearError();
+        }
+    }
+    SDL_memcpy(battle->actors[0].items, initial.actors[0].items, sizeof(initial.actors[0].items));
+    session->field_victory = false;
+    session->victory_dialogue = (fdps_field_story){0};
+    fdps_field_story_step step;
+    return fdps_session_step_victory_story(session, false, &step) && step.kind == FDPS_STORY_DIALOGUE &&
+           fdps_session_finish_victory_dialogue(session, 24) &&
+           fdps_session_field_outcome(session) == FDPS_FIELD_WON;
+}
+
+static bool check_duel_outcomes(fdps_session *session, unsigned opponent, unsigned win_fragment, uint8_t reward);
+
+/* sub_3B3D0 @0x3b3d0 按当前人数隐藏单位，然后仍按固定的 82 槽检查决斗是否结束。 */
+static bool check_stage23_duel(fdps_session *session) {
+    fdps_active_snapshot *battle = &session->active.snapshot;
+    unsigned experience;
+    if (!fdps_resume_enemy_reward(session->disc, 23, 35, &experience) || experience != 56)
+        return SDL_SetError("Stage 23 duel opponent experience source");
+    for (unsigned slot = 11; slot < battle->header.actor_count; ++slot)
+        battle->actors[slot].flags |= FDPS_SAVED_UNIT_ABSENT;
+    const fdps_active_snapshot ordinary = *battle;
+    for (unsigned flags = 0; flags < 32; ++flags) {
+        battle->header.turn = flags & 1 ? 26 : 25;
+        battle->actors[11].flags = (flags >> 1) & 1;
+        battle->actors[0].flags = (flags >> 2) & 1;
+        battle->actors[4].flags = (flags >> 3) & 1;
+        battle->actors[4].items[7] = flags & 16 ? (fdps_saved_item){.id = 166} : ordinary.actors[4].items[7];
+        for (unsigned prior = 0; prior < 3; ++prior) {
+            session->field_event_defeat = prior == 1;
+            session->field_victory = prior == 2;
+            fdps_field_outcome expected = FDPS_FIELD_UNRESOLVED;
+            if (prior == 1) expected = FDPS_FIELD_DEFEATED_BY_EVENT;
+            else if (!prior && (flags & 4)) expected = FDPS_FIELD_LEADER_FALLEN;
+            else if (prior == 2 || (flags & 2))
+                expected = (flags & 25) == 16 ? FDPS_FIELD_VICTORY_STORY : FDPS_FIELD_WON;
+            if (fdps_session_field_outcome(session) != expected)
+                return SDL_SetError("Stage 23 invitation flags %u, previous %u", flags, prior);
+        }
+    }
+    for (unsigned refused = 0; refused <= 1; ++refused) {
+        *battle = ordinary;
+        session->field_event_defeat = session->field_victory = session->victory_retreat_started = false;
+        session->victory_dialogue = (fdps_field_story){0};
+        battle->actors[4].items[7] = (fdps_saved_item){.id = 166};
+        fdps_field_story_step step;
+        if (!fdps_session_step_victory_story(session, false, &step)) return false;
+        if (step.kind != FDPS_STORY_DIALOGUE ||
+            step.fragment != 21 || !session->field_victory || battle->header.actor_count != 22 ||
+            battle->actors[21].character_id != 35)
+            return SDL_SetError("Stage 23 invitation fragment %u, actors %u, opponent %u", step.fragment,
+                                battle->header.actor_count, battle->actors[21].character_id);
+        const fdps_active_snapshot question = *battle;
+        if (!fdps_session_step_victory_story(session, false, &step) || step.kind != FDPS_STORY_QUESTION ||
+            step.fragment != 22 || step.portrait != 35 || !fdps_session_step_victory_story(session, refused != 0, &step) ||
+            step.kind != FDPS_STORY_DIALOGUE || step.fragment != (refused ? 24 : 23) ||
+            SDL_memcmp(&question, battle, sizeof(question)) || !fdps_session_step_victory_story(session, false, &step) ||
+            step.kind != FDPS_STORY_DONE || battle->terrain_state[17] != 1 || session->field_victory != (refused != 0))
+            return SDL_SetError("Stage 23 invitation committed outside the reply");
+        for (unsigned i = 0; i < FDPS_SAVE_ACTOR_CAPACITY; ++i) {
+            const uint8_t expected = !refused && i < 21 && i != 4 ? FDPS_SAVED_UNIT_ABSENT : question.actors[i].flags;
+            if (battle->actors[i].flags != expected) return SDL_SetError("Stage 23 invitation changed slot %u", i);
+        }
+        if (!refused) {
+            battle->actors[82].flags &= (uint8_t)~FDPS_SAVED_UNIT_ABSENT;
+            if (!check_duel_outcomes(session, 82, 25, 167)) return false;
+            battle->actors[82].flags |= FDPS_SAVED_UNIT_ABSENT;
+            if (!fdps_session_finish_victory_dialogue(session, 25)) return false;
+        }
+        battle->actors[2].flags |= FDPS_SAVED_UNIT_ABSENT;
+        fdps_save_set_unit_hp(&battle->actors[2], 0);
+        fdps_save_set_unit_mp(&battle->actors[2], 0);
+        fdps_active_snapshot expected = *battle;
+        for (unsigned i = 0; i < expected.header.actor_count; ++i) {
+            fdps_saved_unit *unit = &expected.actors[i];
+            if (unit->character_id <= 11) {
+                unit->flags = 0;
+                fdps_save_set_unit_hp(unit, fdps_save_unit_max_hp(unit));
+                fdps_save_set_unit_mp(unit, fdps_save_unit_max_mp(unit));
+            }
+            if (!unit->side) fdps_save_set_unit_hp(unit, 0);
+        }
+        fdps_active_snapshot result, replay;
+        if (!fdps_session_prepare_victory(session, &result, NULL) ||
+            SDL_memcmp(expected.actors, result.actors, sizeof(expected.actors)) ||
+            !fdps_session_begin_victory_retreat(session) || SDL_memcmp(expected.actors, battle->actors, sizeof(expected.actors)) ||
+            !fdps_session_begin_victory_retreat(session) || !fdps_session_prepare_victory(session, &replay, NULL) ||
+            SDL_memcmp(&result, &replay, sizeof(result))) return SDL_SetError("Stage 23 recovery or retreat order differs");
+    }
+    *battle = ordinary;
+    session->field_event_defeat = session->field_victory = session->victory_retreat_started = false;
+    session->victory_dialogue = (fdps_field_story){0};
+    return fdps_session_field_outcome(session) == FDPS_FIELD_WON;
+}
+
+static bool check_common_result(fdps_session *session, unsigned stage, unsigned room) {
+    static const struct {
+        unsigned stage, foe, units, roster, next_units;
+        int recruit;
+        unsigned victory_count, chapter_count;
+        expected_dialogue victory[9], chapter[8];
+    } cases[] = {
+        {1, 2, 29, 2, 5, 4, 1, 4, {{1,14,21}}, {{2,9,2}, {2,10,9}, {2,11,7}, {2,12,2}}},
+        {3, 18, 26, 4, 35, -1, 3, 7, {{3,14,8}, {39,9,2}, {39,10,3}},
+         {{4,9,15}, {4,10,1}, {4,11,2}, {4,12,2}, {4,13,1}, {4,14,4}, {4,15,15}}},
+        {4, 16, 35, 4, 29, -1, 1, 2, {{4,16,4}}, {{5,9,2}, {5,10,3}}},
+        {5, 10, 29, 4, 9, 3, 2, 5, {{46,9,4}, {46,10,8}},
+         {{47,9,1}, {47,10,1}, {47,11,4}, {47,12,9}, {6,11,9}}},
+        {6, 4, 9, 13, 19, 2, 2, 4, {{6,12,5}, {6,13,12}}, {{48,9,1}, {48,10,2}, {48,11,22}, {7,11,7}}},
+        {8, 8, 32, 15, 16, -1, 3, 8, {{57,9,5}, {57,10,1}, {57,11,1}},
+         {{37,9,5}, {37,10,4}, {37,11,2}, {38,9,15}, {38,10,8}, {38,11,17}, {38,12,5}, {38,13,21}}},
+        {9, 8, 16, 15, 26, 7, 1, 4, {{37,12,14}}, {{10,9,1}, {10,10,2}, {10,11,14}, {10,12,3}}},
+        {10, 12, 26, 16, 10, -1, 2, 7, {{10,13,10}, {10,14,2}},
+         {{52,9,4}, {40,10,2}, {40,11,4}, {40,12,1}, {40,13,1}, {40,14,1}, {40,15,3}}},
+        {11, 9, 10, 16, 46, -1, 2, 2, {{53,9,2}, {53,10,4}}, {{12,9,1}, {12,10,13}}},
+        {12, 13, 46, 16, 29, -1, 9, 7,
+         {{12,11,5}, {12,12,8}, {12,13,7}, {12,14,1}, {12,15,4}, {12,16,1}, {12,17,1}, {12,18,1}, {12,19,5}},
+         {{13,9,7}, {13,10,9}, {13,11,5}, {13,12,15}, {13,13,5}, {13,14,4}, {13,15,4}}},
+        {13, 9, 29, 16, 53, 5, 1, 6, {{13,16,6}},
+         {{14,9,1}, {14,15,1}, {14,16,1}, {14,17,1}, {14,10,5}, {14,11,5}}},
+        {14, 10, 53, 17, 35, -1, 3, 2, {{14,12,6}, {14,13,1}, {14,14,10}}, {{15,9,10}, {15,10,3}}},
+        {15, 10, 35, 17, 33, -1, 1, 1, {{15,11,1}}, {{16,9,1}}},
+        {16, 10, 33, 17, 28, -1, 6, 8, {{16,10,1}, {16,11,2}, {60,9,1}, {60,10,1}, {60,11,1}, {60,12,1}},
+         {{17,9,1}, {17,10,2}, {17,11,7}, {17,12,6}, {17,13,2}, {17,14,9}, {17,16,4}, {17,17,2}}},
+        {18, 10, 54, 13, 65, -1, 1, 7, {{44,9,9}},
+         {{58,9,14}, {58,10,2}, {58,11,1}, {58,12,19}, {58,13,2}, {19,14,13}, {19,18,10}}},
+        {19, 11, 65, 13, 49, -1, 3, 1, {{19,15,1}, {19,16,8}, {19,17,2}}, {{20,10,1}}},
+        {20, 11, 49, 13, 12, -1, 9, 1, {{51,11,2}, {51,19,2}, {51,12,1}, {51,13,1}, {51,14,8},
+         {51,15,16}, {51,16,4}, {51,17,10}, {51,18,1}}, {{21,9,14}}},
+        {21, 11, 12, 13, 43, -1, 1, 4, {{21,10,7}}, {{22,9,4}, {22,10,1}, {22,11,5}, {22,12,10}}},
+        {22, 32, 43, 13, 21, 10, 7, 4, {{22,13,1}, {50,9,3}, {50,10,1}, {50,11,1}, {50,12,1}, {50,13,1}, {50,14,3}},
+         {{23,9,1}, {23,10,2}, {23,11,8}, {23,12,2}}},
+        {23, 11, 21, 14, 53, -1, 3, 2, {{23,27,8}, {23,28,2}, {23,29,8}}, {{56,9,23}, {24,10,4}}},
+        {24, 12, 53, 12, 80, -1, 8, 1, {{59,9,6}, {59,10,1}, {59,11,30}, {59,12,1}, {59,13,1},
+         {59,14,1}, {59,15,1}, {59,16,1}}, {{25,9,5}}},
+        {25, 12, 80, 12, 37, -1, 5, 1, {{25,21,1}, {25,17,2}, {25,18,1}, {25,19,1}, {25,20,6}}, {{26,9,11}}},
+        {27, 12, 52, 12, 92, -1, 1, 1, {{27,10,3}}, {{28,9,5}}},
+        {28, 12, 92, 12, 13, -1, 2, 4, {{28,10,1}, {28,11,1}}, {{29,9,1}, {29,10,19}, {29,11,1}, {29,12,3}}}
+    };
+    size_t row = 0;
+    while (row < SDL_arraysize(cases) && cases[row].stage != stage) ++row;
+    if (row == SDL_arraysize(cases)) return SDL_SetError("Unknown result fixture for stage %u", stage);
+    const unsigned foe = cases[row].foe;
+    fdps_disc *disc = session->disc;
+    fdps_active_snapshot *battle = &session->active.snapshot;
+    const bool roster_matches = battle->header.roster_count == cases[row].roster ||
+                                (stage == 20 && battle->header.roster_count == 12);
+    if (battle->header.stage != stage || battle->header.actor_count != cases[row].units ||
+        !roster_matches || fdps_session_field_outcome(session) != FDPS_FIELD_UNRESOLVED)
+        return SDL_SetError("Unexpected stage %u fixture", stage);
+    if (stage == 19 && !check_stage19_strategies(session, foe)) return false;
+    if (stage == 1 || stage == 6 || (stage >= 11 && stage <= 15) || (stage >= 18 && stage <= 20) || stage == 27 || stage == 28) {
+        /* sub_3A2E0 @0x3a2e0 已有结果时直接返回，此时主角离场不应覆盖胜利。 */
+        uint8_t flags = battle->actors[0].flags;
+        battle->actors[0].flags |= FDPS_SAVED_UNIT_ABSENT;
+        session->field_victory = true;
+        fdps_field_outcome prior = fdps_session_field_outcome(session);
+        battle->actors[0].flags = flags;
+        session->field_victory = false;
+        if (prior != FDPS_FIELD_WON) return SDL_SetError("Stage %u lost its latched victory", stage);
+    }
+    if (stage == 9) {
+        if (!check_stage9_exit(session)) return false;
+    } else if (stage == 21) {
+        if (!check_stage21_reward(session)) return false;
+    } else if (stage == 22) {
+        if (!check_stage22_trade(session)) return false;
+    } else if (stage == 23) {
+        if (!check_stage23_duel(session)) return false;
+    } else if (stage == 24) {
+        if (!check_stage24_bosses(session)) return false;
+    } else if (stage == 25) {
+        if (!check_stage25_bosses(session)) return false;
+    } else {
+        for (unsigned i = 0; i < battle->header.actor_count; ++i)
+            if (!battle->actors[i].side) battle->actors[i].flags |= FDPS_SAVED_UNIT_ABSENT;
+        if (((stage >= 3 && stage <= 5) || stage == 8 || stage == 10 || stage == 16) &&
+            !check_protected_units(session, foe)) return false;
+        if (stage == 10 && battle->actors[8].character_id != 7)
+            return SDL_SetError("Expected the stage 10 recruit in slot 8");
+        if (stage == 8 && (battle->actors[6].character_id != 8 || battle->actors[7].character_id != 9))
+            return SDL_SetError("Expected the two stage 8 recruits in slots 6 and 7");
+        if (stage == 4 && (battle->actors[3].character_id != 1 || battle->actors[5].action_lock != UINT8_MAX))
+            return SDL_SetError("Stage 4 protected member or ally lock differs from the original fixture");
+        if (!fdps_save_unit_hp(&battle->actors[foe])) return SDL_SetError("Enemy HP needed to distinguish victory preparation");
+        fdps_saved_unit *leader = &battle->actors[stage == 16 ? 3 : 0];
+        leader->flags |= FDPS_SAVED_UNIT_ABSENT;
+        if (fdps_session_field_outcome(session) != FDPS_FIELD_LEADER_FALLEN) return SDL_SetError("Stage %u defeat priority", stage);
+        leader->flags &= (uint8_t)~FDPS_SAVED_UNIT_ABSENT;
+        if (fdps_session_field_outcome(session) != FDPS_FIELD_WON) return SDL_SetError("Stage %u did not end on the last enemy", stage);
+    }
+    fdps_active_snapshot result;
+    bool alternate = true;
+    if (!fdps_session_prepare_victory(session, &result, &alternate)) return false;
+    fdps_saved_unit expected[SDL_arraysize(result.actors)];
+    SDL_memcpy(expected, battle->actors, sizeof(expected));
+    if (stage != 1 && stage != 14 && stage != 18) {
+        for (unsigned i = 0; i < battle->header.actor_count; ++i)
+            if (!expected[i].side) fdps_save_set_unit_hp(&expected[i], 0);
+    }
+    if (stage == 22) {
+        for (unsigned i = 11; i < battle->header.actor_count; ++i)
+            if (expected[i].side == 1) expected[i].flags = FDPS_SAVED_UNIT_ABSENT;
+    }
+    if (alternate || SDL_memcmp(result.actors, expected, sizeof(expected)) ||
+        SDL_memcmp(result.roster[0].items, battle->actors[0].items, sizeof(result.roster[0].items)))
+        return SDL_SetError("Stage %u victory field records or leader inventory differ", stage);
+    fdps_opening *story = fdps_opening_begin_victory(disc, &result, battle->header.camera.x * FDPS_TILE_PREVIEW_SIDE,
+                                                     battle->header.camera.y * FDPS_TILE_PREVIEW_SIDE, false);
+    if (!story) return false;
+    fdps_opening_scene *scene = fdps_opening_scene_create(disc);
+    const fdps_victory_script *route = fdps_opening_victory_info(story);
+    char name[16];
+    SDL_snprintf(name, sizeof(name), "WIN%02u.DAT", stage);
+    bool ok = scene && ((!SDL_strcmp(route->script, name) && route->next_stage == (int)stage + 1) ||
+                        SDL_SetError("Unexpected route from stage %u", stage)) &&
+              check_script_pages(story, scene, cases[row].victory, cases[row].victory_count);
+    fdps_opening *chapter = NULL;
+    if (ok) {
+        result = fdps_opening_current(story).scene->snapshot;
+        if (stage == 4 && result.actors[5].action_lock)
+            ok = SDL_SetError("WIN04 did not release unit 5");
+        uint16_t costs[FDPS_SAVE_ROSTER_CAPACITY];
+        result.header.stage = (uint8_t)route->next_stage;
+        if (ok && fdps_session_village_revive(&result, costs)) chapter = fdps_opening_begin_chapter(disc, &result, result.header.stage);
+        if (room && chapter) {
+            const unsigned choices[][4] = {{16,17,18,0}, {16,19,20,18}, {16,19,21,18}};
+            expected_dialogue pages[12];
+            unsigned count = cases[row].chapter_count;
+            SDL_memcpy(pages, cases[row].chapter, count * sizeof(*pages));
+            for (unsigned i = 0; i < 4 && choices[room - 1][i]; ++i)
+                pages[count++] = (expected_dialogue){40, choices[room - 1][i], 1};
+            ok = check_script_pages_with_actions(chapter, scene, pages, count, room, session);
+        } else ok = chapter && check_script_pages_with_actions(chapter, scene, cases[row].chapter, cases[row].chapter_count, 0, session);
+    }
+    if (ok) {
+        const fdps_active_snapshot *next = &fdps_opening_current(chapter).scene->snapshot;
+        const int recruit = cases[row].recruit;
+        ok = (next->header.stage == stage + 1 && next->header.turn == 1 && next->header.actor_count == cases[row].next_units &&
+              next->header.roster_count == battle->header.roster_count + (recruit >= 0) &&
+              (recruit < 0 || next->roster[battle->header.roster_count].character_id == recruit)) ||
+             SDL_SetError("Unexpected stage %u deployment, actors=%u roster=%u", stage + 1, next->header.actor_count, next->header.roster_count);
+        if (ok && stage == 3)
+            ok = (next->actors[5].character_id == 12 && next->actors[5].action_lock == UINT8_MAX &&
+                  next->header.cursor.x == 6 && next->header.cursor.y == 19) ||
+                 SDL_SetError("ICON04 ally lock or first-turn cursor differs from the original");
+        if (ok && stage == 4)
+            ok = (next->header.cursor.x == 4 && next->header.cursor.y == 9) ||
+                 SDL_SetError("ICON05 first-turn cursor differs from the original");
+        if (ok && stage == 5)
+            ok = (next->header.cursor.x == 11 && next->header.cursor.y == 17) ||
+                 SDL_SetError("ICON06 first-turn cursor differs from the original");
+        if (ok && stage == 8)
+            ok = (next->header.cursor.x == 3 && next->header.cursor.y == 3) ||
+                 SDL_SetError("ICON09 first-turn cursor differs from the original");
+        if (ok && stage == 9)
+            ok = (next->header.cursor.x == 10 && next->header.cursor.y == 13 &&
+                  next->actors[0].cell.x == 10 && next->actors[0].cell.y == 13) ||
+                 SDL_SetError("ICON10 first-turn leader or cursor differs from the original");
+        if (ok && stage == 11)
+            ok = (next->header.cursor.x == 4 && next->header.cursor.y == 19 &&
+                  next->actors[0].cell.x == 4 && next->actors[0].cell.y == 19) ||
+                 SDL_SetError("ICON12 first-turn leader or cursor differs from the script");
+        if (ok && stage == 12)
+            ok = (next->header.cursor.x == 7 && next->header.cursor.y == 9 &&
+                  next->actors[0].cell.x == 7 && next->actors[0].cell.y == 9) ||
+                 SDL_SetError("ICON13 first-turn leader or cursor differs from the original");
+        if (ok && stage == 13)
+            ok = (next->header.cursor.x == 3 && next->header.cursor.y == 21 &&
+                  next->actors[9].flags == FDPS_SAVED_UNIT_ABSENT && !fdps_save_unit_hp(&next->actors[9]) &&
+                  next->actors[35].bytes_03_04[0] == 1 && !(next->actors[35].flags & FDPS_SAVED_UNIT_ACTED)) ||
+                 SDL_SetError("ICON14 first-turn cursor or scripted actors differ from the original");
+        if (ok && stage == 14)
+            ok = (next->header.cursor.x == 21 && next->header.cursor.y == 33 &&
+                  next->actors[0].cell.x == 21 && next->actors[0].cell.y == 33) ||
+                 SDL_SetError("ICON15 first-turn leader or cursor differs from the original");
+        if (ok && stage == 15)
+            ok = (next->header.cursor.x == 2 && next->header.cursor.y == 7 &&
+                  next->actors[3].cell.x == 2 && next->actors[3].cell.y == 7) ||
+                 SDL_SetError("ICON16 first-turn leader or cursor differs from the original");
+        if (ok && stage == 16)
+            ok = (next->header.cursor.x == 17 && next->header.cursor.y == 19 &&
+                  next->actors[0].cell.x == 17 && next->actors[0].cell.y == 19) ||
+                 SDL_SetError("ICON17 first-turn leader or cursor differs from the original chapter");
+        if (ok && stage == 22)
+            ok = (next->header.cursor.x == 29 && next->header.cursor.y == 14 &&
+                  next->actors[0].cell.x == 29 && next->actors[0].cell.y == 14) ||
+                 SDL_SetError("ICON23 first-turn leader or cursor differs from the original");
+        if (ok && room) {
+            const uint16_t hp[] = {2400, 2000, 2600}, mp[] = {1200, 1400, 1000};
+            const fdps_saved_unit *opponent = &next->actors[9];
+            ok = (opponent->character_id == 112 + room && !opponent->side && opponent->level == 20 &&
+                  opponent->cell.x == 7 && opponent->cell.y == 6 && fdps_save_unit_hp(opponent) == hp[room - 1] &&
+                  fdps_save_unit_mp(opponent) == mp[room - 1] &&
+                  next->header.cursor.x == 7 && next->header.cursor.y == 9) ||
+                 SDL_SetError("ICON11 room %u returned the wrong opponent or starting cursor", room);
+        }
+    }
+    fdps_opening_close(chapter);
+    fdps_opening_scene_close(scene);
+    fdps_opening_close(story);
+    if (ok) {
+        unsigned victory_pages = 0, chapter_pages = 0;
+        for (unsigned i = 0; i < cases[row].victory_count; ++i) victory_pages += cases[row].victory[i].pages;
+        for (unsigned i = 0; i < cases[row].chapter_count; ++i) chapter_pages += cases[row].chapter[i].pages;
+        if (room) chapter_pages += room == 1 ? 3 : 4;
+        printf("Stage %u: %u victory pages, %u stage-%u opening pages, %u actors, %u roster\n",
+               stage, victory_pages, chapter_pages, stage + 1, cases[row].next_units,
+               (unsigned)battle->header.roster_count + (cases[row].recruit >= 0));
+    }
+    return ok;
+}
+
+static bool match_stage14_rays(fdps_disc *disc, const char *directory) {
+    static const struct {
+        fdps_saved_cell direction;
+        unsigned count;
+        uint8_t enemies[4];
+    } rays[] = {{{16,9}, 2, {21,20}}, {{15,10}, 0, {0}}, {{17,10}, 4, {45,41,38,39}}, {{16,11}, 1, {51}}};
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    bool ok = fdps_resume_load_icon_map(disc, 14, NULL, &session.active);
+    snapshot->header.actor_count = 52;
+    snapshot->header.turn = 1;
+    for (unsigned after = 0; ok && after < 2; ++after) {
+        ok = read_reward_sample(directory, "MAP14-ACTORS", after ? "-AFTER" : "-BEFORE",
+                                snapshot->actors, snapshot->header.actor_count * sizeof(*snapshot->actors));
+        if (ok && !after) {
+            fdps_item_shot shot = {.item = 173};
+            const fdps_active_snapshot before = *snapshot;
+            const uint32_t seed = session.field_random_state;
+            ok = (!fdps_session_plan_script_item(&session, &session.active, 35, 1, &shot) && shot.item == 173 &&
+                  fdps_session_plan_script_item(&session, &session.active, 35, 0, &shot) && shot.actor == 35 &&
+                  shot.target == 9 && shot.item == 99 && shot.power == 9999 && shot.end.x == 2 && shot.end.y == 10 &&
+                  session.field_random_state == seed && !session.route && !SDL_memcmp(snapshot, &before, sizeof(before))) ||
+                 SDL_SetError("ICON14 item selection changed combat state or missed the westward ray");
+        }
+        for (unsigned i = 0; ok && i < SDL_arraysize(rays); ++i) {
+            for (unsigned range = 12; ok && range <= 14; range += 2) {
+                const fdps_saved_cell origin = snapshot->actors[35].cell;
+                uint8_t targets[FDPS_SAVE_ACTOR_CAPACITY];
+                unsigned count = fdps_resume_ray_targets(&session.active, origin, rays[i].direction, range, true, targets);
+                ok = (count == rays[i].count && !SDL_memcmp(targets, rays[i].enemies, count)) ||
+                     SDL_SetError("ICON14 enemy ray %u range %u differs", i, range);
+                if (!ok) break;
+                count = fdps_resume_ray_targets(&session.active, origin, rays[i].direction, range, false, targets);
+                unsigned allies = !after && i == 1 && range == 14;
+                ok = (count == allies && (!count || targets[0] == 9)) ||
+                     SDL_SetError("ICON14 allied ray %u range %u differs", i, range);
+            }
+        }
+    }
+    if (ok) {
+        /* 目标离场后即使物品可造成伤害，也不得因射线外的其他单位而中断 AI 待机。 */
+        snapshot->actors[35].flags &= (uint8_t)~FDPS_SAVED_UNIT_ACTED;
+        fdps_item_shot shot = {.item = 173};
+        bool healed;
+        ok = !fdps_session_plan_script_item(&session, &session.active, 35, 0, &shot) && shot.item == 173 &&
+             fdps_session_begin_field_ai(&session, 35, false, NULL) &&
+             fdps_session_commit_field_wait(&session, &healed) && !healed &&
+             (snapshot->actors[35].flags & FDPS_SAVED_UNIT_ACTED);
+    }
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool check_duel_result(fdps_session *session, const fdps_active_snapshot *base,
+                              bool ally_gone, bool enemy_gone, bool full, fdps_field_outcome previous) {
+    fdps_active_snapshot *battle = &session->active.snapshot;
+    *battle = *base;
+    session->victory_dialogue = (fdps_field_story){0};
+    session->field_event_defeat = previous == FDPS_FIELD_DEFEATED_BY_EVENT;
+    session->field_victory = previous == FDPS_FIELD_WON;
+    if (ally_gone) battle->actors[4].flags |= FDPS_SAVED_UNIT_ABSENT;
+    if (enemy_gone) battle->actors[53].flags |= FDPS_SAVED_UNIT_ABSENT;
+    fdps_saved_item *last = &battle->actors[4].items[7];
+    if (!(last->flags & FDPS_SAVED_ITEM_EMPTY)) return SDL_SetError("Expected the original eighth slot to be free");
+    if (full) last->flags &= (uint8_t)~FDPS_SAVED_ITEM_EMPTY;
+    const fdps_active_snapshot before = *battle;
+    uint8_t fragment;
+    const fdps_field_outcome gate = fdps_session_query_field_outcome(session, &fragment);
+    if (!ally_gone && !enemy_gone) return gate == previous || SDL_SetError("Duel discarded its prior result");
+    if (gate != FDPS_FIELD_VICTORY_DIALOGUE || fragment != (ally_gone ? 22 : 23) ||
+        fdps_session_finish_victory_dialogue(session, 24) || SDL_memcmp(battle, &before, sizeof(before)))
+        return SDL_SetError("Wrong first duel result page or premature reward");
+    SDL_ClearError();
+    if (!fdps_session_finish_victory_dialogue(session, fragment)) return false;
+    fdps_active_snapshot expected = before;
+    if (!ally_gone && !full) {
+        if (fdps_session_query_field_outcome(session, &fragment) != FDPS_FIELD_VICTORY_DIALOGUE || fragment != 24 ||
+            SDL_memcmp(battle, &before, sizeof(before)) || !fdps_session_finish_victory_dialogue(session, 24))
+            return SDL_SetError("Duel reward failed to wait for fragment 24");
+        expected.actors[4].items[7] = (fdps_saved_item){.id = 165};
+    }
+    if (fdps_session_field_outcome(session) != FDPS_FIELD_WON || !session->field_victory ||
+        session->field_event_defeat || fdps_session_finish_victory_dialogue(session, fragment) ||
+        SDL_memcmp(battle, &expected, sizeof(expected))) return SDL_SetError("Duel reward committed incorrectly");
+    SDL_ClearError();
+    fdps_active_snapshot prepared;
+    bool alternate = true;
+    battle->actors[52].bytes_27_36[0x34 - 0x27] = 0x23;
+    if (!fdps_session_prepare_victory(session, &prepared, &alternate) || alternate ||
+        prepared.actors[52].bytes_27_36[0x34 - 0x27] || battle->actors[52].bytes_27_36[0x34 - 0x27] != 0x23)
+        return SDL_SetError("Duel did not clear the strategy before roster sync");
+    for (unsigned slot = 0; slot < 9; ++slot) {
+        if (prepared.actors[slot].flags) return SDL_SetError("Duel did not restore unit %u", slot);
+    }
+    return !SDL_memcmp(prepared.roster[4].items, expected.actors[4].items, sizeof(expected.actors[4].items)) ||
+           SDL_SetError("Duel reward was lost at roster sync");
+}
+
+static bool match_stage14_duel(fdps_disc *disc, const char *file, const char *directory) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *battle = &session.active.snapshot;
+    unsigned reward = 0;
+    if (!fdps_resume_enemy_reward(disc, 14, 35, &reward) || reward != 56 ||
+        fdps_resume_enemy_reward(disc, 13, 35, &reward) || fdps_resume_enemy_reward(disc, 14, 34, &reward))
+        return SDL_SetError("Stage 14 duel experience source differs from the original table byte");
+    SDL_ClearError();
+    bool ok = true;
+    for (unsigned branch = 0; ok && branch < 4; ++branch) {
+        if (!fdps_session_begin_load(&session, file, 0) || fdps_session_commit(&session, NULL, NULL) != FDPS_DISC_OK) {
+            ok = false;
+            break;
+        }
+        fdps_saved_unit *target = &battle->actors[35];
+        fdps_field_story story = {0};
+        fdps_field_story_step step;
+        fdps_field_loot loot[FDPS_SAVE_ACTOR_CAPACITY];
+        unsigned slots[FDPS_SAVE_ACTOR_CAPACITY];
+        if (branch == 2) battle->header.turn = 26;
+        if (branch == 3) battle->actors[4].flags |= FDPS_SAVED_UNIT_ABSENT;
+        if (branch == 1) battle->header.turn = 25;
+        ok = battle->header.stage == 14 && battle->header.actor_count == 53 && fdps_save_unit_hp(target) == 1;
+        if (!ok) { SDL_SetError("Unexpected stage 14 invitation fixture"); break; }
+        fdps_save_set_unit_hp(target, 0);
+        if (fdps_session_field_loot(&session, loot) != 1 || loot[0].source != 35 ||
+            loot[0].kind != FDPS_FIELD_LOOT_EVENT || loot[0].value != 21 ||
+            fdps_session_step_fallen_event(&session, loot, 0, &story, false, &step) || story.flow) {
+            ok = SDL_SetError("Duel invitation started before unit 35 was removed");
+            break;
+        }
+        SDL_ClearError();
+        fdps_session_remove_field_fallen(&session, &loot[0].source, 1);
+        /* 主动攻击先经 sub_1DD30，原版询问时经验已由 15 加至 57。 */
+        uint8_t balance;
+        if (!fdps_session_apply_field_growth(&session, 0, 42, &balance) ||
+            !fdps_session_step_fallen_event(&session, loot, 0, &story, false, &step)) { ok = false; break; }
+        battle->actors[0].experience = balance;
+        size_t count = fdps_session_field_fallen(&session, slots);
+        if (step.kind != FDPS_STORY_COLLAPSE || count != 41 || battle->header.actor_count != 53) {
+            ok = SDL_SetError("Duel invitation skipped the original 41 enemy collapses");
+            break;
+        }
+        fdps_session_remove_field_fallen(&session, slots, count);
+        if (!fdps_session_step_fallen_event(&session, loot, 0, &story, false, &step)) { ok = false; break; }
+        if (branch >= 2) {
+            ok = (step.kind == FDPS_STORY_DONE && session.field_victory && battle->header.actor_count == 53 &&
+                  !battle->terrain_state[16]) || SDL_SetError("Out-of-time or absent ally still received a duel invitation");
+            continue;
+        }
+        if (step.kind != FDPS_STORY_DIALOGUE || step.fragment != 18 || battle->header.actor_count != 54 ||
+            !fdps_session_step_fallen_event(&session, loot, 0, &story, false, &step) ||
+            step.kind != FDPS_STORY_QUESTION || step.fragment != 19 || step.portrait != 3 ||
+            battle->terrain_state[16] || !match_units(directory, "QUESTION-ACTORS", battle->actors, 54, false)) {
+            ok = false; break;
+        }
+        const fdps_active_snapshot question = *battle;
+        if (!fdps_session_step_fallen_event(&session, loot, 0, &story, branch == 1, &step) ||
+            step.kind != FDPS_STORY_DIALOGUE || step.fragment != (branch ? 21 : 20) ||
+            SDL_memcmp(battle, &question, sizeof(question)) ||
+            !fdps_session_step_fallen_event(&session, loot, 0, &story, false, &step) || step.kind != FDPS_STORY_DONE) {
+            ok = SDL_SetError("Duel answer committed before its reply finished"); break;
+        }
+        if (branch) {
+            ok = (session.field_victory && !battle->terrain_state[16] && !SDL_memcmp(battle, &question, sizeof(question))) ||
+                 SDL_SetError("Declining the duel changed the party");
+        } else {
+            session.field_attack_actor = 1;
+            fdps_session_finish_field_attack(&session);
+            ok = battle->terrain_state[16] == 1 && !session.field_victory &&
+                 fdps_session_field_outcome(&session) == FDPS_FIELD_UNRESOLVED &&
+                 match_units(directory, "DUEL-ACTORS", battle->actors, 54, false);
+            const fdps_active_snapshot active = *battle;
+            const fdps_field_outcome prior[] = {FDPS_FIELD_UNRESOLVED, FDPS_FIELD_DEFEATED_BY_EVENT, FDPS_FIELD_WON};
+            for (unsigned i = 0; ok && i < 8; ++i)
+                for (unsigned j = 0; ok && j < SDL_arraysize(prior); ++j)
+                    ok = check_duel_result(&session, &active, i & 1, i & 2, i & 4, prior[j]);
+        }
+    }
+    if (ok) {
+        ok = fdps_session_begin_load(&session, file, 0) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK;
+        for (unsigned slot = 28; slot <= 38; ++slot) battle->actors[slot].bytes_27_36[0x34 - 0x27] = 0xa7;
+        unsigned slot = 16;
+        fdps_field_story story = {0};
+        fdps_field_story_step step;
+        fdps_field_loot loot[FDPS_SAVE_ACTOR_CAPACITY];
+        fdps_save_set_unit_hp(&battle->actors[slot], 0);
+        ok = ok && fdps_session_field_loot(&session, loot) == 1 && loot[0].value == 20;
+        fdps_session_remove_field_fallen(&session, &slot, 1);
+        ok = ok && fdps_session_step_fallen_event(&session, loot, 0, &story, false, &step) && step.kind == FDPS_STORY_DONE;
+        for (unsigned i = 28; ok && i <= 38; ++i)
+            ok = battle->actors[i].bytes_27_36[0x34 - 0x27] == (i == 28 || i == 38 ? 0xa7 : 0xa0);
+        slot = 52;
+        fdps_save_set_unit_hp(&battle->actors[slot], 0);
+        ok = ok && fdps_session_field_loot(&session, loot) == 1 && loot[0].kind == FDPS_FIELD_LOOT_DEFEAT && loot[0].value == 255;
+        fdps_session_remove_field_fallen(&session, &slot, 1);
+        ok = (ok && fdps_session_commit_fallen_result(&session, loot) &&
+              fdps_session_field_outcome(&session) == FDPS_FIELD_DEFEATED_BY_EVENT) ||
+             SDL_SetError("Stage 14 unit 16 strategy release or unit 52 defeat differs");
+    }
+    fdps_session_close(&session);
+    if (ok) SDL_Log("Stage 14: 54 original actors at invitation and duel, 4 invitation paths, 24 duel outcomes, item 165 and roster sync");
+    return ok;
+}
+
+static bool check_stage_three_village_display(const fdps_disc *disc, const fdps_active_snapshot *party) {
+    fdps_opening_scene *scene = fdps_opening_scene_create(disc);
+    uint8_t pixels[VGA_W * VGA_H] = {0};
+    const fdps_village_equipment equipment[3] = {0};
+    const uint8_t members[] = {0, 1, 2};
+    fdps_village_stock stock;
+    /* 原版 SELBAR.CEL 第 2 帧右沿为色号 8，止于屏幕第 310 列。 */
+    const bool ok = scene && fdps_opening_scene_load_village(scene) &&
+        fdps_opening_scene_shop_members(scene, party, 0, 2, 0, pixels) && pixels[136 * VGA_W + 310] == 8 &&
+        fdps_opening_scene_shop_equipment(scene, party, equipment, 0, 2, 0, pixels) && pixels[142 * VGA_W + 310] == 8 &&
+        fdps_opening_scene_church_ranks(scene, party, members, party->roster, 3, 2, 0, pixels) && pixels[136 * VGA_W + 310] == 8 &&
+        fdps_resume_read_village_stock(disc, 3, FDPS_SHOP_WEAPON, &stock) && stock.count == 10 &&
+        fdps_opening_scene_shop_stock(scene, &stock, 0, 0, 0, pixels) &&
+        fdps_opening_scene_shop_stock(scene, &stock, 4, 9, 0, pixels);
+    fdps_opening_scene_close(scene);
+    return ok;
+}
+
+static bool check_stage_three_cursor_bounds(fdps_session *session) {
+    const fdps_saved_cell start = fdps_session_cursor(session);
+    if (!fdps_session_move_field_cursor(session, 23 - start.x, 23 - start.y) ||
+        fdps_session_move_field_cursor(session, 1, 0) || fdps_session_move_field_cursor(session, 0, 1))
+        return SDL_SetError("Stage 3 cursor can cross the original base-map boundary");
+    const fdps_saved_cell edge = fdps_session_cursor(session);
+    if (edge.x != 23 || edge.y != 23 || !fdps_session_move_field_cursor(session, start.x - edge.x, start.y - edge.y))
+        return SDL_SetError("Stage 3 rejected edge input changed the cursor");
+    fdps_active_snapshot previous = session->active.snapshot;
+    previous.header.cursor = (fdps_saved_cell){24, 25};
+    fdps_resume_pending *pending = fdps_resume_begin_active(session->disc, &previous, NULL);
+    const fdps_resume_state *candidate = fdps_resume_pending_scene(pending);
+    const fdps_saved_cell restored = candidate ? fdps_resume_field_cursor(candidate) : (fdps_saved_cell){0};
+    const bool ok = candidate && candidate->snapshot.header.cursor.x == 24 && candidate->snapshot.header.cursor.y == 25 &&
+                    restored.x == 23 && restored.y == 23;
+    fdps_resume_cancel(&pending);
+    return ok || SDL_SetError("Stage 3 old port save should display the cursor at the original map boundary");
+}
+
+static bool match_common_result(fdps_disc *disc, const char *file, unsigned stage) {
+    fdps_session session = {.disc = disc};
+    bool ok = true;
+    for (unsigned room = stage == 10 ? 1 : 0; ok && room <= (stage == 10 ? 3u : 0u); ++room) {
+        if (stage == 9 || stage == 23)
+            ok = fdps_session_begin_load(&session, file, 0) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK;
+        else ok = fdps_save_load_active(file, &session.active.snapshot);
+        if (ok) ok = check_common_result(&session, stage, room);
+    }
+    if (ok && stage == 3) {
+        const unsigned slot = 4;
+        fdps_field_loot loot[FDPS_SAVE_ACTOR_CAPACITY];
+        ok = fdps_session_begin_load(&session, file, 0) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK &&
+             check_stage_three_cursor_bounds(&session) &&
+             check_stage_three_village_display(disc, &session.active.snapshot);
+        if (ok) {
+            fdps_save_set_unit_hp(&session.active.snapshot.actors[slot], 0);
+            ok = fdps_session_field_loot(&session, loot) == 1 && loot[0].source == slot &&
+                loot[0].kind == FDPS_FIELD_LOOT_DEFEAT && loot[0].value == 25;
+            fdps_session_remove_field_fallen(&session, &slot, 1);
+            ok = (ok && fdps_session_field_outcome(&session) == FDPS_FIELD_UNRESOLVED &&
+                fdps_session_commit_fallen_result(&session, loot) &&
+                fdps_session_field_outcome(&session) == FDPS_FIELD_DEFEATED_BY_EVENT) ||
+                SDL_SetError("Stage 3 role 1 fall must allow dialogue 25 before committing defeat");
+        }
+    }
+    fdps_session_close(&session);
+    return ok;
+}
+
+/* sub_3AE80 @0x3ae80 判断固定槽 77，sub_3B0B0 @0x3b0b0 只在支线结束后恢复角色编号 0 至 11。 */
+/* sub_3AE80 @0x3ae80、sub_3B3D0 @0x3b3d0 均优先处理对手退场，收框后才交换物品。 */
+static bool check_duel_outcomes(fdps_session *session, unsigned opponent, unsigned win_fragment, uint8_t reward) {
+    const fdps_active_snapshot initial = session->active.snapshot;
+    fdps_active_snapshot *battle = &session->active.snapshot;
+    const fdps_field_outcome previous[] = {FDPS_FIELD_UNRESOLVED, FDPS_FIELD_DEFEATED_BY_EVENT, FDPS_FIELD_WON};
+    for (unsigned fallen = 0; fallen < 4; ++fallen) {
+        for (unsigned bag = 0; bag < 3; ++bag) {
+            for (unsigned prior = 0; prior < SDL_arraysize(previous); ++prior) {
+                *battle = initial;
+                session->victory_dialogue = (fdps_field_story){0};
+                session->field_event_defeat = prior == 1;
+                session->field_victory = prior == 2;
+                battle->actors[4].flags |= fallen & 1;
+                battle->actors[opponent].flags |= (fallen >> 1) & 1;
+                fdps_saved_item *last = &battle->actors[4].items[7];
+                if (bag) *last = (fdps_saved_item){.id = 194, .flags = bag == 1 ? FDPS_SAVED_ITEM_EMPTY : 0};
+                const fdps_saved_item before = *last;
+                uint8_t fragment;
+                fdps_field_outcome result = fdps_session_query_field_outcome(session, &fragment);
+                if (!fallen) {
+                    if (result != previous[prior]) return SDL_SetError("Duel overwrote a pending battle result");
+                    continue;
+                }
+                const unsigned dialogue = fallen & 2 ? win_fragment : win_fragment + 1;
+                if (result != FDPS_FIELD_VICTORY_DIALOGUE || fragment != dialogue || SDL_memcmp(last, &before, sizeof(before)) ||
+                    fdps_session_finish_victory_dialogue(session, dialogue + 2) ||
+                    !fdps_session_finish_victory_dialogue(session, dialogue) || fdps_session_field_outcome(session) != FDPS_FIELD_WON)
+                    return SDL_SetError("Stage %u duel outcome %u, inventory %u, previous %u", battle->header.stage, fallen, bag, prior);
+                fdps_saved_item expected = before;
+                if ((fallen & 2) && bag != 2) expected = (fdps_saved_item){.id = reward};
+                if (SDL_memcmp(last, &expected, sizeof(expected))) return SDL_SetError("Duel changed the wrong item");
+            }
+        }
+    }
+    *battle = initial;
+    session->field_event_defeat = session->field_victory = false;
+    session->victory_dialogue = (fdps_field_story){0};
+    return true;
+}
+
+static bool stage18_duel_branch(fdps_session *session, const char *file, bool refuse) {
+    if (!fdps_session_begin_load(session, file, 0) || fdps_session_commit(session, NULL, NULL) != FDPS_DISC_OK)
+        return false;
+    fdps_active_snapshot *battle = &session->active.snapshot;
+    const unsigned count = battle->header.actor_count;
+    if (battle->header.stage != 18 || (count != 54 && count != 77) || fdps_save_unit_hp(&battle->actors[10]) != 1)
+        return SDL_SetError("Unexpected stage 18 duel fixture");
+    const fdps_saved_item original_item = battle->actors[4].items[7];
+    if (original_item.id != 165 || original_item.flags || battle->terrain_state[17])
+        return SDL_SetError("Expected the stage 14 reward before the duel");
+    fdps_save_set_unit_hp(&battle->actors[10], 0);
+    for (unsigned flags = 0; flags < 32; ++flags) {
+        battle->header.turn = (flags & 1) ? 21 : 20;
+        battle->actors[10].flags = (flags >> 1) & 1;
+        battle->actors[0].flags = (flags >> 2) & 1;
+        battle->actors[4].flags = (flags >> 3) & 1;
+        battle->actors[4].items[7].id = (flags & 16) ? 165 : 0;
+        for (unsigned prior = 0; prior < 3; ++prior) {
+            session->field_victory = prior == 2;
+            session->field_event_defeat = prior == 1;
+            fdps_field_outcome expected = FDPS_FIELD_UNRESOLVED;
+            if (prior == 1) expected = FDPS_FIELD_DEFEATED_BY_EVENT;
+            else if (prior == 0 && (flags & 4)) expected = FDPS_FIELD_LEADER_FALLEN;
+            else if (prior == 2 || (flags & 2))
+                expected = ((flags & 25) == 16) ? FDPS_FIELD_VICTORY_STORY : FDPS_FIELD_WON;
+            if (fdps_session_field_outcome(session) != expected)
+                return SDL_SetError("Stage 18 decision differs for flags %u, previous %u", flags, prior);
+        }
+    }
+    session->field_victory = session->field_event_defeat = false;
+    battle->actors[0].flags = battle->actors[4].flags = 0;
+    battle->actors[10].flags = FDPS_SAVED_UNIT_ABSENT;
+    battle->actors[4].items[7] = original_item;
+    battle->header.turn = count == 77 ? 6 : 1;
+    fdps_field_story_step step;
+    fdps_active_snapshot result;
+    if (fdps_session_field_outcome(session) != FDPS_FIELD_VICTORY_STORY || battle->header.actor_count != count ||
+        !fdps_session_step_victory_story(session, false, &step) || step.kind != FDPS_STORY_DIALOGUE || step.fragment != 13 ||
+        !session->field_victory || battle->header.actor_count != count + 1 || battle->actors[count].character_id != 35 ||
+        fdps_session_prepare_victory(session, &result, NULL))
+        return SDL_SetError("Stage 18 group 2 or invitation order differs");
+    const fdps_active_snapshot question = *battle;
+    if (!fdps_session_step_victory_story(session, false, &step) || step.kind != FDPS_STORY_QUESTION ||
+        step.fragment != 14 || step.portrait != 35 ||
+        !fdps_session_step_victory_story(session, refuse, &step) || step.kind != FDPS_STORY_DIALOGUE ||
+        step.fragment != (refuse ? 15 : 16) || SDL_memcmp(battle, &question, sizeof(question)) ||
+        !fdps_session_step_victory_story(session, false, &step) || step.kind != FDPS_STORY_DONE ||
+        battle->terrain_state[17] != 1 || session->field_victory != refuse)
+        return SDL_SetError("Stage 18 invitation committed outside its reply");
+    for (unsigned i = 0; i < FDPS_SAVE_ACTOR_CAPACITY; ++i) {
+        uint8_t expected = !refuse && i < 77 && i != 4 ? 1 : question.actors[i].flags;
+        if (battle->actors[i].flags != expected) return SDL_SetError("Stage 18 duel changed slot %u incorrectly", i);
+    }
+    if (!refuse) {
+        uint8_t fragment = 0;
+        if (count == 77) {
+            if (!check_duel_outcomes(session, 77, 17, 166)) return false;
+            battle->actors[4].flags = FDPS_SAVED_UNIT_ABSENT;
+            if (fdps_session_query_field_outcome(session, &fragment) != FDPS_FIELD_VICTORY_DIALOGUE || fragment != 18)
+                return SDL_SetError("Missing stage 18 duel loss dialogue");
+        }
+        battle->actors[77].flags |= FDPS_SAVED_UNIT_ABSENT;
+        if (fdps_session_query_field_outcome(session, &fragment) != FDPS_FIELD_VICTORY_DIALOGUE || fragment != 17 ||
+            battle->actors[4].items[7].id != 165 || !fdps_session_finish_victory_dialogue(session, 17) ||
+            battle->actors[4].items[7].id != 166 || battle->actors[4].items[7].flags)
+            return SDL_SetError("Stage 18 did not exchange the duel reward after fragment 17");
+    }
+    if (!fdps_session_prepare_victory(session, &result, NULL)) return false;
+    for (unsigned i = 0; i < result.header.actor_count; ++i) {
+        fdps_saved_unit expected = battle->actors[i];
+        if (expected.character_id <= 11) {
+            expected.flags = 0;
+            fdps_save_set_unit_hp(&expected, fdps_save_unit_max_hp(&expected));
+            fdps_save_set_unit_mp(&expected, fdps_save_unit_max_mp(&expected));
+        }
+        if (SDL_memcmp(&result.actors[i], &expected, sizeof(expected)))
+            return SDL_SetError("Stage 18 victory changed unit %u incorrectly", i);
+    }
+    return true;
+}
+
+static bool match_stage18_duel(fdps_disc *disc, const char *file) {
+    unsigned reward;
+    if (!fdps_resume_enemy_reward(disc, 18, 35, &reward) || reward != 56)
+        return SDL_SetError("Stage 18 duel experience differs from the original resource");
+    fdps_session session = {.disc = disc};
+    bool ok = stage18_duel_branch(&session, file, false) && stage18_duel_branch(&session, file, true);
+    fdps_session_close(&session);
+    return ok;
+}
+
+static bool match_duel_roster(fdps_disc *disc, const char *file, const char *directory, unsigned stage) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *battle = &session.active.snapshot;
+    fdps_active_snapshot victory;
+    fdps_saved_unit original[14];
+    const unsigned opponent = stage == 18 ? 77u : 82u;
+    const unsigned members = stage == 18 ? 13u : 14u;
+    const unsigned reward_fragment = stage == 18 ? 17u : 25u;
+    const size_t bytes = members * sizeof(*original);
+    if (!fdps_save_load_active(file, battle) || battle->header.stage != stage || battle->header.actor_count != opponent + 1 ||
+        battle->header.roster_count != members || !battle->terrain_state[17])
+        return SDL_SetError("Expected the stage %u duel", stage);
+    if (!read_reward_sample(directory, "OUTCOME", "-ACTORS", battle->actors, (opponent + 1) * sizeof(battle->actors[0])) ||
+        !read_reward_sample(directory, stage == 18 ? "WIN18" : "WIN23", "-ROSTER", original, bytes)) return false;
+    uint8_t fragment;
+    if (fdps_session_query_field_outcome(&session, &fragment) != FDPS_FIELD_VICTORY_DIALOGUE ||
+        fragment != reward_fragment + !(battle->actors[opponent].flags & FDPS_SAVED_UNIT_ABSENT) ||
+        !fdps_session_finish_victory_dialogue(&session, fragment) ||
+        !fdps_session_prepare_victory(&session, &victory, NULL)) return false;
+    for (size_t i = 0; i < bytes; ++i) {
+        if (((const uint8_t *)victory.roster)[i] != ((const uint8_t *)original)[i])
+            return SDL_SetError("Stage %u fragment %u roster differs at member %zu byte %zu",
+                                stage, fragment, i / sizeof(*original), i % sizeof(*original));
+    }
+    printf("Stage %u fragment %u: all %zu original roster bytes match\n", stage, fragment, bytes);
+    return true;
+}
+
+/* sub_3A4B0 @0x3a4b0 先判主角失败，再等片段 13 返回。sub_3A520 @0x3a520 接管战后流程。 */
+static bool match_stage2_result(fdps_disc *disc, const char *file) {
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *battle = &session.active.snapshot;
+    if (!fdps_save_load_active(file, battle)) return false;
+    if (battle->header.stage != 2 || battle->header.actor_count != 5 || battle->header.roster_count != 3)
+        return SDL_SetError("Unexpected stage 2 fixture");
+    const fdps_field_outcome outcomes[] = {FDPS_FIELD_UNRESOLVED, FDPS_FIELD_LEADER_FALLEN,
+                                           FDPS_FIELD_VICTORY_DIALOGUE, FDPS_FIELD_LEADER_FALLEN};
+    uint8_t fragment;
+    for (unsigned flags = 0; flags < SDL_arraysize(outcomes); ++flags) {
+        battle->actors[0].flags = (uint8_t)(flags & 1u);
+        battle->actors[4].flags = (uint8_t)(flags >> 1);
+        if (fdps_session_query_field_outcome(&session, &fragment) != outcomes[flags] ||
+            fragment != (flags == 2 ? 13u : 0u)) return SDL_SetError("Stage 2 outcome, flags %u", flags);
+    }
+    battle->actors[0].flags = 0;
+    fdps_active_snapshot result;
+    if (fdps_session_prepare_victory(&session, &result, NULL) || fdps_session_finish_victory_dialogue(&session, 14))
+        return SDL_SetError("Stage 2 victory committed before the objective dialogue");
+    const fdps_opening_view field = {.scene = &session.active};
+    fdps_opening *objective = fdps_opening_begin_field_dialogue(field, 13);
+    fdps_opening_scene *scene = fdps_opening_scene_create(disc);
+    const expected_dialogue before = {2, 13, 2}, win = {2, 14, 8};
+    bool alternate = true;
+    bool ok = objective && scene && check_script_pages(objective, scene, &before, 1) &&
+              fdps_session_finish_victory_dialogue(&session, 13) &&
+              fdps_session_field_outcome(&session) == FDPS_FIELD_WON &&
+              !fdps_session_finish_victory_dialogue(&session, 13) &&
+              fdps_session_prepare_victory(&session, &result, &alternate);
+    fdps_opening_close(objective);
+    if (ok && (alternate || fdps_save_unit_hp(&result.actors[4]) || !fdps_save_unit_hp(&battle->actors[4]) ||
+               SDL_memcmp(result.roster[0].items, battle->actors[0].items, sizeof(result.roster[0].items))))
+        ok = SDL_SetError("Stage 2 victory changed the source battle or failed to prepare the roster");
+    fdps_opening *story = ok ? fdps_opening_begin_victory(disc, &result, 0, 0, alternate) : NULL;
+    fdps_opening *chapter = NULL;
+    ok = story && !SDL_strcmp(fdps_opening_victory_info(story)->script, "WIN02.DAT") &&
+         fdps_opening_victory_info(story)->next_stage == 3 && check_script_pages(story, scene, &win, 1);
+    if (ok) {
+        const fdps_opening_view view = fdps_opening_current(story);
+        ok = (view.camera_x == 19 * FDPS_TILE_PREVIEW_SIDE && view.camera_y == 10 * FDPS_TILE_PREVIEW_SIDE) ||
+             SDL_SetError("WIN02 dialogue moved the script camera to (%d,%d)", view.camera_x, view.camera_y);
+    }
+    if (ok) {
+        result = fdps_opening_current(story).scene->snapshot;
+        result.header.stage = 3;
+        uint16_t costs[FDPS_SAVE_ROSTER_CAPACITY];
+        if (fdps_session_village_revive(&result, costs)) chapter = fdps_opening_begin_chapter(disc, &result, 3);
+        const expected_dialogue pages[] = {{3,9,5}, {3,10,1}, {3,11,1}, {3,12,8}, {3,15,1}, {3,16,1},
+                                           {3,17,1}, {3,18,1}, {3,13,1}, {3,19,2}, {3,20,3}, {3,21,4}, {3,22,3}};
+        ok = chapter && check_script_pages(chapter, scene, pages, SDL_arraysize(pages));
+    }
+    if (ok) {
+        const fdps_active_snapshot *next = &fdps_opening_current(chapter).scene->snapshot;
+        ok = (next->header.stage == 3 && next->header.turn == 1 && next->header.actor_count == 26 &&
+              next->header.roster_count == 4 && next->roster[3].character_id == 1 &&
+              next->header.cursor.x == 5 && next->header.cursor.y == 14) || SDL_SetError("Stage 3 deployment or recruitment differs");
+        if (ok) printf("Stage 2: 2 objective pages, 8 victory pages, 32 chapter pages, stage 3 turn 1, "
+                       "%u actors, 4 roster, cursor (%u,%u)\n", next->header.actor_count, next->header.cursor.x, next->header.cursor.y);
+    }
+    fdps_opening_close(chapter);
+    fdps_opening_scene_close(scene);
+    fdps_opening_close(story);
+    return ok;
+}
+
+static bool match_stage17_result(fdps_disc *disc, const char *file) {
+    fdps_active_snapshot original;
+    if (!fdps_save_load_active(file, &original)) return false;
+    if (original.header.stage != 17 || original.header.turn != 13 || original.header.actor_count != 60 ||
+        original.header.roster_count != 12 || fdps_save_unit_hp(&original.actors[57]) != 338)
+        return SDL_SetError("Expected the original stage 17 turn-13 save");
+    fdps_session session = {.disc = disc};
+    fdps_active_snapshot *battle = &session.active.snapshot;
+    fdps_active_snapshot after = original;
+    for (unsigned flags = 0; flags < 4; ++flags) {
+        *battle = original;
+        if (flags & 1) battle->actors[57].flags |= FDPS_SAVED_UNIT_ABSENT;
+        if (flags & 2) battle->actors[0].flags |= FDPS_SAVED_UNIT_ABSENT;
+        fdps_field_outcome expected = flags & 2 ? FDPS_FIELD_LEADER_FALLEN :
+                                      flags & 1 ? FDPS_FIELD_WON : FDPS_FIELD_UNRESOLVED;
+        if (fdps_session_field_outcome(&session) != expected) return SDL_SetError("Stage 17 outcome, flags %u", flags);
+        bool untouched = true;
+        if (expected != FDPS_FIELD_WON && (fdps_session_prepare_victory(&session, &after, &untouched) ||
+            !untouched || SDL_memcmp(&after, &original, sizeof(after)))) return SDL_SetError("Unwon battle changed output");
+    }
+    static const struct { bool item; unsigned matching; } cases[] = {{false, 0}, {true, 0}, {false, 9}, {true, 8}, {true, 9}};
+    for (unsigned i = 0; i < SDL_arraysize(cases); ++i) {
+        *battle = original;
+        battle->actors[57].flags |= FDPS_SAVED_UNIT_ABSENT;
+        for (unsigned slot = 0; slot < cases[i].matching; ++slot)
+            battle->actors[slot].icon_id = battle->actors[slot].character_id;
+        if (cases[i].matching == 8) battle->actors[8].flags |= FDPS_SAVED_UNIT_ABSENT;
+        if (cases[i].item) battle->actors[0].items[1] = (fdps_saved_item){.id = 169};
+        const fdps_active_snapshot before = *battle;
+        const bool trade = cases[i].item && cases[i].matching == 9;
+        bool alternate = !trade;
+        if (!fdps_session_prepare_victory(&session, &after, &alternate)) return false;
+        if (alternate != trade || SDL_memcmp(battle, &before, sizeof(before))) return SDL_SetError("Stage 17 branch %u", i);
+        fdps_saved_unit expected[FDPS_SAVE_ACTOR_CAPACITY];
+        SDL_memcpy(expected, before.actors, sizeof(expected));
+        for (unsigned slot = 0; slot < before.header.actor_count; ++slot)
+            if (!expected[slot].side) fdps_save_set_unit_hp(&expected[slot], 0);
+        if (trade) {
+            fdps_saved_item *items = expected[0].items;
+            SDL_memmove(items + 1, items + 2, 6 * sizeof(*items));
+            items[6] = (fdps_saved_item){.id = 219};
+            items[7].flags = FDPS_SAVED_ITEM_EMPTY;
+        }
+        if (SDL_memcmp(after.actors, expected, sizeof(expected)) ||
+            SDL_memcmp(after.roster[0].items, expected[0].items, sizeof(expected[0].items)))
+            return SDL_SetError("Stage 17 actor records or roster item transfer, branch %u", i);
+        if ((!i || trade) && !check_stage17_handoff(disc, &after, alternate)) return false;
+    }
+    puts("Stage 17: 4 field outcomes, 5 branches, 19/26 victory pages, both chapter 18 openings (6 pages, 54 actors, 13 roster)");
+    return true;
+}
+
 static bool match_stage26_result(fdps_disc *disc, const char *file) {
     fdps_session session = {.disc = disc};
     bool ok = false;
@@ -4761,14 +7702,15 @@ static bool match_stage26_result(fdps_disc *disc, const char *file) {
     }
     battle->actors[0].flags &= (uint8_t)~FDPS_SAVED_UNIT_ABSENT;
     fdps_active_snapshot after;
-    if (!fdps_session_prepare_victory(&session, &after) || SDL_memcmp(&after, battle, sizeof(after))) {
+    bool alternate = true;
+    if (!fdps_session_prepare_victory(&session, &after, &alternate) || alternate || SDL_memcmp(&after, battle, sizeof(after))) {
         SDL_SetError("WIN26 must not spend quest items before the bad ending");
         goto done;
     }
     battle->actors[0].items[0] = (fdps_saved_item){.id = 179};
     battle->actors[3].items[0] = (fdps_saved_item){.id = 220};
     const fdps_saved_unit before[2] = {battle->actors[0], battle->actors[3]};
-    if (fdps_session_stage26_bad_ending(battle) || !fdps_session_prepare_victory(&session, &after) ||
+    if (fdps_session_stage26_bad_ending(battle) || !fdps_session_prepare_victory(&session, &after, &alternate) || !alternate ||
         SDL_memcmp(after.actors[0].items, before[0].items + 1, sizeof(before[0].items) - sizeof(fdps_saved_item)) ||
         SDL_memcmp(after.actors[3].items, before[1].items + 1, sizeof(before[1].items) - sizeof(fdps_saved_item)) ||
         !(after.actors[0].items[7].flags & FDPS_SAVED_ITEM_EMPTY) ||
@@ -4784,7 +7726,9 @@ done:
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3 && (argc < 5 || argc > 8)) return 2;
+    const bool village_stock = argc == 4 && !SDL_strcmp(argv[3], "--village-stock");
+    const bool church_rank = argc == 6 && !SDL_strcmp(argv[3], "--church-rank");
+    if (!village_stock && argc != 3 && (argc < 5 || argc > 8)) return 2;
     const bool turn_event = argc >= 7 && !SDL_strcmp(argv[3], "--turn-event");
     const bool ordered_turn_event = argc == 7 && !SDL_strcmp(argv[3], "--ordered-turn-event");
     const bool first_frames = argc >= 7 && !SDL_strcmp(argv[argc - 1], "--with-first-frames");
@@ -4809,6 +7753,28 @@ int main(int argc, char **argv) {
     const bool ai_round = argc == 6 && !SDL_strcmp(argv[3], "--field-ai-round");
     const bool ai_returns = argc == 6 && !SDL_strcmp(argv[3], "--field-ai-returns");
     const bool round_rest = argc == 6 && !SDL_strcmp(argv[3], "--field-round-rest");
+    const bool equipment = argc == 6 && !SDL_strcmp(argv[3], "--field-equipment");
+    const bool field_mp = argc == 6 && !SDL_strcmp(argv[3], "--field-mp");
+    const bool field_stats = argc == 6 && !SDL_strcmp(argv[3], "--field-stat-items");
+    const bool field_targeting = argc == 6 && !SDL_strcmp(argv[3], "--field-targeting");
+    const bool special_aim = argc == 6 && !SDL_strcmp(argv[3], "--field-special-aim");
+    const bool field_reusable = argc == 6 && !SDL_strcmp(argv[3], "--field-reusable");
+    const bool field_damage = argc == 6 && !SDL_strcmp(argv[3], "--field-damage");
+    const bool field_settings = argc == 6 && !SDL_strcmp(argv[3], "--field-settings");
+    const bool field_information = argc == 5 && !SDL_strcmp(argv[3], "--field-information");
+    const bool field_overview = argc == 5 && !SDL_strcmp(argv[3], "--field-overview");
+    const bool ai_chest = argc == 6 && !SDL_strcmp(argv[3], "--ai-chest");
+    const bool ai_mode11 = argc == 6 && !SDL_strcmp(argv[3], "--ai-mode11");
+    const bool ai_quake = argc == 6 && !SDL_strcmp(argv[3], "--ai-quake");
+    const bool group_heal = argc == 6 && !SDL_strcmp(argv[3], "--group-heal");
+    const bool support_spell = argc == 6 && !SDL_strcmp(argv[3], "--support-spell");
+    const bool status_spell13 = argc == 5 && !SDL_strcmp(argv[3], "--status-spell13");
+    const bool backdrop_spell = argc == 6 && !SDL_strcmp(argv[3], "--backdrop-spell");
+    const bool player_quake = argc == 6 && (!SDL_strcmp(argv[3], "--player-quake") || !SDL_strcmp(argv[3], "--player-quake11"));
+    const bool ai_revival = argc == 6 && !SDL_strcmp(argv[3], "--ai-revival");
+    const bool field_story = argc == 6 && (!SDL_strcmp(argv[3], "--field-story-a") ||
+                             !SDL_strcmp(argv[3], "--field-story-b") || !SDL_strcmp(argv[3], "--field-story-c"));
+    const bool give = argc == 6 && !SDL_strcmp(argv[3], "--field-give");
     const bool spell_damage = argc == 6 && !SDL_strcmp(argv[3], "--field-spell-damage");
     const bool ally_spell_damage = argc == 6 && !SDL_strcmp(argv[3], "--field-ally-spell-damage");
     const bool march_open = argc == 6 && !SDL_strcmp(argv[3], "--march-open");
@@ -4818,18 +7784,88 @@ int main(int argc, char **argv) {
     const bool map07_arrival = argc == 7 && !SDL_strcmp(argv[3], "--map07-arrival");
     const bool landing_event = argc == 7 && !SDL_strcmp(argv[3], "--landing-event");
     const bool stage26_result = argc == 5 && !SDL_strcmp(argv[3], "--stage26-result");
+    const bool stage18 = (argc == 5 && (!SDL_strcmp(argv[3], "--stage18-result") || !SDL_strcmp(argv[3], "--stage18-duel"))) ||
+                         (argc == 6 && !SDL_strcmp(argv[3], "--stage18-duel-roster"));
+    const bool stage19 = argc == 5 && !SDL_strcmp(argv[3], "--stage19-result");
+    const bool stage20 = argc == 5 && !SDL_strcmp(argv[3], "--stage20-result");
+    const bool stage21 = argc == 5 && !SDL_strcmp(argv[3], "--stage21-result");
+    const bool stage22 = argc == 5 && !SDL_strcmp(argv[3], "--stage22-result");
+    const bool stage23_roster = argc == 6 && !SDL_strcmp(argv[3], "--stage23-duel-roster");
+    const bool stage23 = stage23_roster || (argc == 5 && !SDL_strcmp(argv[3], "--stage23-result"));
+    const bool stage24 = argc == 5 && !SDL_strcmp(argv[3], "--stage24-result");
+    const bool stage25 = argc == 5 && !SDL_strcmp(argv[3], "--stage25-result");
+    const bool stage27 = argc == 5 && !SDL_strcmp(argv[3], "--stage27-result");
+    const bool stage28 = argc == 5 && !SDL_strcmp(argv[3], "--stage28-result");
     const bool player_spell = argc == 6 && !SDL_strcmp(argv[3], "--player-spell");
     const bool expanded_spell = argc == 6 && !SDL_strcmp(argv[3], "--expanded-spell");
-    const bool cd2 = final_field || final_field_clock || final_target_clock || final_target_sequence || resumed_field_clock ||
-                     final_victory || final_dialogue || final_raster ||
-                     spell_damage || ai_attack || ai_reward || ai_round || ai_returns || round_rest ||
-                     march_open || march_reply || final_arrival || stage26_result || player_spell || expanded_spell ||
+    const bool cd2 = church_rank || final_field || final_field_clock || final_target_clock || final_target_sequence || resumed_field_clock ||
+                     final_victory || final_dialogue || final_raster || player_quake || group_heal || support_spell || status_spell13 || backdrop_spell ||
+                     spell_damage || ai_attack || ai_reward || ai_round || ai_returns || ai_chest || ai_revival || round_rest || equipment || give || field_mp || field_stats || field_targeting || special_aim || field_reusable || field_damage || field_settings || field_information || field_overview || field_story ||
+                     march_open || march_reply || final_arrival || stage18 || stage19 || stage20 || stage21 || stage22 ||
+                     stage23 || stage24 || stage25 || stage27 || stage28 ||
+                     stage26_result || player_spell || expanded_spell ||
                      ((turn_event || ordered_turn_event || ai_spell || strategy_arrival || reinforcement_arrival || landing_event) &&
                       SDL_atoi(argv[6]) > 25);
     bool ok = fdps_disc_init(&disc, argv[1], cd2 ? NULL : argv[2], cd2 ? argv[2] : NULL) == 0;
-    if (ok && stage26_result) ok = match_stage26_result(&disc, argv[4]);
+    if (ok && village_stock) ok = print_village_stock(&disc);
+    else if (ok && equipment) ok = match_field_equipment(&disc, argv[4], argv[5]);
+    else if (ok && (field_mp || field_stats)) ok = match_field_item_result(&disc, argv[4], argv[5], field_stats);
+    else if (ok && field_targeting) ok = match_field_item_targeting(&disc, argv[4], argv[5]);
+    else if (ok && special_aim) ok = match_special_item_aim(&disc, argv[4], argv[5]);
+    else if (ok && field_reusable) ok = match_reusable_hp(&disc, argv[4], argv[5]);
+    else if (ok && field_damage) ok = match_field_damage(&disc, argv[4], argv[5]);
+    else if (ok && field_settings) ok = match_field_settings(&disc, argv[4], argv[5]);
+    else if (ok && field_information) ok = match_field_information(&disc, argv[4]);
+    else if (ok && field_overview) ok = match_field_overview(&disc, argv[4]);
+    else if (ok && ai_chest) ok = match_ai_chest(&disc, argv[4], argv[5]);
+    else if (ok && group_heal) ok = match_group_heal(&disc, argv[4], argv[5]);
+    else if (ok && support_spell) ok = match_support_spell(&disc, argv[4], argv[5]);
+    else if (ok && status_spell13) ok = match_status_spell13(&disc, argv[4]);
+    else if (ok && backdrop_spell) ok = match_backdrop_spell(&disc, argv[4], argv[5]);
+    else if (ok && (ai_mode11 || ai_quake)) ok = match_ai_mode11(&disc, argv[4], argv[5], ai_quake);
+    else if (ok && player_quake) ok = match_player_quake(&disc, argv[4], argv[5], !SDL_strcmp(argv[3], "--player-quake11") ? 11 : 10);
+    else if (ok && ai_revival) ok = match_ai_revival(&disc, argv[4], argv[5]);
+    else if (ok && field_story) ok = match_story_items(&disc, argv[4], argv[5], argv[3][SDL_strlen(argv[3])-1]);
+    else if (ok && give) ok = match_field_give(&disc, argv[4], argv[5]);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage1-result")) ok = match_common_result(&disc, argv[4], 1);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage2-result")) ok = match_stage2_result(&disc, argv[4]);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage3-result")) ok = match_common_result(&disc, argv[4], 3);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage4-result")) ok = match_common_result(&disc, argv[4], 4);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage5-result")) ok = match_common_result(&disc, argv[4], 5);
+    else if (ok && argc == 6 && !SDL_strcmp(argv[3], "--map46-actors")) ok = match_story_actors(&disc, argv[4], argv[5], 46);
+    else if (ok && argc == 6 && !SDL_strcmp(argv[3], "--map52-actors")) ok = match_story_actors(&disc, argv[4], argv[5], 52);
+    else if (ok && argc == 6 && !SDL_strcmp(argv[3], "--map55-actors")) ok = match_story_actors(&disc, argv[4], argv[5], 55);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage6-result")) ok = match_common_result(&disc, argv[4], 6);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage8-result")) ok = match_common_result(&disc, argv[4], 8);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage9-result")) ok = match_common_result(&disc, argv[4], 9);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage10-result")) ok = match_common_result(&disc, argv[4], 10);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage11-result")) ok = match_common_result(&disc, argv[4], 11);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage12-result")) ok = match_common_result(&disc, argv[4], 12);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage13-result")) ok = match_common_result(&disc, argv[4], 13);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage14-result")) ok = match_common_result(&disc, argv[4], 14);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage15-result")) ok = match_common_result(&disc, argv[4], 15);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage16-result")) ok = match_common_result(&disc, argv[4], 16);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage18-result")) ok = match_common_result(&disc, argv[4], 18);
+    else if (ok && stage19) ok = match_common_result(&disc, argv[4], 19);
+    else if (ok && stage20) ok = match_common_result(&disc, argv[4], 20);
+    else if (ok && stage21) ok = match_common_result(&disc, argv[4], 21);
+    else if (ok && stage22) ok = match_common_result(&disc, argv[4], 22);
+    else if (ok && stage23_roster) ok = match_duel_roster(&disc, argv[4], argv[5], 23);
+    else if (ok && stage23) ok = match_common_result(&disc, argv[4], 23);
+    else if (ok && stage24) ok = match_common_result(&disc, argv[4], 24);
+    else if (ok && stage25) ok = match_common_result(&disc, argv[4], 25);
+    else if (ok && stage27) ok = match_common_result(&disc, argv[4], 27);
+    else if (ok && stage28) ok = match_common_result(&disc, argv[4], 28);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage18-duel")) ok = match_stage18_duel(&disc, argv[4]);
+    else if (ok && argc == 6 && !SDL_strcmp(argv[3], "--stage18-duel-roster"))
+        ok = match_duel_roster(&disc, argv[4], argv[5], 18);
+    else if (ok && argc == 6 && !SDL_strcmp(argv[3], "--stage14-duel")) ok = match_stage14_duel(&disc, argv[4], argv[5]);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage14-rays")) ok = match_stage14_rays(&disc, argv[4]);
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage17-result")) ok = match_stage17_result(&disc, argv[4]);
+    else if (ok && stage26_result) ok = match_stage26_result(&disc, argv[4]);
     else if (ok && (player_spell || expanded_spell)) ok = match_player_spell(&disc, argv[4], argv[5], expanded_spell);
     else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--church")) ok = match_church(&disc, argv[4]);
+    else if (ok && church_rank) ok = match_church_rank_slots(&disc, argv[4], argv[5]);
     else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--village-trades")) ok = match_village_trades(&disc, argv[4]);
     else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--village-services")) ok = match_village_services(&disc, argv[4]);
     else if (ok && argc == 6 && !SDL_strcmp(argv[3], "--first-victory-dialogue"))
@@ -4855,6 +7891,8 @@ int main(int argc, char **argv) {
     else if (ok && reinforcement_arrival) ok = match_reinforcement_march_arrival(&disc, argv[4], argv[5], SDL_atoi(argv[6]));
     else if (ok && strategy_arrival) ok = match_strategy_march_arrival(&disc, argv[4], argv[5], SDL_atoi(argv[6]));
     else if (ok && map07_arrival) ok = match_map07_arrival(&disc, argv[4], argv[5], (unsigned)SDL_atoi(argv[6]));
+    else if (ok && argc == 5 && !SDL_strcmp(argv[3], "--stage7-result")) ok = match_stage7_results(argv[4]);
+    else if (ok && argc == 6 && !SDL_strcmp(argv[3], "--map07-rescue")) ok = match_rescue_departure(&disc, argv[4], argv[5]);
     else if (ok && landing_event) ok = match_landing_event(&disc, argv[4], argv[5], (unsigned)SDL_atoi(argv[6]));
     else if (ok && (ai_attack || ai_reward)) ok = match_field_ai_attack(&disc, argv[4], argv[5], "FIRST-DUEL", true, ai_reward);
     else if (ok && ai_returns) ok = match_field_ai_returns(&disc, argv[4], argv[5]);

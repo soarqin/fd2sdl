@@ -3,10 +3,66 @@ set(FDPSSDL_ORIGINAL_INSTALL "${PROJECT_SOURCE_DIR}/original_game/fdps" CACHE PA
 set(FDPSSDL_ORIGINAL_CD1 "" CACHE PATH "Extracted FDPS CD1 directory (defaults to install/cd1)")
 set(FDPSSDL_ORIGINAL_CD2 "" CACHE PATH "Extracted FDPS CD2 directory (defaults to install/cd2)")
 set(FDPSSDL_ORIGINAL_ATTACK_RECORDING "" CACHE PATH "Local DOSBox-X first-battle attack recording and prepared save")
+set(FDPSSDL_ORIGINAL_FIELD_SAVE_RECORDING "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fdps/event44-cross-disc-turn3"
+    CACHE PATH "Local DOSBox-X turn-3 active save, fwrite buffer and save confirmation")
+set(FDPSSDL_ORIGINAL_FIELD_SAVE_MENU_RECORDING "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fdps/field-save-menu"
+    CACHE PATH "Local DOSBox-X field and system menu WGC frames from the turn-3 save")
+set(FDPSSDL_ORIGINAL_MANUAL_LOAD_RECORDING "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fdps/manual-load"
+    CACHE PATH "Local DOSBox-X title slot picker and village WGC from the turn-3 save")
+set(FDPSSDL_ORIGINAL_MANUAL_CHAPTER_RECORDING "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fdps/manual-chapter-disc"
+    CACHE PATH "Local DOSBox-X stage-1 chapter, wrong disc and confirmed CD2 to CD1 swap")
+set(FDPSSDL_ORIGINAL_TITLE_SAVE_RECORDING "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fdps/title-with-save"
+    CACHE PATH "Local DOSBox-X title selection frames with a valid active save")
 set(FDPSSDL_ORIGINAL_OPENING_RECORDING "" CACHE PATH "Local DOSBox-X empty-save opening recording")
+set(fdps_prologue_root "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fdps")
+set(FDPSSDL_ORIGINAL_STAGE2_ENTRY_SAVE "${fdps_prologue_root}/stage1-handoff/stage2.SAV" CACHE FILEPATH
+    "Original first-turn stage 2 save from stage 1 victory")
+set(FDPSSDL_ORIGINAL_STAGE3_ENTRY_SAVE "${fdps_prologue_root}/stage2-handoff/stage3.SAV" CACHE FILEPATH
+    "Original first-turn stage 3 save from stage 2 victory")
+set(FDPSSDL_ORIGINAL_STAGE4_ENTRY_SAVE "${fdps_prologue_root}/stage3-handoff/stage4.SAV" CACHE FILEPATH
+    "Original first-turn stage 4 save from stage 3 victory")
+set(FDPSSDL_ORIGINAL_STAGE5_ENTRY_SAVE "${fdps_prologue_root}/stage4-handoff/stage5.SAV" CACHE FILEPATH
+    "Original first-turn stage 5 save from stage 4 victory")
+set(FDPSSDL_ORIGINAL_STAGE7_RESCUE_SAVE "${PROJECT_SOURCE_DIR}/build/test-artifacts/fdps-native-dispatch/stage7-objective/FDE.SAV" CACHE FILEPATH
+    "Original-format save before the fourth ally leaves the stage 7 battlefield")
+set(FDPSSDL_ORIGINAL_STAGE7_RESCUE_RECORDING "${fdps_prologue_root}/stage7-rescue" CACHE PATH
+    "Original stage 7 last-rescue dialogue, reward, actor table and stage 8 save")
+set(FDPSSDL_ORIGINAL_STAGE8_ENTRY_SAVE "${fdps_prologue_root}/stage7-rescue/stage8.SAV" CACHE FILEPATH
+    "Original first-turn stage 8 save after the last ally leaves stage 7")
+set(FDPSSDL_ORIGINAL_STAGE9_ENTRY_SAVE "${PROJECT_SOURCE_DIR}/build/test-artifacts/fdps-native-dispatch/stage9-exit/FDE.SAV" CACHE FILEPATH
+    "Original-format save before the final party member reaches the stage 9 exit")
+set(FDPSSDL_ORIGINAL_STAGE10_ENTRY_SAVE "${fdps_prologue_root}/stage9-handoff/stage10.SAV" CACHE FILEPATH
+    "Original first-turn stage 10 save after the full party leaves stage 9")
+set(FDPSSDL_ORIGINAL_STAGE11_ENTRY_SAVE "${fdps_prologue_root}/stage10-handoff/stage11.SAV" CACHE FILEPATH
+    "Original first-turn stage 11 save after selecting the left room")
+set(FDPSSDL_ORIGINAL_STAGE12_ENTRY_SAVE "${fdps_prologue_root}/stage11-handoff/stage12.SAV" CACHE FILEPATH
+    "Original first-turn stage 12 save after the left-room battle")
+set(FDPSSDL_ORIGINAL_STAGE13_ENTRY_SAVE "${fdps_prologue_root}/stage12-handoff/stage13.SAV" CACHE FILEPATH
+    "Original first-turn stage 13 save after the stage 12 victory")
+set(FDPSSDL_ORIGINAL_STAGE14_ENTRY_SAVE "${fdps_prologue_root}/stage13-handoff/stage14.SAV" CACHE FILEPATH
+    "Original first-turn save for stage 14")
+set(FDPSSDL_ORIGINAL_STAGE15_ENTRY_SAVE "${fdps_prologue_root}/stage14-handoff/stage15.SAV" CACHE FILEPATH
+    "Original first-turn save for stage 15")
+set(FDPSSDL_ORIGINAL_STAGE16_ENTRY_SAVE "${fdps_prologue_root}/stage15-handoff/stage16.SAV" CACHE FILEPATH
+    "Original first-turn save for stage 16")
+set(FDPSSDL_ORIGINAL_STAGE14_DUEL_FIELD "${PROJECT_SOURCE_DIR}/build/test-artifacts/fdps-native-dispatch/stage14-duel-field" CACHE PATH
+    "Original stage 14 decisive duel saves for the reward, full inventory and loss branches")
+set(FDPSSDL_ORIGINAL_STAGE14_DUEL_SAVE "${PROJECT_SOURCE_DIR}/build/test-artifacts/fdps-native-dispatch/stage14-duel/FDE.SAV" CACHE FILEPATH
+    "Original-format save before the stage 14 duel invitation")
+set(fdps_prologue_pages "${fdps_prologue_root}/prologue-dialogue-through-85")
+if(NOT EXISTS "${fdps_prologue_pages}/report.json" AND EXISTS "${fdps_prologue_root}/prologue-dialogue-phases/report.json")
+    set(fdps_prologue_pages "${fdps_prologue_root}/prologue-dialogue-phases")
+endif()
+set(FDPSSDL_ORIGINAL_OPENING_PAGES "${fdps_prologue_pages}"
+    CACHE PATH "Local DOSBox-X continuous WGC of ICON00 dialogue checkpoints")
 set(FDPSSDL_ORIGINAL_FIRST_ROUND_RECORDING "" CACHE PATH "Local DOSBox-X first-battle player turn handoff")
 set(FDPSSDL_ORIGINAL_FIRST_ROUND_HUD_RECORDING "" CACHE PATH "Override the local first-battle continuous DOSBox-X HUD evidence")
 set(FDPSSDL_ORIGINAL_FIRST_VICTORY_RECORDING "" CACHE PATH "Local DOSBox-X first victory, village and second opening")
+set(fdps_first_victory_pages "${fdps_prologue_root}/first-victory-dialogue-all-pages")
+if(NOT EXISTS "${fdps_first_victory_pages}/report.json" AND EXISTS "${fdps_prologue_root}/first-victory-dialogue-phases/report.json")
+    set(fdps_first_victory_pages "${fdps_prologue_root}/first-victory-dialogue-phases")
+endif()
+set(FDPSSDL_ORIGINAL_FIRST_VICTORY_PAGES "${fdps_first_victory_pages}" CACHE PATH "Local DOSBox-X continuous WGC of WIN00 dialogue")
 set(FDPSSDL_ORIGINAL_FIRST_VICTORY_CLOCK_RECORDING "" CACHE PATH "Local DOSBox-X first victory dialogue clock and VGA samples")
 set(FDPSSDL_ORIGINAL_ALLIED_VICTORY_RECORDING "" CACHE PATH "Local DOSBox-X allied first victory and native water colors")
 set(FDPSSDL_ORIGINAL_DEFEAT_RECORDING "" CACHE PATH "Local DOSBox-X first-battle loss and GAMEOVER frames")
@@ -64,11 +120,162 @@ foreach(disc IN ITEMS 1 2)
 endforeach()
 
 add_test(NAME fdps_original_static_data COMMAND ${Python3_EXECUTABLE} -B
-    "${PROJECT_SOURCE_DIR}/tools/fdps/verify_static_data.py" "${FDPSSDL_ORIGINAL_INSTALL}/FDPS.EXE")
+    "${PROJECT_SOURCE_DIR}/tools/fdps/verify_static_data.py" "${FDPSSDL_ORIGINAL_INSTALL}/FDPS.EXE" --field-grids)
 set_tests_properties(fdps_original_static_data PROPERTIES LABELS "original-resources" TIMEOUT 30)
 
 add_executable(fdps_opening_reference_test tests/fdps/fdps_opening_test.c)
 target_link_libraries(fdps_opening_reference_test PRIVATE fdps_app fd_vga_core)
+add_test(NAME fdps_original_village_stock COMMAND ${Python3_EXECUTABLE} -B
+    "${PROJECT_SOURCE_DIR}/tools/fdps/verify_village_stock.py" "$<TARGET_FILE:fdps_opening_reference_test>"
+    "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}")
+set_tests_properties(fdps_original_village_stock PROPERTIES LABELS "original-resources" TIMEOUT 30)
+foreach(stage IN ITEMS 19 20 21 22 28)
+    math(EXPR previous "${stage} - 1")
+    set(save "${fdps_prologue_root}/stage${previous}-handoff/stage${stage}.SAV")
+    if(EXISTS "${save}")
+        set(test fdps_original_stage${stage}_result)
+        if(stage EQUAL 28)
+            set(test fdps_original_stage28_handoff_result)
+        endif()
+        add_test(NAME ${test} COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --stage${stage}-result "${save}")
+        set_tests_properties(${test} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endif()
+endforeach()
+if(EXISTS "${fdps_prologue_root}/stage21-handoff/stage22.SAV")
+    add_test(NAME fdps_original_field_overview COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --field-overview "${fdps_prologue_root}/stage21-handoff/stage22.SAV")
+    set_tests_properties(fdps_original_field_overview PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(EXISTS "${fdps_prologue_root}/stage21-handoff-no-reward/stage22.SAV")
+    add_test(NAME fdps_original_stage22_no_reward_result COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --stage22-result "${fdps_prologue_root}/stage21-handoff-no-reward/stage22.SAV")
+    set_tests_properties(fdps_original_stage22_no_reward_result PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(EXISTS "${fdps_prologue_root}/stage-20-opening/seed.sav")
+    add_test(NAME fdps_original_stage20_opening_result COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --stage20-result "${fdps_prologue_root}/stage-20-opening/seed.sav")
+    set_tests_properties(fdps_original_stage20_opening_result PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+foreach(stage IN ITEMS 27 28)
+    if(stage EQUAL 27)
+        set(save "${fdps_prologue_root}/event44-ready/fixture.sav")
+    else()
+        set(save "${fdps_prologue_root}/stage-28-opening/opening.sav")
+    endif()
+    if(EXISTS "${save}")
+        set(test fdps_original_stage${stage}_result)
+        add_test(NAME ${test} COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --stage${stage}-result "${save}")
+        set_tests_properties(${test} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endif()
+endforeach()
+foreach(route IN ITEMS ordinary special)
+    set(stage18_save "${fdps_prologue_root}/stage17-handoff-${route}/stage18.SAV")
+    if(EXISTS "${stage18_save}")
+        add_test(NAME fdps_original_stage18_${route}_result COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --stage18-result "${stage18_save}")
+        set_tests_properties(fdps_original_stage18_${route}_result PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endif()
+    foreach(deployment IN ITEMS offer deployed)
+        set(offer_save "${PROJECT_SOURCE_DIR}/build/test-artifacts/fdps-native-dispatch/stage18-last-strike/${deployment}-${route}.SAV")
+        if(EXISTS "${offer_save}")
+            set(test fdps_original_stage18_${route}_${deployment}_duel)
+            add_test(NAME ${test} COMMAND fdps_opening_reference_test
+                "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --stage18-duel "${offer_save}")
+            set_tests_properties(${test} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+        endif()
+    endforeach()
+endforeach()
+foreach(stage IN ITEMS 18 23)
+    foreach(variant IN ITEMS reward loss-counter)
+        set(directory "${fdps_prologue_root}/stage${stage}-duel-result-${variant}")
+        set(fixture "${PROJECT_SOURCE_DIR}/build/test-artifacts/fdps-native-dispatch/stage${stage}-duel-field/${variant}/FDE.SAV")
+        if(EXISTS "${fixture}" AND EXISTS "${directory}/SHA256SUMS")
+            set(test fdps_original_stage${stage}_${variant}_roster)
+            add_test(NAME ${test} COMMAND fdps_opening_reference_test
+                "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --stage${stage}-duel-roster "${fixture}" "${directory}")
+            set_tests_properties(${test} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+        endif()
+    endforeach()
+endforeach()
+foreach(stage IN ITEMS 2 3 4 5 8 9 10 11 12 13 14 15 16)
+    set(entry "${FDPSSDL_ORIGINAL_STAGE${stage}_ENTRY_SAVE}")
+    if(EXISTS "${entry}")
+        add_test(NAME fdps_original_stage${stage}_result COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --stage${stage}-result "${entry}")
+        set_tests_properties(fdps_original_stage${stage}_result PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endif()
+endforeach()
+set(fdps_map46_recording "${fdps_prologue_root}/stage5-handoff")
+if(EXISTS "${FDPSSDL_ORIGINAL_STAGE5_ENTRY_SAVE}" AND EXISTS "${fdps_map46_recording}/MAP46-ACTORS.BIN")
+    add_test(NAME fdps_original_map46_actors COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --map46-actors
+        "${FDPSSDL_ORIGINAL_STAGE5_ENTRY_SAVE}" "${fdps_map46_recording}")
+    set_tests_properties(fdps_original_map46_actors PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+set(fdps_stage14_recording "${fdps_prologue_root}/stage13-handoff")
+set(fdps_duel_recording "${fdps_prologue_root}/stage14-duel-accept")
+if(EXISTS "${FDPSSDL_ORIGINAL_STAGE14_DUEL_SAVE}" AND EXISTS "${fdps_duel_recording}/DUEL-ACTORS.BIN" AND
+   EXISTS "${fdps_duel_recording}/QUESTION-ACTORS.BIN")
+    add_test(NAME fdps_original_stage14_duel COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --stage14-duel
+        "${FDPSSDL_ORIGINAL_STAGE14_DUEL_SAVE}" "${fdps_duel_recording}")
+    set_tests_properties(fdps_original_stage14_duel PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(EXISTS "${fdps_stage14_recording}/MAP14-ACTORS-BEFORE.BIN" AND EXISTS "${fdps_stage14_recording}/MAP14-ACTORS-AFTER.BIN")
+    add_test(NAME fdps_original_stage14_rays COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --stage14-rays "${fdps_stage14_recording}")
+    set_tests_properties(fdps_original_stage14_rays PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+set(fdps_map52_recording "${fdps_prologue_root}/stage10-scene52")
+if(EXISTS "${FDPSSDL_ORIGINAL_STAGE10_ENTRY_SAVE}" AND EXISTS "${fdps_map52_recording}/MAP52-ACTORS.BIN")
+    add_test(NAME fdps_original_map52_actors COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --map52-actors
+        "${FDPSSDL_ORIGINAL_STAGE10_ENTRY_SAVE}" "${fdps_map52_recording}")
+    set_tests_properties(fdps_original_map52_actors PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(EXISTS "${fdps_prologue_root}/stage22-handoff/stage23.SAV")
+    add_test(NAME fdps_original_stage23_result COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --stage23-result "${fdps_prologue_root}/stage22-handoff/stage23.SAV")
+    set_tests_properties(fdps_original_stage23_result PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(EXISTS "${fdps_prologue_root}/stage22-handoff-no-trade/stage23.SAV")
+    add_test(NAME fdps_original_stage23_no_trade_result COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --stage23-result "${fdps_prologue_root}/stage22-handoff-no-trade/stage23.SAV")
+    set_tests_properties(fdps_original_stage23_no_trade_result PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(EXISTS "${fdps_prologue_root}/stage-24-opening/opening.sav")
+    add_test(NAME fdps_original_stage24_result COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --stage24-result "${fdps_prologue_root}/stage-24-opening/opening.sav")
+    set_tests_properties(fdps_original_stage24_result PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(EXISTS "${fdps_prologue_root}/stage24-handoff/stage25.SAV")
+    add_test(NAME fdps_original_stage25_result COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --stage25-result "${fdps_prologue_root}/stage24-handoff/stage25.SAV")
+    set_tests_properties(fdps_original_stage25_result PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+set(stage7_turn4 "${fdps_prologue_root}/turn-event-10/turn4/dos/FDE.SAV")
+if(EXISTS "${stage7_turn4}")
+    add_test(NAME fdps_original_stage7_result COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --stage7-result "${stage7_turn4}")
+    set_tests_properties(fdps_original_stage7_result PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(EXISTS "${FDPSSDL_ORIGINAL_STAGE7_RESCUE_SAVE}" AND EXISTS "${FDPSSDL_ORIGINAL_STAGE7_RESCUE_RECORDING}/RESCUE-ACTORS.BIN"
+    AND EXISTS "${FDPSSDL_ORIGINAL_STAGE7_RESCUE_RECORDING}/SHA256SUMS")
+    add_test(NAME fdps_original_stage7_rescue_departure COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --map07-rescue
+        "${FDPSSDL_ORIGINAL_STAGE7_RESCUE_SAVE}" "${FDPSSDL_ORIGINAL_STAGE7_RESCUE_RECORDING}")
+    set_tests_properties(fdps_original_stage7_rescue_departure PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+set(fdps_map55_recording "${fdps_prologue_root}/stage7-scene55")
+if(EXISTS "${FDPSSDL_ORIGINAL_STAGE7_RESCUE_SAVE}" AND EXISTS "${fdps_map55_recording}/MAP55-ACTORS.BIN"
+    AND EXISTS "${fdps_map55_recording}/SHA256SUMS")
+    add_test(NAME fdps_original_map55_actors COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --map55-actors
+        "${FDPSSDL_ORIGINAL_STAGE7_RESCUE_SAVE}" "${fdps_map55_recording}")
+    set_tests_properties(fdps_original_map55_actors PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
 add_test(NAME fdps_original_opening COMMAND fdps_opening_reference_test
     "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}")
 set_tests_properties(fdps_original_opening PROPERTIES LABELS "original-resources" TIMEOUT 60)
@@ -77,6 +284,103 @@ if(fdps_shops_recording)
         "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --village-trades "${fdps_shops_recording}")
     set_tests_properties(fdps_original_village_trades PROPERTIES LABELS "original-resources" TIMEOUT 30)
 endif()
+foreach(items IN ITEMS mp stat-items targeting reusable story-a story-b story-c special-aim)
+    string(REPLACE "-" "_" label "${items}")
+    set(reference "${fdps_prologue_root}/field-${items}")
+    if(EXISTS "${reference}/SHA256SUMS" AND EXISTS "${reference}/fixture.sav")
+        add_test(NAME fdps_original_field_${label} COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --field-${items}
+            "${reference}/fixture.sav" "${reference}")
+        set_tests_properties(fdps_original_field_${label} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endif()
+endforeach()
+foreach(group IN ITEMS damage-a damage-b damage-c damage-d damage-e quake-rays)
+    string(REPLACE "-" "_" label "${group}")
+    set(reference "${fdps_prologue_root}/field-${group}")
+    if(EXISTS "${reference}/SHA256SUMS" AND EXISTS "${reference}/fixture.sav")
+        add_test(NAME fdps_original_field_${label} COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tools/fdps/verify_field_damage_session.py" "$<TARGET_FILE:fdps_opening_reference_test>"
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" "field-${group}" "${reference}")
+        set_tests_properties(fdps_original_field_${label} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endif()
+endforeach()
+set(chest_reference "${fdps_prologue_root}/field-ai-chest")
+if(EXISTS "${chest_reference}/round2.SAV" AND EXISTS "${chest_reference}/fixture.sav")
+    add_test(NAME fdps_original_field_ai_chest COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --ai-chest "${chest_reference}/fixture.sav" "${chest_reference}/round2.SAV")
+    set_tests_properties(fdps_original_field_ai_chest PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+set(mode11_reference "${fdps_prologue_root}/field-ai-mode11")
+foreach(mode IN ITEMS map duel)
+    set(reference "${fdps_prologue_root}/field-ai-spell13-${mode}")
+    if(EXISTS "${reference}/SHA256SUMS" AND EXISTS "${reference}/round13.SAV")
+        add_test(NAME fdps_original_field_spell13_${mode} COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tools/fdps/verify_field_damage_session.py" "$<TARGET_FILE:fdps_opening_reference_test>"
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" field-ai-spell13-${mode} "${reference}")
+        set_tests_properties(fdps_original_field_spell13_${mode} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endif()
+endforeach()
+foreach(spell IN ITEMS 20 20-clock 20-effect-clock 20-popup-clock 20-render-clock 20-render-clock-b 20-target-raster 20-popup-raster 21 21-clock 21-effect-clock 26 27 28 29 30 31 31-ray 33 33-clock 34 35 36 38 39)
+    set(reference "${fdps_prologue_root}/field-spell${spell}")
+    if(EXISTS "${reference}/SHA256SUMS")
+        string(REGEX REPLACE "-(((effect|popup|render)-)?clock(-b)?|(target|popup)-raster)$" "" scenario "${spell}")
+        add_test(NAME fdps_original_field_spell${spell} COMMAND "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tools/fdps/verify_field_damage_session.py" "$<TARGET_FILE:fdps_opening_reference_test>"
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" field-spell${scenario} "${reference}")
+        set_tests_properties(fdps_original_field_spell${spell} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endif()
+endforeach()
+foreach(variant IN ITEMS quake quake11)
+    set(reference "${fdps_prologue_root}/field-player-${variant}")
+    if(EXISTS "${reference}/AFTER-ACTORS.BIN" AND EXISTS "${reference}/fixture.sav")
+        add_test(NAME fdps_original_field_player_${variant} COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --player-${variant} "${reference}/fixture.sav" "${reference}")
+        set_tests_properties(fdps_original_field_player_${variant} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endif()
+endforeach()
+foreach(variant IN ITEMS quake quake-alternate)
+    set(quake_reference "${fdps_prologue_root}/field-ai-${variant}")
+    if(EXISTS "${quake_reference}/round2.SAV" AND EXISTS "${quake_reference}/fixture.sav")
+        add_test(NAME fdps_original_field_ai_${variant} COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --ai-quake "${quake_reference}/fixture.sav" "${quake_reference}/round2.SAV")
+        set_tests_properties(fdps_original_field_ai_${variant} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endif()
+endforeach()
+if(EXISTS "${mode11_reference}/round2.SAV" AND EXISTS "${mode11_reference}/fixture.sav")
+    add_test(NAME fdps_original_field_ai_mode11 COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --ai-mode11 "${mode11_reference}/fixture.sav" "${mode11_reference}/round2.SAV")
+    set_tests_properties(fdps_original_field_ai_mode11 PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+set(revival_reference "${fdps_prologue_root}/field-ai-revival")
+if(EXISTS "${revival_reference}/round11.SAV" AND EXISTS "${revival_reference}/fixture.sav")
+    add_test(NAME fdps_original_field_ai_revival COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --ai-revival "${revival_reference}/fixture.sav" "${revival_reference}/round11.SAV")
+    set_tests_properties(fdps_original_field_ai_revival PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(EXISTS "${FDPSSDL_ORIGINAL_FIELD_SAVE_RECORDING}/round3.SAV")
+    add_test(NAME fdps_original_field_information COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --field-information "${FDPSSDL_ORIGINAL_FIELD_SAVE_RECORDING}/round3.SAV")
+    set_tests_properties(fdps_original_field_information PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+if(EXISTS "${fdps_prologue_root}/field-settings/settings.SAV" AND EXISTS "${FDPSSDL_ORIGINAL_FIELD_SAVE_RECORDING}/round3.SAV")
+    add_test(NAME fdps_original_field_settings COMMAND fdps_opening_reference_test
+        "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --field-settings
+        "${FDPSSDL_ORIGINAL_FIELD_SAVE_RECORDING}/round3.SAV" "${fdps_prologue_root}/field-settings/settings.SAV")
+    set_tests_properties(fdps_original_field_settings PROPERTIES LABELS "original-resources" TIMEOUT 30)
+endif()
+foreach(command IN ITEMS equip give)
+    set(reference "${fdps_prologue_root}/field-${command}")
+    if(EXISTS "${reference}/AFTER-ACTORS.BIN" AND EXISTS "${FDPSSDL_ORIGINAL_FIELD_SAVE_RECORDING}/round3.SAV")
+        set(option ${command})
+        if(command STREQUAL "equip")
+            set(option equipment)
+        endif()
+        add_test(NAME fdps_original_field_${option} COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --field-${option}
+            "${FDPSSDL_ORIGINAL_FIELD_SAVE_RECORDING}/round3.SAV" "${reference}")
+        set_tests_properties(fdps_original_field_${option} PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endif()
+endforeach()
 if(fdps_village_services_recording)
     add_test(NAME fdps_original_village_services COMMAND fdps_opening_reference_test
         "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --village-services "${fdps_village_services_recording}")
@@ -98,6 +402,16 @@ if(fdps_church_recording)
         "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --church "${fdps_church_recording}")
     set_tests_properties(fdps_original_church PROPERTIES LABELS "original-resources" TIMEOUT 30)
 endif()
+foreach(route IN ITEMS growth rank219 rank224 rank225 rankgap)
+    set(recording "${fdps_prologue_root}/village-church-${route}")
+    string(TOUPPER "${route}" fixture)
+    if(EXISTS "${recording}/SHA256SUMS" AND EXISTS "${recording}/${fixture}.SAV" AND EXISTS "${recording}/${route}-slot1.SAV")
+        add_test(NAME fdps_original_church_${route}_save COMMAND fdps_opening_reference_test
+            "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd2}" --church-rank
+            "${recording}/${fixture}.SAV" "${recording}/${route}-slot1.SAV")
+        set_tests_properties(fdps_original_church_${route}_save PROPERTIES LABELS "original-resources" TIMEOUT 30)
+    endif()
+endforeach()
 foreach(case IN ITEMS spell_heal spell_status spell_off)
     if(fdps_${case}_recording)
         set(settlement "${fdps_${case}_recording}")
@@ -262,8 +576,16 @@ foreach(event IN ITEMS 0 3 5 6 9 10 14 17 19 23 24 25 26 36 40 44)
     if(FDPSSDL_ORIGINAL_TURN_EVENT_${event}_RECORDING)
         set(recording "${FDPSSDL_ORIGINAL_TURN_EVENT_${event}_RECORDING}")
         set(turns main)
-        if(event EQUAL 6)
+        if(event EQUAL 3)
+            add_test(NAME fdps_original_stage1_result COMMAND fdps_opening_reference_test
+                "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --stage1-result "${recording}/dos/FDE.SAV")
+            set_tests_properties(fdps_original_stage1_result PROPERTIES LABELS "original-resources" TIMEOUT 30)
+        elseif(event EQUAL 6)
             set(turns 3 5)
+        elseif(event EQUAL 9)
+            add_test(NAME fdps_original_stage6_result COMMAND fdps_opening_reference_test
+                "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --stage6-result "${recording}/dos/FDE.SAV")
+            set_tests_properties(fdps_original_stage6_result PROPERTIES LABELS "original-resources" TIMEOUT 30)
         elseif(event EQUAL 10)
             set(turns 1 3 4 10 12)
         elseif(event EQUAL 17)
@@ -276,6 +598,9 @@ foreach(event IN ITEMS 0 3 5 6 9 10 14 17 19 23 24 25 26 36 40 44)
             list(APPEND turns 9)
         elseif(event EQUAL 25)
             list(APPEND turns 13)
+            add_test(NAME fdps_original_stage17_result COMMAND fdps_opening_reference_test
+                "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" --stage17-result "${recording}/turn13/dos/FDE.SAV")
+            set_tests_properties(fdps_original_stage17_result PROPERTIES LABELS "original-resources" TIMEOUT 30)
         endif()
         foreach(turn IN LISTS turns)
             set(test "fdps_original_turn_event_${event}")

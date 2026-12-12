@@ -219,7 +219,7 @@ def shadow_blender(dac, weight=6):
 
 
 def still_field_poses(install, stage, camera, cursor, actors, plane, foreground=None, *,
-                      clock_steps=False, ground_transform=None):
+                      clock_steps=False, ground_transform=None, loss_sprite_split=False):
     """Recompose stationary slots in a recorded field viewport."""
     assert stage in (2, 21, 26, 29) and len(actors) % 80 == 0
     data = (install / "MISC.VFS").read_bytes()
@@ -291,20 +291,25 @@ def still_field_poses(install, stage, camera, cursor, actors, plane, foreground=
                         # sub_57916 将已行动小像与色号 0 混合，行动限制仍可水平抖动一像素。
                         indices = tuple(acted_color(index, 0) if index >= 0 else index for index in indices)
                     if max(indices) >= 0 and (foreground is None or not foreground(left + sx, top + sy)):
-                        pixels.setdefault((top + sy) * 320 + left + sx, []).append((kind, indices, unsupported))
+                        pixels.setdefault((top + sy) * 320 + left + sx, []).append((kind, offset // 80, indices, unsupported))
 
     poses = ([(a, (a + delta) % 16) for a in ticks for delta in (0, 1)] if clock_steps else
              [(a, b) for a in ticks for b in ticks if abs(a - b) <= 1])
+    if loss_sprite_split:
+        assert stage == 2 and len(actors) == 54 * 80 and not clock_steps
+        # MAP02 战败首帧的 sub_2CDA0 @0x2cda0 按单位重读时钟，一次步态推进可发生在小像绘制中。
+        poses.extend((1, 1, 2, slot) for slot in range(1, 54))
     offsets, variants = [], [bytearray() for _ in poses]
     for offset, draws in pixels.items():
-        if any(unsupported for _, _, unsupported in draws):
+        if any(unsupported for _, _, _, unsupported in draws):
             continue
         base = ground(offset % 320, offset // 320)
         values = []
         for pose in poses:
             color = base
-            for kind, indices, _ in draws:
-                index = indices[pose[kind]]
+            for kind, slot, indices, _ in draws:
+                phase = pose[2] if kind and len(pose) == 4 and slot >= pose[3] else pose[kind]
+                index = indices[phase]
                 if index >= 0:
                     color = index if kind else mixed(index, color) if color >= 0 else -1
             values.append(color)
@@ -367,21 +372,25 @@ def loss_hud_poses(install, plane, actors):
 
 def loss_frame_planes(install, background, plane, actors):
     assert len(actors) >= 54 * 80
-    offsets, poses, native = still_field_poses(install, 2, (96, 72), (5, 4), actors[:54 * 80], background)
+    offsets, poses, native = still_field_poses(install, 2, (96, 72), (5, 4), actors[:54 * 80], background,
+                                              loss_sprite_split=True)
     assert native == (1, 1)
     hud_offsets, hud_poses = loss_hud_poses(install, background, actors[:54 * 80])
     # Keep the archived GAMEOVER.SAF overlay over each restored map and HUD pose.
-    for (shadow, sprite), bits in poses:
+    for (shadow, sprite, *split), bits in poses:
         backdrop = bytearray(plane)
         for offset, index in zip(offsets, bits, strict=True):
             if plane[offset] == background[offset]:
                 backdrop[offset] = index
+        art = dict(shadow=shadow, sprite=sprite)
+        if split:
+            art.update(sprite_after=split[0], first_sprite_slot_after_step=split[1])
         for hud, icon in enumerate(hud_poses):
             pixels = bytearray(backdrop)
             for offset, index in zip(hud_offsets, icon, strict=True):
                 assert plane[offset] == background[offset]
                 pixels[offset] = index
-            yield bytes(pixels), dict(shadow=shadow, sprite=sprite, hud=hud)
+            yield bytes(pixels), dict(art, hud=hud)
 
 
 def phase_planes(plane, patches):
@@ -413,6 +422,77 @@ def dialogue_variants(plane, dac, arrow, tiles, backdrops=()):
         for arrow_phase, variant in phase_planes(field, [arrow]):
             phases = dict(art, arrow=arrow_phase, indices_crc32=f"{crc32(variant):08x}")
             variants.append((indexed_frame(variant, dac), phases))
+    return variants
+
+
+def arrival39_sprite_variants(install, actor, camera, plane, dac):
+    # sub_2CDA0 @0x2cda0 的第 12 槽小像在对白框上方仅露出 2 行。
+    assert actor[:8] == bytes((10, 20, 12, 0, 0, 0, 0, 64)) and camera == (96, 360)
+    left, top = 4 + 24 * actor[0] - camera[0], 24 * actor[1] - camera[1] - 2
+    offsets = [y * 320 + x for y in range(top, 120) for x in range(left, left + 24)]
+    terrain, tile_at = map_tiles(install, 24)
+    column, sx = divmod(left + camera[0] - 4, 24)
+    row, sy = divmod(top + camera[1] - 4, 24)
+    assert sx == 0 and sy + 120 - top <= 24
+    ground = cel_frame(terrain, tile_at(column, row))
+    icons = (install / "ICON.CEL").read_bytes()
+    poses = []
+    for phase in range(3):
+        sprite = cel_frame(icons, 12 * actor[7] + 3 * actor[3] + phase)
+        patch = bytearray()
+        for y in range(120 - top):
+            for x in range(24):
+                color = sprite.getpixel((x, y))
+                patch.append(ground.getpixel((x, sy + y)) if color < 0 else color)
+        poses.append(bytes(patch))
+    assert bytes(plane[offset] for offset in offsets) in poses
+    return [(indexed_frame(pixels, dac), {"arrow": None, "sprite": phase, "indices_crc32": f"{crc32(pixels):08x}"})
+            for phase, pixels in phase_planes(plane, [(offsets, poses)])]
+
+
+def arrival35_move_variants(install, fixture, plane, dac, weights):
+    # sub_2C330 @0x2c61d 先给可达格混色，再画光标、影子和单位。
+    assert fixture[0x30c3:0x30ca] == bytes((1, 43, 22, 14, 2, 20, 6))
+    archive = (install / "MISC.VFS").read_bytes()
+    misc = dict(archived_entries(archive, "MISC.VFS", ".CEL"))
+    palette = dict(archived_entries(archive, "MISC.VFS", ".PAL"))["MISC.VFS/FDE.PAL"]
+    cursor = cel_frame(misc["MISC.VFS/CUSOR.CEL"], 0)
+    shadow = cel_frame(misc["MISC.VFS/SHADOW.CEL"], 1)
+    shadow_mix = shadow_blender(palette)
+    icons = (install / "ICON.CEL").read_bytes()
+    terrain, tile_at = map_tiles(install, 22)
+    bases = [cel_frame(terrain, tile_at(x, 6)) for x in (19, 20)]
+    actors = []
+    for slot, cell, facing, icon in ((8, (20, 6), 2, 31), (37, (19, 7), 0, 107)):
+        at = 0x12a3 + 80 * slot
+        actor = fixture[at:at + 80]
+        assert actor[:2] == bytes(cell) and actor[3:6] == bytes((facing, 0, 0)) and actor[7] == icon
+        assert not any(actor[0x22:0x28])
+        left, top = 4 + 24 * (cell[0] - 14), 24 * (cell[1] - 2)
+        actors.append((left, top, cel_frame(icons, 12 * icon + 3 * facing + 1)))
+    variants = {}
+    for weight in sorted(set(weights)):
+        mix = shadow_blender(palette, weight)
+        pixels = bytearray(plane)
+        for y in range(100, 124):
+            for x in range(124, 172):
+                tile, dx = divmod(x - 124, 24)
+                dy = y - 100
+                color = mix(bases[tile].getpixel((dx, dy)), 255)
+                if tile == 0 and (pointer := cursor.getpixel((dx, dy))) >= 0:
+                    color = pointer
+                for left, top, _ in actors:
+                    if left <= x < left + 24 and top <= y < top + 24:
+                        if (shade := shadow.getpixel((x - left, y - top))) >= 0:
+                            color = shadow_mix(shade, color)
+                for left, top, sprite in actors:
+                    if left <= x < left + 24 and top - 2 <= y < top + 22:
+                        if (opaque := sprite.getpixel((x - left, y - top + 2))) >= 0:
+                            color = opaque
+                pixels[320 * y + x] = color
+        variants[weight] = indexed_frame(pixels, dac)
+        if weight == 9:
+            assert pixels == plane
     return variants
 
 

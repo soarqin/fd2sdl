@@ -1,0 +1,129 @@
+{
+  "schema_version": 2,
+  "domain": "field_item",
+  "operations": {
+    "boost_targets": {"args":[{"name":"attribute","min":0,"max":2}]},
+    "teleport_target": {"args":[]},
+    "repeat_target_saf": {"args":[]},
+    "map_overlay_saf": {"args":[{"name":"resource","min":0,"max":39}]},
+    "quake_film": {"args":[{"name":"resource","min":0,"max":39},{"name":"blend_draws","min":1,"max":31}]},
+    "fade_in_map": {"args":[{"name":"steps","min":1,"max":6},{"name":"shade_step","min":1,"max":10}]},
+    "attack_saf": {"args":[{"name":"resource","min":0,"max":39}]},
+    "damage_targets": {"args":[]},
+    "effect_is": {"args":[{"name":"effect","min":1,"max":35}]},
+    "resolve_fallen": {"args":[]},
+    "earthquake_sound": {"args":[]},
+    "shake_map": {"args":[{"name":"draws","min":1,"max":255},{"name":"range","min":1,"max":127},{"name":"subtract","min":0,"max":127}]},
+    "restore_camera": {"args":[]},
+    "speaker_is": {"args":[{"name":"base_character","min":0,"max":1},{"name":"id","min":0,"max":255}]},
+    "has_item": {"args":[{"name":"item","min":0,"max":250}]},
+    "dialogue": {"args":[{"name":"fragment","min":0,"max":65535}]},
+    "raise_stats": {"args":[{"name":"attack","min":0,"max":255},{"name":"defense","min":0,"max":255},{"name":"movement","min":0,"max":255}]},
+    "learn_spell": {"args":[{"name":"spell","min":0,"max":39}]},
+    "raise_max_hp": {"args":[{"name":"amount","min":0,"max":65535}]},
+    "consume": {"args":[]},
+    "refresh_equipment": {"args":[]},
+    "remove_item": {"args":[{"name":"item","min":0,"max":250}]},
+    "give_item": {"args":[{"name":"item","min":0,"max":250}]},
+    "end": {"args":[]}
+  },
+  "bindings": {"damage.7":"damage.1","damage.8":"damage.2","damage.9":"damage.3","spell_intro.10":"quake.10"},
+  "flows": [
+    {"id":"spell_effect.20","entry":"attack","nodes":[
+      {"id":"attack","op":"boost_targets","args":[0],"on":{"next":"defense"}},
+      {"id":"defense","op":"boost_targets","args":[1],"on":{"next":"accuracy"}},
+      {"id":"accuracy","op":"boost_targets","args":[2],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"spell_effect.21","entry":"move","nodes":[
+      {"id":"move","op":"teleport_target","args":[],"on":{"next":"effect"}},
+      {"id":"effect","op":"repeat_target_saf","args":[],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"damage.1","entry":"effect","nodes":[
+      {"id":"effect","op":"attack_saf","args":[0],"on":{"next":"damage"}},
+      {"id":"damage","op":"damage_targets","args":[],"on":{"next":"type"}},
+      {"id":"type","op":"effect_is","args":[1],"on":{"yes":"consume","no":"fallen"}},
+      {"id":"consume","op":"consume","args":[],"on":{"next":"fallen"}},
+      {"id":"fallen","op":"resolve_fallen","args":[],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"damage.2","entry":"effect","nodes":[
+      {"id":"effect","op":"attack_saf","args":[5],"on":{"next":"damage"}},
+      {"id":"damage","op":"damage_targets","args":[],"on":{"next":"type"}},
+      {"id":"type","op":"effect_is","args":[2],"on":{"yes":"consume","no":"fallen"}},
+      {"id":"consume","op":"consume","args":[],"on":{"next":"fallen"}},
+      {"id":"fallen","op":"resolve_fallen","args":[],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"damage.3","entry":"effect","nodes":[
+      {"id":"effect","op":"attack_saf","args":[8],"on":{"next":"damage"}},
+      {"id":"damage","op":"damage_targets","args":[],"on":{"next":"type"}},
+      {"id":"type","op":"effect_is","args":[3],"on":{"yes":"consume","no":"fallen"}},
+      {"id":"consume","op":"consume","args":[],"on":{"next":"fallen"}},
+      {"id":"fallen","op":"resolve_fallen","args":[],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"damage.4","entry":"sound","nodes":[
+      {"id":"sound","op":"earthquake_sound","args":[],"on":{"next":"shake"}},
+      {"id":"shake","op":"shake_map","args":[25,4,2],"on":{"next":"restore"}},
+      {"id":"restore","op":"restore_camera","args":[],"on":{"next":"damage"}},
+      {"id":"damage","op":"damage_targets","args":[],"on":{"next":"consume"}},
+      {"id":"consume","op":"consume","args":[],"on":{"next":"fallen"}},
+      {"id":"fallen","op":"resolve_fallen","args":[],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"damage.30","entry":"damage","nodes":[
+      {"id":"damage","op":"damage_targets","args":[],"on":{"next":"fallen"}},
+      {"id":"fallen","op":"resolve_fallen","args":[],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"spell_intro.11","entry":"film","nodes":[
+      {"id":"film","op":"quake_film","args":[11,31],"on":{"next":"fade"}},
+      {"id":"fade","op":"fade_in_map","args":[5,10],"on":{"next":"sound"}},
+      {"id":"sound","op":"earthquake_sound","args":[],"on":{"next":"shake"}},
+      {"id":"shake","op":"shake_map","args":[25,4,2],"on":{"next":"restore"}},
+      {"id":"restore","op":"restore_camera","args":[],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"spell_intro.33","entry":"overlay","nodes":[
+      {"id":"overlay","op":"map_overlay_saf","args":[33],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"quake.10","entry":"sound","nodes":[
+      {"id":"sound","op":"earthquake_sound","args":[],"on":{"next":"shake"}},
+      {"id":"shake","op":"shake_map","args":[25,4,2],"on":{"next":"restore"}},
+      {"id":"restore","op":"restore_camera","args":[],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"item.33","entry":"speaker","nodes":[
+      {"id":"speaker","op":"speaker_is","args":[0,9],"on":{"yes":"accepted","no":"refused"}},
+      {"id":"refused","op":"dialogue","args":[541],"on":{"ack":"end"}},
+      {"id":"accepted","op":"dialogue","args":[542],"on":{"ack":"growth"}},
+      {"id":"growth","op":"raise_stats","args":[30,30,1],"on":{"next":"spell"}},
+      {"id":"spell","op":"learn_spell","args":[29],"on":{"next":"consume"}},
+      {"id":"consume","op":"consume","args":[],"on":{"next":"refresh"}},
+      {"id":"refresh","op":"refresh_equipment","args":[],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"item.34","entry":"speaker","nodes":[
+      {"id":"speaker","op":"speaker_is","args":[0,9],"on":{"yes":"accepted","no":"refused"}},
+      {"id":"refused","op":"dialogue","args":[541],"on":{"ack":"end"}},
+      {"id":"accepted","op":"dialogue","args":[543],"on":{"ack":"growth"}},
+      {"id":"growth","op":"raise_max_hp","args":[100],"on":{"next":"consume"}},
+      {"id":"consume","op":"consume","args":[],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"item.35","entry":"speaker","nodes":[
+      {"id":"speaker","op":"speaker_is","args":[1,8],"on":{"yes":"material","no":"refused"}},
+      {"id":"refused","op":"dialogue","args":[541],"on":{"ack":"end"}},
+      {"id":"material","op":"has_item","args":[163],"on":{"yes":"accepted","no":"missing"}},
+      {"id":"missing","op":"dialogue","args":[544],"on":{"ack":"end"}},
+      {"id":"accepted","op":"dialogue","args":[545],"on":{"ack":"consume"}},
+      {"id":"consume","op":"consume","args":[],"on":{"next":"remove"}},
+      {"id":"remove","op":"remove_item","args":[163],"on":{"next":"give"}},
+      {"id":"give","op":"give_item","args":[190],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]}
+  ]
+}

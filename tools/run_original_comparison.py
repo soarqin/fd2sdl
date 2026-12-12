@@ -355,18 +355,23 @@ class Capture:
                     driver.wait(timeout=3)
 
     def key(self, name: str, *, fast: bool = False, hold_ms: int | None = None,
-            pulse_ms: int | None = None) -> None:
+            pulse_ms: int | None = None, pulse_at_ns: int | None = None) -> bool | None:
+        """定时短按返回是否实际投递，时刻使用 perf_counter_ns 的坐标。"""
         if hold_ms is not None and (type(hold_ms) is not int or
                 not 150 <= hold_ms <= 3000 or name not in ("UP", "DOWN")):
             raise ValueError("有界长按只接受UP/DOWN及150..3000ms；未发送输入")
         if pulse_ms is not None and (hold_ms is not None or type(pulse_ms) is not int or
                 not 1 <= pulse_ms < 150 or not name.isascii() or not name.isalnum()):
             raise ValueError("短按只接受单键及 1 至 149 ms")
+        if pulse_at_ns is not None and (type(pulse_at_ns) is not int or pulse_ms is None or self.pulse_driver is None):
+            raise ValueError("定时短按需要已绑定的输入会话")
         duration = hold_ms if pulse_ms is None else pulse_ms
         event = {"time": time.monotonic(), "pid": self.process.pid, "key": name,
                  "post_release_settle_ms": 0 if fast or duration is not None else 250}
         if duration is not None:
             event["requested_hold_ms"] = duration
+        if pulse_at_ns is not None:
+            event["requested_down_ns"] = pulse_at_ns
         self.trace.append(event)
         with (self.artifacts / "input-trace.jsonl").open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(event) + "\n")
@@ -380,6 +385,12 @@ class Capture:
                     command = "key-pulse" if pulse_ms is not None else "hold-key"
                     argument = (name, duration)
                 if pulse_ms is not None and self.pulse_driver is not None:
+                    if pulse_at_ns is not None:
+                        # 意图先落盘。窗口已过时保留本次记录，等待调用方选择下一次时机。
+                        time.sleep(max(0, pulse_at_ns - time.perf_counter_ns()) / 10**9)
+                        if time.perf_counter_ns() > pulse_at_ns + 8_000_000:
+                            delivery["missed_before_send"] = True
+                            return False
                     self.pulse_driver.stdin.write(f"{name} {pulse_ms}\n")
                     self.pulse_driver.stdin.flush()
                     diagnostic = self.pulse_driver.stdout.readline()
@@ -432,6 +443,8 @@ class Capture:
         finally:
             with (self.artifacts / "input-delivery.jsonl").open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps(delivery) + "\n")
+        if pulse_at_ns is not None:
+            return True
 
     def frame(self) -> Image.Image:
         path = self.artifacts / f"window-{self.process.pid}-current.bmp"

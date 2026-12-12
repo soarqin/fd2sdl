@@ -12,7 +12,7 @@ import time
 
 from PIL import Image, ImageChops
 
-from fdps_window_support import capture_series, expect_desktop, skip_opening
+from fdps_window_support import check_music_source, capture_series, skip_opening
 from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
@@ -20,8 +20,7 @@ from fdps_reference_cel import blit_frame, cel_frame
 from fdps_reference_cd2_field_window import SIZE, indexed_pixels
 from fdps_reference_defeat_window import reference_entries
 from fdps_reference_palette import indexed_frame
-from fdps_reference_resume_window import check_music_source
-from launcher_windows_test import ROOT, setup_glyphs
+from launcher_windows_test import ROOT
 from fdps.index_inputs import archived_entries
 from original_resources import ASSET_SUFFIXES, verify
 from run_original_comparison import Capture, driver_call, running
@@ -239,12 +238,14 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, clock_checker):
             controls.key("ENTER", fast=True)
             seen("FDPS field system menu ready choice=0 disabled=0")
             controls.key("ENTER", fast=True)
-            font = setup_glyphs()
-            expect_desktop(driver, process, work / "save-menu.bmp", font, report["checkpoints"], (171, 482, "保存"))
-            original_write = save.stat().st_mtime_ns
-            controls.key("TAB", fast=True)
+            seen("FDPS field save menu ready choice=0 disabled=0")
+            controls.key("LEFT", fast=True)
+            seen("FDPS field menu choice=1")
             controls.key("ENTER", fast=True)
-            expect_desktop(driver, process, work / "saved.bmp", font, report["checkpoints"], (44, 350, "已保存活动快照"))
+            seen("FDPS field question fragment=499")
+            original_write = save.stat().st_mtime_ns
+            controls.key("ENTER", fast=True)
+            seen("FDPS field active save written")
             assert save.stat().st_mtime_ns != original_write and save.read_bytes() == initial
             report["save"] = fact(save)
         verify(checks)

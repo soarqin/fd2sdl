@@ -44,11 +44,9 @@ ctest --test-dir build/windows-fdps-reference -C Release -R '^fdps_original_reso
 
 FDPS 的窗口画面对照在 Windows 使用原版介质和 DOSBox-X 运行取证。按场景设置对应的录制目录后，用 `ctest --test-dir build/windows-fdps-reference -C Release -N -L graphics` 查看窗口用例。常规测试构建仍可运行无窗口的格式、存档和游戏逻辑回归。[FDPS 原版窗口](gui-testing.md#fdps-原版窗口)
 
-### FDPS 战役预设回归
+### FDPS 战役入口回归
 
-原版「新游戏」只需要安装文件和双盘资源。`start_save`、自定义商店、事件和数值规则保留给自定义战役和回归夹具。测试使用独立的 `fdpssdl.cfg` 与可写存档副本，`FDPSSDL_SAVE_PATH` 可覆盖配置中的写入路径。[自定义战役配置](../fdps/data-formats.md#独立战役预设)
-
-`fdps_campaign_preset` 通过正式命令行入口检查合成双盘战役。用例覆盖回合和到达格事件、离场演出、战前对白、资源缺失和存档写保护，并验证入场 SAF 的第二帧和结局 AFM 的末帧损坏时的报错及修复后重查。有 FFmpeg 时，用例生成两条测试音轨，核对缺轨、损坏音轨和按盘解码。[战役预检](../fdps/data-formats.md#独立战役预设)
+`fdps_original_opening_window` 在独立目录中从空档启动。测试配置含有失效的旧战役字段，仍须经过原版标题、113 页序章和首战。标题「继续」、手工槽、战场系统菜单和错盘重试使用真实活动存档与章间存档。各用例用 `FDPSSDL_SAVE_PATH` 指定可写副本。[空档新游戏](gui-testing.md#原版空档开局) · [双盘存档读写](gui-testing.md#双盘存档读写) · [手工读档](gui-testing.md#标题手工读档)
 
 ### Web 资源与存档回归
 
@@ -63,6 +61,22 @@ ctest --test-dir build/wasm --output-on-failure --no-tests=error
 
 ```bash
 python tests/platform/web/launcher_browser.py build/wasm/web /path/to/game-data.zip build/browser-launcher
+```
+
+FDPSSDL 使用自备双盘 ZIP。用例检查导入、损坏 ZIP 替换失败后保留上次导入、刷新和新开标签页恢复，以及从设置返回标题。一个标签页运行时，另一个同源标签页无法同时挂载存档。刷新后可重新取得存档锁。用例在设置中将主音量从 100 降至 99，保存并刷新，再降至 98。两次保存均核对 IndexedDB 中 FDPSSDL 专用数据库的配置内容。加上 `--fdps-prologue` 后，用例在标题选择「新游戏」，将第一段对白的完整 640×400 浏览器画面与本机 DOSBox-X 录制逐像素核对。成功时保留标题、匹配的对白画面及摘要。[序章录制方法](gui-testing.md#原版空档开局)
+
+```bash
+python tests/platform/web/launcher_browser.py build/wasm/web-fdps build/fdps-game.zip build/test-artifacts/runs/fdps-web --fdps-prologue build/test-artifacts/dosbox-reference/fdps/prologue-dialogue-through-85
+```
+
+加上 `--fdps-active-save` 可验证战场活动槽。用例把起始档写入隔离的浏览器，再从标题选择「继续」。两次通过战场菜单写档，中间刷新一次，并核对 IndexedDB 中两份完整存档的 SHA-256。结果目录保留存档摘要、战场及确认画面。
+
+- 使用 `attack/fixture.sav` 时，首战光标依次右移到 (17,16) 和 (18,16)。[原版普攻回归](gui-testing.md#原版首战普攻)
+- 使用 `cd2-field/dos/FDE.SAV` 时，两次均从 CD1 标题自动进入 CD2 的关卡 18，光标依次下移到 (10,7) 和 (10,8)。[原版关卡 18 战场](gui-testing.md#原版关卡-18-战场)
+
+```bash
+python tests/platform/web/launcher_browser.py build/wasm/web-fdps build/fdps-game.zip build/test-artifacts/runs/fdps-web --fdps-active-save build/test-artifacts/dosbox-reference/fdps/attack/fixture.sav
+python tests/platform/web/launcher_browser.py build/wasm/web-fdps build/fdps-game.zip build/test-artifacts/runs/fdps-web --fdps-active-save build/test-artifacts/dosbox-reference/fdps/cd2-field/dos/FDE.SAV
 ```
 
 ## 配置与引导回归

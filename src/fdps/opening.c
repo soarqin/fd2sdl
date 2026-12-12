@@ -6,11 +6,15 @@
 #include "opening_data.h"
 #include "cel.h"
 #include "icon_script.h"
+#include "field_rng.h"
 #include "map.h"
 #include "fdps_motion.inc"
 #include "vfs.h"
+#include "common/static_flow.h"
+#include "deployment_flows.inc"
 
 #include <SDL3/SDL.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <stdlib.h>
 
@@ -25,6 +29,7 @@ typedef struct {
 
 struct fdps_opening {
     const fdps_disc *disc;
+    const fdps_victory_script *victory;
     opening_archive field, animation;
     uint8_t friends[FDPS_GROWTH_RECORD_COUNT][FRIEND_BYTES];
     uint8_t growth[FDPS_GROWTH_RECORD_COUNT][GROWTH_BYTES];
@@ -37,9 +42,21 @@ struct fdps_opening {
     unsigned icon_groups;
     char script_name[14];
     unsigned battle_stage, dialogue_fragment;
+    bool clear_actions_after_chapter;
     uint8_t *script;
     size_t script_size, offset, command_offset;
     fdps_icon_command command;
+    const fd2_static_flow *rooms;
+    const fd2_static_flow_node *room_node;
+    unsigned room_group;
+    bool room_waiting;
+    const fd2_static_flow *item_flow;
+    const fd2_static_flow_node *item_node;
+    fdps_item_shot shot;
+    fdps_opening_motion item_motion;
+    fdps_opening_ray ray;
+    unsigned item_frame, damage;
+    bool ray_visible;
     unsigned frame, frames;
     unsigned stage26_awards;
     bool stage26_sync;
@@ -139,10 +156,17 @@ static fdps_saved_item carried_item(uint8_t id) {
     return (fdps_saved_item){id == UINT8_MAX ? FDPS_SAVED_ITEM_EMPTY : 0, id};
 }
 
-static bool first_member(fdps_opening *opening) {
-    const uint8_t *base = opening->friends[0];
-    opening->scene.snapshot.header.roster_count = 1;
-    fdps_saved_unit *unit = &opening->scene.snapshot.roster[0];
+/* sub_23BC0 @0x23bc0 在名册末尾写入新成员，只覆盖原程序初始化的字段。 */
+static bool recruit_member(fdps_opening *opening, unsigned id) {
+    fdps_active_snapshot *party = &opening->scene.snapshot;
+    if (id >= FDPS_GROWTH_RECORD_COUNT || party->header.roster_count >= FDPS_SAVE_ROSTER_CAPACITY)
+        return SDL_SetError("Cannot recruit character %u into roster of %u", id, (unsigned)party->header.roster_count);
+    const uint8_t *base = opening->friends[id];
+    fdps_saved_unit *unit = &party->roster[party->header.roster_count];
+    unit->flags = unit->byte_09 = unit->experience = 0;
+    unit->icon_id = unit->character_id = (uint8_t)id;
+    unit->attack_boost = unit->defense_boost = unit->accuracy_boost = 0;
+    unit->poison_turns = unit->action_lock = unit->bytes_27_36[0] = 0;
     unit->side = 2;
     unit->level = base[2];
     unit->bytes_27_36[0x31 - 0x27] = UINT8_MAX;
@@ -151,8 +175,11 @@ static bool first_member(fdps_opening *opening) {
     for (unsigned i = 0; i < 4; ++i) unit->items[i + 2] = carried_item(base[14 + i]);
     unit->items[6].flags = unit->items[7].flags = FDPS_SAVED_ITEM_EMPTY;
     SDL_memcpy(unit->learned_spells, base + 8, 4);
-    friend_attributes(opening, unit, 0, unit->level);
-    return fdps_resume_refresh_combat_stats(opening->disc, unit);
+    unit->learned_spells[4] = 0;
+    friend_attributes(opening, unit, id, unit->level);
+    if (!fdps_resume_refresh_combat_stats(opening->disc, unit)) return false;
+    ++party->header.roster_count;
+    return true;
 }
 
 static bool set_icon(const fdps_opening *opening, fdps_resume_icons *icons, fdps_saved_unit *unit, unsigned actor) {
@@ -203,17 +230,34 @@ static bool placement(const fdps_resume_state *scene, const fdps_cod *positions,
     return found || SDL_SetError("No opening placement for COD row %u", row);
 }
 
-static bool template_unit(const fdps_opening *opening, const uint8_t *entry, fdps_saved_unit *unit) {
+/* sub_232B0 @0x232b0。过场专用角色的属性取自原剧情同一模板的活动单位记录。 */
+static bool scene_actor_attributes(unsigned map, unsigned index, fdps_saved_unit *unit) {
+    for (size_t i = 0; i < SDL_arraysize(scene_actor_stats); ++i) {
+        const fdps_scene_actor_stats *row = &scene_actor_stats[i];
+        if (row->map != map || row->template_index != index || row->character != unit->character_id ||
+            row->level != unit->level) continue;
+        unit->byte_1f = row->byte_1f;
+        unit->class_id = row->class_id;
+        unit->movement_points = row->movement;
+        unit_attributes(unit, (fdps_base_stats){row->attack, row->defense, row->accuracy}, row->hp, row->mp);
+        return true;
+    }
+    return SDL_SetError("Unsupported template %u on map %u: character %u, level %u", index, map,
+                        (unsigned)unit->character_id, (unsigned)unit->level);
+}
+
+static bool template_unit(const fdps_opening *opening, unsigned map, unsigned index, const uint8_t *entry,
+                          fdps_saved_unit *unit) {
     const unsigned id = entry[1];
     const int level = entry[4];
-    if (!level || id >= FDPS_GROWTH_RECORD_COUNT + ENEMY_COUNT)
+    if (!level)
         return SDL_SetError("Unsupported opening template character %u, level %u", id, (unsigned)level);
     unit->icon_id = unit->character_id = (uint8_t)id;
     unit->side = entry[0];
     unit->level = (uint8_t)level;
     if (id < FDPS_GROWTH_RECORD_COUNT) {
         friend_attributes(opening, unit, id, level);
-    } else {
+    } else if (id < FDPS_GROWTH_RECORD_COUNT + ENEMY_COUNT) {
         const uint8_t *row = opening->enemies[id - FDPS_GROWTH_RECORD_COUNT];
         unit->byte_1f = row[0];
         unit->class_id = row[1];
@@ -221,7 +265,7 @@ static bool template_unit(const fdps_opening *opening, const uint8_t *entry, fdp
         unit_attributes(unit, (fdps_base_stats){
             signed_word(level * row[5]), signed_word(level * row[6]), signed_word(level * row[7])
         }, level * word(row + 2), level * row[4]);
-    }
+    } else if (!scene_actor_attributes(map, index, unit)) return false;
     unit->items[0] = (fdps_saved_item){FDPS_SAVED_ITEM_EQUIPPED, entry[5] == UINT8_MAX ? entry[6] : entry[5]};
     unit->items[1] = entry[5] == UINT8_MAX ? (fdps_saved_item){FDPS_SAVED_ITEM_EMPTY, 0} :
                                           (fdps_saved_item){FDPS_SAVED_ITEM_EQUIPPED, entry[6]};
@@ -245,7 +289,8 @@ static bool append_group(const fdps_opening *opening, fdps_resume_state *scene, 
         unsigned actor = snapshot->header.actor_count;
         if (actor >= FDPS_SAVE_ACTOR_CAPACITY) return SDL_SetError("Too many opening actors");
         fdps_saved_unit unit = {0};
-        if (!placement(scene, positions, i, fixed, &unit.cell) || !template_unit(opening, entry, &unit) ||
+        if (!placement(scene, positions, i, fixed, &unit.cell) ||
+            !template_unit(opening, snapshot->header.stage, i, entry, &unit) ||
             !set_icon(opening, &scene->icons, &unit, actor)) return false;
         snapshot->actors[actor] = unit;
         ++snapshot->header.actor_count;
@@ -326,8 +371,13 @@ static bool enter_map(fdps_opening *opening, unsigned stage) {
             unit->flags = unit->bytes_03_04[0] = unit->bytes_03_04[1] = 0;
             unit->side = 2;
             unit->bytes_27_36[0x31 - 0x27] = UINT8_MAX;
+            /* sub_22BE0 @0x22be0 部署时恢复生命与法力、清除临时状态并重算属性。 */
+            fdps_save_set_unit_hp(unit, fdps_save_unit_max_hp(unit));
+            fdps_save_set_unit_mp(unit, fdps_save_unit_max_mp(unit));
+            unit->attack_boost = unit->defense_boost = unit->accuracy_boost = 0;
+            unit->poison_turns = unit->action_lock = unit->bytes_27_36[0] = 0;
             if (!placement(&next, &positions, map.templates + i, true, &unit->cell) ||
-                !set_icon(opening, &next.icons, unit, i)) goto fail;
+                !set_icon(opening, &next.icons, unit, i) || !fdps_resume_refresh_combat_stats(opening->disc, unit)) goto fail;
         } else {
             unit->flags = FDPS_SAVED_UNIT_ABSENT;
         }
@@ -342,6 +392,31 @@ static bool enter_map(fdps_opening *opening, unsigned stage) {
 fail:
     fdps_resume_close(&next);
     return false;
+}
+
+/* 0x60074 的章入口先按各自次序调用 sub_23BC0、sub_22750，再进入 sub_21650 的 ICON 脚本。 */
+static bool deploy_chapter(fdps_opening *opening, unsigned stage) {
+    char id[16];
+    SDL_snprintf(id, sizeof(id), "stage.%u", stage);
+    const fd2_static_flow *flow = fd2_static_flow_find(k_deployment_flows, FD2_DEPLOYMENT_FLOW_COUNT, id);
+    if (flow) {
+        const fd2_static_flow_node *node = fd2_static_flow_at(flow, flow->entry);
+        for (unsigned step = 0; node && step < flow->count; ++step) {
+            if (!SDL_strcmp(node->op, "script")) {
+                const fd2_static_flow_node *after = fd2_static_flow_at(flow, node->edges[FD2_FLOW_NEXT]);
+                if (after && SDL_strcmp(after->op, "clear_actions")) break;
+                opening->clear_actions_after_chapter = after != NULL;
+                return true;
+            }
+            if (!SDL_strcmp(node->op, "recruit")) {
+                if (!recruit_member(opening, (unsigned)node->args[0])) return false;
+            } else if (!SDL_strcmp(node->op, "deploy")) {
+                if (!enter_map(opening, stage)) return false;
+            } else break;
+            node = fd2_static_flow_at(flow, node->edges[FD2_FLOW_NEXT]);
+        }
+    }
+    return SDL_SetError("Invalid original chapter deployment for stage %u", stage);
 }
 
 static bool read_script(fdps_opening *opening) {
@@ -380,7 +455,7 @@ fdps_opening *fdps_opening_begin(const fdps_disc *disc, bool animations, bool te
     header->battle_animations = animations;
     header->show_terrain_info = terrain_info;
     header->cd_music = header->wave_effects = 1;
-    if (first_member(opening) && enter_map(opening, 0)) return opening;
+    if (deploy_chapter(opening, 0)) return opening;
     fdps_opening_close(opening);
     return NULL;
 }
@@ -401,26 +476,28 @@ static fdps_opening *open_on_battle(const fdps_disc *disc, const char *script, c
     opening->camera_y = camera_y;
     opening->cursor_x = battle->header.cursor.x * TILE;
     opening->cursor_y = battle->header.cursor.y * TILE;
-    for (unsigned i = 0; i < battle->header.actor_count; ++i)
-        opening->scene.snapshot.actors[i].flags &= (uint8_t)~FDPS_SAVED_UNIT_ACTED;
+    fdps_save_clear_actions(&opening->scene.snapshot);
     return opening;
 }
 
-/* sub_3A410 @0x3a410 和 sub_3BA80 @0x3ba80 在胜利战场上开始相应的 WIN 脚本。 */
+/* sub_3ADA0 @0x3ada0 和 sub_3B8F0 @0x3b8f0 在结算时根据战场状态选择过关剧本。 */
 fdps_opening *fdps_opening_begin_victory(const fdps_disc *disc, const fdps_active_snapshot *battle,
-                                        int camera_x, int camera_y) {
+                                        int camera_x, int camera_y, bool alternate) {
     const unsigned stage = battle->header.stage;
-    for (size_t i = 0; i < SDL_arraysize(victory_scripts); ++i)
-        if (victory_scripts[i].stage == stage)
-            return open_on_battle(disc, victory_scripts[i].script, battle, camera_x, camera_y);
-    SDL_SetError("No original victory script bound for stage %u", stage);
+    for (size_t i = 0; i < SDL_arraysize(victory_scripts); ++i) {
+        const fdps_victory_script *route = &victory_scripts[i];
+        if (route->stage == stage && route->alternate == alternate) {
+            fdps_opening *opening = open_on_battle(disc, route->script, battle, camera_x, camera_y);
+            if (opening) opening->victory = route;
+            return opening;
+        }
+    }
+    SDL_SetError("No original victory script for stage %u, branch %u", stage, (unsigned)alternate);
     return NULL;
 }
 
-/* sub_3B8F0 @0x3b8f0 在相同战场开始 WIN26 或 WINGA26。 */
-fdps_opening *fdps_opening_begin_stage26_result(const fdps_disc *disc, const fdps_active_snapshot *battle,
-                                               int camera_x, int camera_y, bool bad) {
-    return open_on_battle(disc, stage26_scripts[bad ? 0 : 1], battle, camera_x, camera_y);
+const fdps_victory_script *fdps_opening_victory_info(const fdps_opening *opening) {
+    return opening->victory;
 }
 
 /* sub_3BA80 @0x3ba80 以 WIN29 的最终状态开始 GOODEND，脚本自行切到地图 64。 */
@@ -443,13 +520,9 @@ fdps_opening *fdps_opening_begin_chapter(const fdps_disc *disc, const fdps_activ
     if (!opening) return NULL;
     opening->battle_stage = stage;
     opening->scene.snapshot = *party;
-    if (enter_map(opening, opening->battle_stage)) return opening;
+    if (deploy_chapter(opening, stage)) return opening;
     fdps_opening_close(opening);
     return NULL;
-}
-
-fdps_opening *fdps_opening_begin_second(const fdps_disc *disc, const fdps_active_snapshot *party) {
-    return fdps_opening_begin_chapter(disc, party, 1);
 }
 
 fdps_opening *fdps_opening_begin_field_dialogue(fdps_opening_view field, unsigned fragment) {
@@ -484,8 +557,7 @@ fdps_opening *fdps_opening_begin_field_script(const fdps_disc *disc, fdps_resume
     opening->script_field = active;
     opening->standalone = true;
     /* sub_21650 @0x2166e 调用 sub_2DB50，清除当前战场全部单位的行动位。 */
-    for (unsigned i = 0; i < active->snapshot.header.actor_count; ++i)
-        active->snapshot.actors[i].flags &= (uint8_t)~FDPS_SAVED_UNIT_ACTED;
+    fdps_save_clear_actions(&active->snapshot);
     opening->camera_x = view.camera_x;
     opening->camera_y = view.camera_y;
     opening->cursor_x = view.cursor_x;
@@ -507,22 +579,31 @@ fdps_opening_view fdps_opening_current(const fdps_opening *opening) {
     if (opening->dialogue_field) scene = opening->dialogue_field;
     if (opening->script_field) scene = opening->script_field;
     return (fdps_opening_view){scene, opening->camera_x, opening->camera_y,
-                               opening->cursor_x, opening->cursor_y};
+                               opening->cursor_x, opening->cursor_y, opening->ray_visible ? &opening->ray : NULL};
 }
 
-/* sub_2D7C0 @0x2d7c0 只在光标越过留边时刷新镜头，含到达地图边缘的尝试。 */
-static bool focus_camera(const fdps_resume_layer *layer, int x, int y, int *camera_x, int *camera_y) {
-    const bool redraw = x - *camera_x < TILE || x - *camera_x > 216 ||
-                        y - *camera_y < TILE || y - *camera_y > 144;
-    int max_x = SDL_max(0, TILE * (int)layer->width - 312);
-    int max_y = SDL_max(0, TILE * (int)layer->height - 192);
-    *camera_x = SDL_clamp(SDL_clamp(*camera_x, x - 216, x - TILE), 0, max_x);
-    *camera_y = SDL_clamp(SDL_clamp(*camera_y, y - 144, y - TILE), 0, max_y);
-    return redraw;
+/* sub_2D7C0 @0x2d7c0 只在对应边越界时移动该轴。剧本指定的镜头可超出可滚动范围。 */
+static bool focus_axis(int cursor, int map, int viewport, int far_margin, int *camera) {
+    bool moved = false;
+    if (cursor - *camera > far_margin) {
+        *camera = SDL_min(cursor - far_margin, map - viewport);
+        moved = true;
+    }
+    if (cursor - *camera < TILE) {
+        *camera = SDL_max(cursor - TILE, 0);
+        moved = true;
+    }
+    return moved;
+}
+
+bool fdps_field_focus_pixels(const fdps_resume_layer *layer, int x, int y, int *camera_x, int *camera_y) {
+    const bool moved_y = focus_axis(y, TILE * (int)layer->height, 192, 144, camera_y);
+    const bool moved_x = focus_axis(x, TILE * (int)layer->width, 312, 216, camera_x);
+    return moved_y || moved_x;
 }
 
 void fdps_field_focus_camera(const fdps_resume_layer *layer, fdps_saved_cell cell, int *camera_x, int *camera_y) {
-    (void)focus_camera(layer, TILE * cell.x, TILE * cell.y, camera_x, camera_y);
+    (void)fdps_field_focus_pixels(layer, TILE * cell.x, TILE * cell.y, camera_x, camera_y);
 }
 
 bool fdps_opening_motion_next(fdps_opening_motion *motion, bool draw_cursor) {
@@ -531,8 +612,8 @@ bool fdps_opening_motion_next(fdps_opening_motion *motion, bool draw_cursor) {
         const int step = ++motion->step;
         view->cursor_x = motion->start_x + step * motion->dx / motion->steps;
         view->cursor_y = motion->start_y + step * motion->dy / motion->steps;
-        const bool moved = focus_camera(&view->scene->layers[0], view->cursor_x, view->cursor_y,
-                                        &view->camera_x, &view->camera_y);
+        const bool moved = fdps_field_focus_pixels(&view->scene->layers[0], view->cursor_x, view->cursor_y,
+                                                   &view->camera_x, &view->camera_y);
         if (moved || draw_cursor) return true;
     }
     return false;
@@ -602,7 +683,7 @@ static void walk_frame(fdps_opening *opening, fdps_active_snapshot *snapshot, co
 static fdps_opening_step frame_step(fdps_opening *opening) {
     const uint8_t *bytes = opening->command.bytes;
     fdps_resume_state *scene = opening->script_field ? opening->script_field : &opening->scene;
-    fdps_opening_step step = {FDPS_OPENING_FRAME, opening->command.opcode, 0, opening->command_offset};
+    fdps_opening_step step = {.kind = FDPS_OPENING_FRAME, .value = opening->command.opcode, .script_offset = opening->command_offset};
     switch (opening->command.opcode) {
     case FDPS_ICON_WALK:
         walk_frame(opening, &scene->snapshot, bytes);
@@ -644,13 +725,22 @@ static bool animation_present(const fdps_opening *opening, unsigned animation) {
            SDL_SetError("Missing opening animation %s in ICONANI.VFS", name);
 }
 
-/* sub_20E90 在章卡之后初始化首战角色。关卡入场将光标定位到部署槽 0。 */
+/* sub_20E90 至 sub_21610 在章卡后传槽号给 sub_2DA50 @0x2da50。ICON16、21、22 使用单位 3。 */
+bool fdps_opening_chapter_focus(const fdps_active_snapshot *snapshot, fdps_saved_cell *cell) {
+    if (snapshot->header.stage >= SDL_arraysize(chapter_focus_slots)) return SDL_SetError("Invalid chapter for field focus");
+    const unsigned slot = chapter_focus_slots[snapshot->header.stage];
+    if (slot >= snapshot->header.actor_count || (snapshot->actors[slot].flags & FDPS_SAVED_UNIT_ABSENT))
+        return SDL_SetError("Opening battle has no leading actor in slot %u", slot);
+    *cell = snapshot->actors[slot].cell;
+    return true;
+}
+
 static bool finish_opening(fdps_opening *opening) {
     fdps_active_snapshot *snapshot = &opening->scene.snapshot;
     if (snapshot->header.stage != opening->battle_stage || snapshot->header.actor_count <= 2)
         return SDL_SetError("%s did not reach battle %u", opening->script_name, opening->battle_stage);
-    fdps_saved_unit *unit = &snapshot->actors[0];
-    if (unit->flags & FDPS_SAVED_UNIT_ABSENT) return SDL_SetError("Opening battle has no leading actor");
+    fdps_saved_cell focus;
+    if (!fdps_opening_chapter_focus(snapshot, &focus)) return false;
     for (size_t i = 0; i < SDL_arraysize(opening_conditions); ++i) {
         const fdps_opening_condition *condition = &opening_conditions[i];
         if (condition->stage != opening->battle_stage) continue;
@@ -660,8 +750,10 @@ static bool finish_opening(fdps_opening *opening) {
         actor->poison_turns = condition->poison_turns;
         fdps_save_set_unit_hp(actor, condition->hp);
     }
-    snapshot->header.cursor = unit->cell;
-    fdps_opening_focus(opening, unit->cell, NULL);
+    /* sub_21240 @0x2126e 在章卡结束后、聚焦领队前才清除剧情行动位。 */
+    if (opening->clear_actions_after_chapter) fdps_save_clear_actions(snapshot);
+    snapshot->header.cursor = focus;
+    fdps_opening_focus(opening, focus, NULL);
     snapshot->header.camera = (fdps_saved_cell){(uint8_t)(opening->camera_x / TILE),
                                                (uint8_t)(opening->camera_y / TILE)};
     opening->finished = true;
@@ -687,13 +779,17 @@ static bool prepare_command(fdps_opening *opening, fdps_opening_step *step, bool
         opening->frames = bytes[1];
         break;
     case FDPS_ICON_DIALOGUE:
-        *step = (fdps_opening_step){FDPS_OPENING_DIALOGUE, bytes[1], 0, opening->command_offset};
+        *step = (fdps_opening_step){.kind = FDPS_OPENING_DIALOGUE, .value = bytes[1], .script_offset = opening->command_offset};
         *emitted = true;
         break;
     case FDPS_ICON_SPAWN: {
         fdps_resume_state next = *scene;
-        if (bytes[1] == UINT8_MAX) return SDL_SetError("Opening script uses a dynamic template group");
-        if (!append_group(opening, &next, &opening->map, &opening->positions, bytes[1], bytes[2] != 0)) return false;
+        unsigned group = bytes[1];
+        if (group == UINT8_MAX) {
+            if (!opening->room_group) return SDL_SetError("Opening script requests a group before room selection");
+            group = opening->room_group;
+        }
+        if (!append_group(opening, &next, &opening->map, &opening->positions, group, bytes[2] != 0)) return false;
         if (opening->script_field) {
             next.icons.previews = NULL;
             if (!fdps_resume_refresh_actor_icons(&next, opening->disc)) return false;
@@ -715,11 +811,11 @@ static bool prepare_command(fdps_opening *opening, fdps_opening_step *step, bool
     }
     case FDPS_ICON_ANIMATION:
         if (!animation_present(opening, bytes[1])) return false;
-        *step = (fdps_opening_step){FDPS_OPENING_ANIMATION, bytes[1], 0, opening->command_offset};
+        *step = (fdps_opening_step){.kind = FDPS_OPENING_ANIMATION, .value = bytes[1], .script_offset = opening->command_offset};
         *emitted = true;
         break;
     case FDPS_ICON_MUSIC:
-        *step = (fdps_opening_step){FDPS_OPENING_MUSIC, bytes[1], 0, opening->command_offset};
+        *step = (fdps_opening_step){.kind = FDPS_OPENING_MUSIC, .value = bytes[1], .script_offset = opening->command_offset};
         *emitted = true;
         break;
     case FDPS_ICON_BLINK:
@@ -761,6 +857,13 @@ static bool prepare_command(fdps_opening *opening, fdps_opening_step *step, bool
     case FDPS_ICON_MAP:
         if (opening->script_field) return SDL_SetError("%s changes the active battlefield", opening->script_name);
         return enter_map(opening, bytes[1]);
+    case FDPS_ICON_UNIT_STATUS:
+        /* sub_21650 @0x21c6f 写单位 +0x25+索引。ICON04 和 WIN04 以索引 1 锁定、解锁友军 5。 */
+        if (actor >= snapshot->header.actor_count || bytes[2] != 1)
+            return SDL_SetError("%s offset 0x%zx has invalid unit status %u for actor %u",
+                                opening->script_name, opening->command_offset, bytes[2], actor);
+        snapshot->actors[actor].action_lock = bytes[3];
+        break;
     case FDPS_ICON_TERRAIN_STATE:
         return fdps_resume_set_terrain_state(scene, opening->disc, bytes[1], bytes[2]);
     case FDPS_ICON_TILE: {
@@ -781,24 +884,46 @@ static bool prepare_command(fdps_opening *opening, fdps_opening_step *step, bool
         if (bytes[1] != bytes[2] || bytes[1] != bytes[3])
             return SDL_SetError("%s offset 0x%zx has unsupported RGB offsets",
                                 opening->script_name, opening->command_offset);
-        *step = (fdps_opening_step){FDPS_OPENING_BRIGHTEN, bytes[1], 0, opening->command_offset};
+        *step = (fdps_opening_step){.kind = FDPS_OPENING_BRIGHTEN, .value = bytes[1], .script_offset = opening->command_offset};
         *emitted = true;
         break;
+    case FDPS_ICON_AI_ACTION: {
+        if (actor >= snapshot->header.actor_count) return SDL_SetError("Invalid scripted AI actor %u", actor);
+        if (snapshot->actors[actor].flags & FDPS_SAVED_UNIT_ABSENT) break;
+        char id[16];
+        SDL_snprintf(id, sizeof(id), "ray.%u", snapshot->header.stage);
+        opening->item_flow = fd2_static_flow_find(k_deployment_flows, FD2_DEPLOYMENT_FLOW_COUNT, id);
+        if (!opening->item_flow) return SDL_SetError("Unresolved scripted AI action in %s", opening->script_name);
+        opening->item_node = fd2_static_flow_at(opening->item_flow, opening->item_flow->entry);
+        opening->item_frame = 0;
+        opening->shot = (fdps_item_shot){.actor = actor};
+        break;
+    }
     case FDPS_ICON_BONUS_EXPERIENCE:
-        if (!opening->standalone || SDL_strcasecmp(opening->script_name, stage26_scripts[1]) != 0 ||
+        if (!opening->victory || opening->victory->stage != 26 || !opening->victory->alternate ||
             snapshot->header.actor_count <= stage26_bonus[BONUS_ACTOR])
             return SDL_SetError("Unresolved ICON experience command in %s", opening->script_name);
         /* sub_21650 @0x21650 对槽 3 重复执行十次 99 经验，再同步名册。 */
         opening->stage26_awards = stage26_bonus[BONUS_REPETITIONS];
         opening->stage26_sync = true;
         break;
+    case FDPS_ICON_ROOM_CHOICE: {
+        /* sub_21650 @0x21dad 调用 sub_22600，返回值供随后的动态模板组使用。 */
+        char id[16];
+        SDL_snprintf(id, sizeof(id), "rooms.%u", opening->battle_stage);
+        opening->rooms = fd2_static_flow_find(k_deployment_flows, FD2_DEPLOYMENT_FLOW_COUNT, id);
+        if (!opening->rooms) return SDL_SetError("Unknown room selection in %s", opening->script_name);
+        opening->room_node = fd2_static_flow_at(opening->rooms, opening->rooms->entry);
+        opening->room_group = 0;
+        break;
+    }
     case FDPS_ICON_END:
         if (opening->standalone) {
             opening->finished = true;
-            *step = (fdps_opening_step){FDPS_OPENING_FINISHED, 0, 0, opening->command_offset};
+            *step = (fdps_opening_step){.kind = FDPS_OPENING_FINISHED, .script_offset = opening->command_offset};
         } else {
             opening->chapter = true;
-            *step = (fdps_opening_step){FDPS_OPENING_CHAPTER, snapshot->header.stage, 0, opening->command_offset};
+            *step = (fdps_opening_step){.kind = FDPS_OPENING_CHAPTER, .value = snapshot->header.stage, .script_offset = opening->command_offset};
         }
         *emitted = true;
         break;
@@ -809,11 +934,127 @@ static bool prepare_command(fdps_opening *opening, fdps_opening_step *step, bool
     return true;
 }
 
+bool fdps_opening_answer_room(fdps_opening *opening, bool refused) {
+    const fd2_static_flow_node *node = opening ? opening->room_node : NULL;
+    if (!node || !opening->room_waiting) return SDL_SetError("No room question is pending");
+    opening->room_waiting = false;
+    opening->room_node = fd2_static_flow_at(opening->rooms, node->edges[refused ? FD2_FLOW_NO : FD2_FLOW_YES]);
+    return opening->room_node != NULL || SDL_SetError("Invalid room answer");
+}
+
+static void next_item_node(fdps_opening *opening, unsigned edge) {
+    opening->item_node = fd2_static_flow_at(opening->item_flow, opening->item_node->edges[edge]);
+    opening->item_frame = 0;
+}
+
+bool fdps_opening_resolve_item(fdps_opening *opening, fdps_session *owner) {
+    if (!opening || !owner || !opening->item_node) return SDL_SetError("No scripted item is pending");
+    fdps_resume_state *scene = opening->script_field ? opening->script_field : &opening->scene;
+    if (!SDL_strcmp(opening->item_node->op, "choose_item")) {
+        if (!fdps_session_plan_script_item(owner, scene, opening->shot.actor, opening->command.bytes[2], &opening->shot))
+            return false;
+    } else if (!SDL_strcmp(opening->item_node->op, "item_damage")) {
+        /* sub_28460 @0x28460 返回截底前的伤害。物品 99 属于可重复使用的效果 30。 */
+        fdps_saved_unit *target = &scene->snapshot.actors[opening->shot.target];
+        const unsigned hp = fdps_save_unit_hp(target), power = opening->shot.power;
+        const uint32_t seed = owner->field_random_state;
+        opening->damage = 9 * power / 10 + power * (fdps_field_random(&owner->field_random_state) % 100) / 1000;
+        const unsigned after = hp - SDL_min(hp, opening->damage);
+        fdps_save_set_unit_hp(target, (uint16_t)after);
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS scripted item %u actor=%u target=%u damage=%u HP=%u->%u RNG=0x%08" PRIx32,
+                     opening->shot.item, opening->shot.actor, opening->shot.target, opening->damage, hp, after, seed);
+    } else return SDL_SetError("Scripted item cannot commit at %s", opening->item_node->op);
+    next_item_node(opening, FD2_FLOW_NEXT);
+    return true;
+}
+
+/* sub_27180 @0x27180、sub_262A0 @0x262a0。事件图保留停顿、命中和离场的提交顺序。 */
+static bool advance_item_flow(fdps_opening *opening, fdps_opening_step *step, bool *emitted) {
+    fdps_active_snapshot *snapshot = &(opening->script_field ? opening->script_field : &opening->scene)->snapshot;
+    fdps_saved_unit *source = &snapshot->actors[opening->shot.actor];
+    fdps_saved_unit *target = &snapshot->actors[opening->shot.target];
+    *emitted = true;
+    *step = (fdps_opening_step){.kind = FDPS_OPENING_FRAME, .script_offset = opening->command_offset};
+    while (opening->item_node) {
+        const fd2_static_flow_node *node = opening->item_node;
+        const char *op = node->op;
+        unsigned frame = opening->item_frame;
+        if (!SDL_strcmp(op, "choose_item") || !SDL_strcmp(op, "item_damage")) {
+            step->kind = FDPS_OPENING_ITEM;
+            return true;
+        }
+        const bool sweep = !SDL_strcmp(op, "sweep_ray");
+        if (sweep || !SDL_strcmp(op, "focus_unit")) {
+            const fdps_saved_cell cell = sweep ? opening->shot.end : node->args[0] ? target->cell : source->cell;
+            if (!frame) {
+                opening->ray_visible = sweep;
+                if (sweep) opening->ray = (fdps_opening_ray){source->cell, source->cell};
+                opening->item_motion = fdps_opening_focus_path(fdps_opening_current(opening), cell);
+            }
+            if (sweep) opening->ray.tip = (fdps_saved_cell){(uint8_t)(opening->cursor_x / TILE), (uint8_t)(opening->cursor_y / TILE)};
+            bool drawn = fdps_opening_motion_next(&opening->item_motion, sweep);
+            fdps_opening_view view = opening->item_motion.view;
+            opening->camera_x = view.camera_x;
+            opening->camera_y = view.camera_y;
+            opening->cursor_x = drawn ? view.cursor_x : cell.x * TILE;
+            opening->cursor_y = drawn ? view.cursor_y : cell.y * TILE;
+            if (drawn) {
+                if (sweep) step->value = FDPS_ICON_AI_ACTION;
+                step->frame = opening->item_frame++;
+                return true;
+            }
+        } else if (!SDL_strcmp(op, "delay")) {
+            step->kind = FDPS_OPENING_DELAY;
+            step->wait_ms = (unsigned)node->args[0];
+            next_item_node(opening, FD2_FLOW_NEXT);
+            return true;
+        } else if (!SDL_strcmp(op, "face_target")) {
+            const int dx = (int)target->cell.x - source->cell.x, dy = (int)target->cell.y - source->cell.y;
+            source->bytes_03_04[0] = SDL_abs(dx) > SDL_abs(dy) ? (dx < 0 ? WALK_LEFT : WALK_RIGHT) :
+                                                                    (dy < 0 ? WALK_UP : WALK_DOWN);
+        } else if (!SDL_strcmp(op, "flash_white")) {
+            if (frame <= (unsigned)node->args[0]) {
+                step->kind = FDPS_OPENING_BRIGHTEN;
+                step->value = (unsigned)node->args[0] - opening->item_frame++;
+                step->wait_ms = (unsigned)node->args[1];
+                return true;
+            }
+        } else if (!SDL_strcmp(op, "world_frames") || !SDL_strcmp(op, "show_damage") || !SDL_strcmp(op, "spin")) {
+            if (frame < (unsigned)node->args[0]) {
+                step->frame = opening->item_frame++;
+                if (!SDL_strcmp(op, "show_damage")) {
+                    step->kind = FDPS_OPENING_DAMAGE_NUMBER;
+                    step->value = opening->damage;
+                    step->cell = target->cell;
+                } else if (!SDL_strcmp(op, "spin")) target->bytes_03_04[0] = (uint8_t)(frame % 4);
+                return true;
+            }
+        } else if (!SDL_strcmp(op, "fallen")) {
+            next_item_node(opening, fdps_save_unit_hp(target) ? FD2_FLOW_NO : FD2_FLOW_YES);
+            continue;
+        } else if (!SDL_strcmp(op, "remove_target")) target->flags = FDPS_SAVED_UNIT_ABSENT;
+        else if (!SDL_strcmp(op, "explosion")) {
+            step->kind = FDPS_OPENING_EXPLOSION;
+            step->cell = target->cell;
+            next_item_node(opening, FD2_FLOW_NEXT);
+            return true;
+        } else if (!SDL_strcmp(op, "mark_acted")) source->flags |= FDPS_SAVED_UNIT_ACTED;
+        else if (!SDL_strcmp(op, "script")) {
+            opening->item_flow = NULL;
+            opening->item_node = NULL;
+            *emitted = false;
+            return true;
+        } else return SDL_SetError("Unknown scripted item operation %s", op);
+        next_item_node(opening, FD2_FLOW_NEXT);
+    }
+    return SDL_SetError("Invalid scripted item flow");
+}
+
 bool fdps_opening_next(fdps_opening *opening, fdps_opening_step *step) {
     if (!opening || !step || opening->failed) return SDL_SetError("Opening script cannot advance");
     if (opening->dialogue_field) {
-        *step = opening->finished ? (fdps_opening_step){FDPS_OPENING_FINISHED, 0, 0, 0} :
-                                    (fdps_opening_step){FDPS_OPENING_DIALOGUE, opening->dialogue_fragment, 0, 0};
+        *step = opening->finished ? (fdps_opening_step){.kind = FDPS_OPENING_FINISHED} :
+                                    (fdps_opening_step){.kind = FDPS_OPENING_DIALOGUE, .value = opening->dialogue_fragment};
         opening->finished = true;
         return true;
     }
@@ -822,16 +1063,41 @@ bool fdps_opening_next(fdps_opening *opening, fdps_opening_step *step) {
             opening->failed = true;
             return false;
         }
-        *step = (fdps_opening_step){FDPS_OPENING_FINISHED, 0, 0, opening->command_offset};
+        *step = (fdps_opening_step){.kind = FDPS_OPENING_FINISHED, .script_offset = opening->command_offset};
         return true;
     }
     for (;;) {
+        if (opening->item_flow) {
+            bool emitted;
+            if (!advance_item_flow(opening, step, &emitted)) return false;
+            if (emitted) return true;
+            continue;
+        }
+        if (opening->rooms) {
+            const fd2_static_flow_node *node = opening->room_node;
+            if (!node) return SDL_SetError("Invalid room selection in %s", opening->script_name);
+            if (!SDL_strcmp(node->op, "question")) {
+                opening->room_waiting = true;
+                *step = (fdps_opening_step){.kind = FDPS_OPENING_DIALOGUE, .value = (unsigned)node->args[0],
+                                            .script_offset = opening->command_offset, .choice_portrait = (unsigned)node->args[1]};
+                return true;
+            }
+            opening->room_node = fd2_static_flow_at(opening->rooms, node->edges[FD2_FLOW_NEXT]);
+            if (!SDL_strcmp(node->op, "dialogue")) {
+                *step = (fdps_opening_step){.kind = FDPS_OPENING_DIALOGUE, .value = (unsigned)node->args[0], .script_offset = opening->command_offset};
+                return true;
+            }
+            if (!SDL_strcmp(node->op, "select_group")) opening->room_group = (unsigned)node->args[0];
+            else if (!SDL_strcmp(node->op, "script")) opening->rooms = NULL;
+            else return SDL_SetError("Invalid room operation %s", node->op);
+            continue;
+        }
         if (opening->stage26_awards) {
             const unsigned actor = stage26_bonus[BONUS_ACTOR];
             const fdps_saved_unit *unit = &opening->scene.snapshot.actors[actor];
             if (!(unit->flags & FDPS_SAVED_UNIT_ABSENT) && unit->level < fdps_resume_level_limit(unit->icon_id)) {
                 --opening->stage26_awards;
-                *step = (fdps_opening_step){FDPS_OPENING_AWARD, actor, 0, opening->command_offset};
+                *step = (fdps_opening_step){.kind = FDPS_OPENING_AWARD, .value = actor, .script_offset = opening->command_offset};
                 return true;
             }
             opening->stage26_awards = 0;

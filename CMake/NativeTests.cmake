@@ -55,12 +55,329 @@ if(WIN32)
             endif()
             # 原版窗口对照用 zip(strict=True) 核对记录长度。
             if(fd2_pillow_status EQUAL 0 AND Python3_VERSION VERSION_GREATER_EQUAL "3.10")
+                foreach(stage_case IN ITEMS 1 2 3 4 5 6 8 9 10 11 12 13 14 15 16 18 19 20 21 21_no_reward 22 22_no_trade 23 24 24_member 25 25_member 27 28)
+                    string(REGEX MATCH "^[0-9]+" stage "${stage_case}")
+                    set(prefix FDPSSDL_ORIGINAL_STAGE${stage})
+                    set(recording_name "stage${stage}")
+                    set(strike_save "FDE.SAV")
+                    set(handoff_suffix "-handoff")
+                    set(victory_suffix "-victory-dialogue")
+                    if(stage EQUAL 21)
+                        set(strike_save "reward.SAV")
+                        if(stage_case STREQUAL "21_no_reward")
+                            set(prefix FDPSSDL_ORIGINAL_STAGE21_NO_REWARD)
+                            set(strike_save "no-reward.SAV")
+                            set(handoff_suffix "-handoff-no-reward")
+                            set(victory_suffix "-victory-dialogue-no-reward")
+                        endif()
+                    elseif(stage EQUAL 22)
+                        set(strike_save "trade.SAV")
+                        if(stage_case STREQUAL "22_no_trade")
+                            set(prefix FDPSSDL_ORIGINAL_STAGE22_NO_TRADE)
+                            set(strike_save "no-trade.SAV")
+                            set(handoff_suffix "-handoff-no-trade")
+                            set(victory_suffix "-victory-dialogue-no-trade")
+                        endif()
+                    endif()
+                    if(stage EQUAL 2 OR stage EQUAL 5 OR stage EQUAL 12)
+                        set(strike_save "unit2.SAV")
+                    endif()
+                    if(stage EQUAL 13)
+                        set(strike_save "handoff.SAV")
+                    endif()
+                    if(stage EQUAL 15)
+                        set(strike_save "from-stage14.SAV")
+                    endif()
+                    if(stage EQUAL 18)
+                        set(strike_save "from-ordinary.SAV")
+                    endif()
+                    if(stage EQUAL 19 OR stage EQUAL 20 OR stage EQUAL 28)
+                        math(EXPR previous "${stage} - 1")
+                        set(strike_save "from-stage${previous}.SAV")
+                    endif()
+                    if(stage EQUAL 5 OR stage EQUAL 12)
+                        # 原班队员 2 完成最后一击时不会升级，下一关的 HP 和存档可精确比较。
+                        set(prefix FDPSSDL_ORIGINAL_STAGE${stage}_MEMBER)
+                        set(recording_name "stage${stage}-member")
+                    endif()
+                    if(stage_case MATCHES "_member$")
+                        set(prefix FDPSSDL_ORIGINAL_STAGE${stage}_MEMBER)
+                        set(recording_name "stage${stage}-member")
+                        set(strike_save "member5.SAV")
+                    endif()
+                    set(fixture "${PROJECT_SOURCE_DIR}/build/test-artifacts/fdps-native-dispatch/stage${stage}-last-strike/${strike_save}")
+                    if(stage EQUAL 9)
+                        set(fixture "${FDPSSDL_ORIGINAL_STAGE9_ENTRY_SAVE}")
+                    endif()
+                    set(${prefix}_VICTORY_SAVE "${fixture}" CACHE FILEPATH "Original-format save before the stage ${stage} victory")
+                    set(${prefix}_VICTORY_RECORDING "${fdps_prologue_root}/${recording_name}${victory_suffix}"
+                        CACHE PATH "Original stage ${stage} victory dialogue and animation frames")
+                    set(${prefix}_HANDOFF_RECORDING "${fdps_prologue_root}/${recording_name}${handoff_suffix}"
+                        CACHE PATH "Original stage ${stage} victory, village, following chapter and first-turn save")
+                    set(recordings "")
+                    foreach(kind IN ITEMS VICTORY HANDOFF)
+                        set(directory "${${prefix}_${kind}_RECORDING}")
+                        if(kind STREQUAL "HANDOFF" AND (stage EQUAL 20 OR stage EQUAL 22 OR stage_case STREQUAL "21_no_reward") AND
+                           directory STREQUAL "${fdps_prologue_root}/${recording_name}${handoff_suffix}" AND
+                           "${${prefix}_VICTORY_RECORDING}" STREQUAL "${fdps_prologue_root}/${recording_name}${victory_suffix}" AND
+                           EXISTS "${directory}-terrain/SHA256SUMS")
+                            # 带时钟的完整实跑已经包含击倒、胜利和战后画面。
+                            set(recordings "")
+                            set(directory "${directory}-terrain")
+                        endif()
+                        if(EXISTS "${directory}/SHA256SUMS")
+                            list(APPEND recordings "${directory}")
+                        endif()
+                    endforeach()
+                    if(stage EQUAL 13 AND (NOT EXISTS "${${prefix}_HANDOFF_RECORDING}/SHA256SUMS" OR
+                       NOT EXISTS "${${prefix}_HANDOFF_RECORDING}/../stage13-script-turn/SHA256SUMS"))
+                        message(STATUS "Stage 13 window test requires the handoff and ICON14 action recordings")
+                        continue()
+                    endif()
+                    if(EXISTS "${${prefix}_VICTORY_SAVE}" AND recordings)
+                        set(test fdps_original_stage${stage_case}_victory_window)
+                        set(timeout 340)
+                        if(stage EQUAL 8 OR stage EQUAL 12 OR stage EQUAL 16 OR stage EQUAL 18 OR stage EQUAL 20 OR stage EQUAL 21 OR stage EQUAL 22 OR stage EQUAL 23 OR stage EQUAL 24)
+                            set(timeout 600)
+                        endif()
+                        math(EXPR job_ms "(${timeout} - 15) * 1000")
+                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job ${job_ms}
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_stage1_window.py"
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-stage${stage}" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${${prefix}_VICTORY_SAVE}" ${recordings})
+                        set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT ${timeout} LABELS "e2e;graphics;original-resources")
+                    endif()
+                endforeach()
+                set(player_chest_fixture "${fdps_prologue_root}/stage1-handoff/stage2.SAV")
+                foreach(answer IN ITEMS yes refuse save-yes save-refuse save-escape)
+                    set(reference "${fdps_prologue_root}/stage2-player-chest-${answer}")
+                    if(EXISTS "${player_chest_fixture}" AND EXISTS "${reference}/SHA256SUMS")
+                        string(REPLACE "-" "_" label "${answer}")
+                        set(test fdps_original_player_chest_${label}_window)
+                        set(timeout 95)
+                        if(answer MATCHES "^save-")
+                            set(timeout 190)
+                        endif()
+                        math(EXPR job_ms "(${timeout} - 15) * 1000")
+                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job ${job_ms}
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_player_chest_window.py"
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-player-chest" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${player_chest_fixture}" "${reference}")
+                        set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT ${timeout} LABELS "e2e;graphics;original-resources")
+                    endif()
+                endforeach()
+                set(inventory_save "${FDPSSDL_ORIGINAL_FIELD_SAVE_RECORDING}/round3.SAV")
+                foreach(items IN ITEMS mp stat-items targeting reusable story-a story-b story-c special-aim damage-a damage-b damage-c damage-d damage-e quake-rays)
+                    string(REPLACE "-" "_" label "${items}")
+                    set(reference "${fdps_prologue_root}/field-${items}")
+                    if(EXISTS "${reference}/SHA256SUMS" AND EXISTS "${reference}/fixture.sav")
+                        set(test fdps_original_field_${label}_window)
+                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job 220000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_field_item_window.py"
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-field-${items}" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${reference}")
+                        set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT 235 LABELS "e2e;graphics;original-resources")
+                    endif()
+                endforeach()
+                foreach(panel IN ITEMS settings information)
+                    set(reference "${fdps_prologue_root}/field-${panel}")
+                    if(EXISTS "${reference}/SHA256SUMS" AND EXISTS "${inventory_save}")
+                        set(test fdps_original_field_${panel}_window)
+                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job 190000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_settings_window.py"
+                            "${panel}" "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-field-${panel}" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${inventory_save}" "${reference}")
+                        set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT 200 LABELS "e2e;graphics;original-resources")
+                    endif()
+                endforeach()
+                foreach(case IN ITEMS chest mode11 mode11-right revival quake spell13-map spell13-duel)
+                    set(reference "${fdps_prologue_root}/field-ai-${case}")
+                    if(EXISTS "${reference}/SHA256SUMS" AND (NOT case STREQUAL "quake" OR EXISTS "${reference}-alternate/SHA256SUMS"))
+                        string(REPLACE "-" "_" test "fdps_original_field_ai_${case}_window")
+                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job 165000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_ai_round_window.py"
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-ai-${case}" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${reference}")
+                        set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT 175 LABELS "e2e;graphics;original-resources")
+                    endif()
+                endforeach()
+                set(short_attack_reference "${fdps_prologue_root}/field-ai-short-physical")
+                if(EXISTS "${short_attack_reference}/SHA256SUMS")
+                    add_test(NAME fdps_original_field_ai_short_attack_window COMMAND fd2_field_play_input_driver run-job 120000
+                        ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_short_ai_attack_window.py"
+                        "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                        "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-ai-short-attack" "${FDPSSDL_ORIGINAL_INSTALL}"
+                        "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${short_attack_reference}")
+                    set_tests_properties(fdps_original_field_ai_short_attack_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 135
+                        LABELS "e2e;graphics;original-resources")
+                endif()
+                foreach(variant IN ITEMS quake quake11)
+                    set(reference "${fdps_prologue_root}/field-player-${variant}")
+                    if(EXISTS "${reference}/SHA256SUMS")
+                        set(test fdps_original_field_player_${variant}_window)
+                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job 165000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_player_quake_window.py"
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-field-player-${variant}" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${reference}")
+                        set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT 175 LABELS "e2e;graphics;original-resources")
+                    endif()
+                endforeach()
+                foreach(spell IN ITEMS 20 21 26 27 28 29 30 31 31-ray 33 34 35 36 38 39)
+                    set(reference "${fdps_prologue_root}/field-spell${spell}")
+                    if(spell STREQUAL "20" AND EXISTS "${reference}-render-clock/SHA256SUMS")
+                        set(reference "${reference}-render-clock")
+                    elseif(spell STREQUAL "33" AND EXISTS "${reference}-clock/SHA256SUMS")
+                        set(reference "${reference}-clock")
+                    elseif(spell MATCHES "^(20|21)$" AND EXISTS "${reference}-effect-clock/SHA256SUMS")
+                        set(reference "${reference}-effect-clock")
+                    endif()
+                    if(EXISTS "${reference}/SHA256SUMS")
+                        set(test fdps_original_field_spell${spell}_window)
+                        set(spell_timeout 135)
+                        if(spell STREQUAL "20")
+                            set(spell_timeout 160)
+                        endif()
+                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job ${spell_timeout}000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_party_spell_window.py"
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-field-spell${spell}" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${reference}")
+                        math(EXPR spell_outer_timeout "${spell_timeout}+10")
+                        set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT ${spell_outer_timeout} LABELS "e2e;graphics;original-resources")
+                    endif()
+                endforeach()
+                foreach(inspect IN ITEMS field-unit-inspect field-unit-exclusions field-overview)
+                    set(reference "${fdps_prologue_root}/${inspect}")
+                    set(inspect_save "${fdps_prologue_root}/stage21-handoff/stage22.SAV")
+                    if(inspect STREQUAL "field-unit-inspect")
+                        set(inspect_save "${inventory_save}")
+                    endif()
+                    if(EXISTS "${reference}/SHA256SUMS" AND EXISTS "${inspect_save}")
+                        string(REPLACE "-" "_" test "fdps_original_${inspect}_window")
+                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job 360000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_unit_inspect_window.py"
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-${inspect}" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${inspect_save}" "${reference}")
+                        set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT 375 LABELS "e2e;graphics;original-resources")
+                    endif()
+                endforeach()
+                foreach(command IN ITEMS discard equip give)
+                    set(reference "${fdps_prologue_root}/field-${command}")
+                    if(EXISTS "${reference}/SHA256SUMS" AND EXISTS "${inventory_save}")
+                        set(test fdps_original_field_${command}_window)
+                        set(inventory_timeout 360)
+                        if(command STREQUAL "give")
+                            set(inventory_timeout 720)
+                        endif()
+                        math(EXPR inventory_outer_timeout "${inventory_timeout}+15")
+                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job ${inventory_timeout}000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_inventory_window.py"
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-field-${command}" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${inventory_save}" "${reference}")
+                        set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT ${inventory_outer_timeout} LABELS "e2e;graphics;original-resources")
+                    endif()
+                endforeach()
+                if(EXISTS "${FDPSSDL_ORIGINAL_STAGE7_RESCUE_SAVE}" AND EXISTS "${FDPSSDL_ORIGINAL_STAGE7_RESCUE_RECORDING}/SHA256SUMS")
+                    add_test(NAME fdps_original_stage7_rescue_window COMMAND fd2_field_play_input_driver run-job 485000
+                        ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_stage7_window.py"
+                        "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                        "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-stage7" "${FDPSSDL_ORIGINAL_INSTALL}"
+                        "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_STAGE7_RESCUE_SAVE}"
+                        "${FDPSSDL_ORIGINAL_STAGE7_RESCUE_RECORDING}")
+                    set_tests_properties(fdps_original_stage7_rescue_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 500 LABELS "e2e;graphics;original-resources")
+                endif()
+                foreach(duel IN ITEMS 14-accept 14-decline 14-reward 14-full 14-loss 18-accept 18-decline 18-reward 18-loss 23-accept 23-decline 23-reward 23-loss)
+                    string(REPLACE "-" ";" parts "${duel}")
+                    list(GET parts 0 stage)
+                    list(GET parts 1 answer)
+                    if(stage EQUAL 23 AND (answer STREQUAL "accept" OR answer STREQUAL "decline"))
+                        set(fixture "${PROJECT_SOURCE_DIR}/build/test-artifacts/fdps-native-dispatch/stage23-last-strike/deployed.SAV")
+                        set(directory "${fdps_prologue_root}/stage23-duel-${answer}")
+                    elseif(stage EQUAL 18 AND (answer STREQUAL "accept" OR answer STREQUAL "decline"))
+                        set(variant "deployed-ordinary")
+                        if(answer STREQUAL "decline")
+                            set(variant "offer-special")
+                        endif()
+                        set(fixture "${PROJECT_SOURCE_DIR}/build/test-artifacts/fdps-native-dispatch/stage18-last-strike/${variant}.SAV")
+                        set(directory "${fdps_prologue_root}/stage18-duel-${answer}")
+                    elseif(answer STREQUAL "accept" OR answer STREQUAL "decline")
+                        set(fixture "${FDPSSDL_ORIGINAL_STAGE14_DUEL_SAVE}")
+                        set(directory "${fdps_prologue_root}/stage14-duel-${answer}")
+                    else()
+                        set(variant "${answer}")
+                        if(answer STREQUAL "loss")
+                            set(variant "loss-counter")
+                        endif()
+                        if(stage EQUAL 18 OR stage EQUAL 23)
+                            set(fixture "${PROJECT_SOURCE_DIR}/build/test-artifacts/fdps-native-dispatch/stage${stage}-duel-field/${variant}/FDE.SAV")
+                        else()
+                            set(fixture "${FDPSSDL_ORIGINAL_STAGE14_DUEL_FIELD}/${variant}/FDE.SAV")
+                        endif()
+                        set(directory "${fdps_prologue_root}/stage${stage}-duel-result-${variant}")
+                    endif()
+                    if(EXISTS "${fixture}" AND EXISTS "${directory}/SHA256SUMS")
+                        set(test fdps_original_stage${stage}_duel_${answer}_window)
+                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job 210000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_stage1_window.py"
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-stage${stage}" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${fixture}" "${directory}")
+                        set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT 225 LABELS "e2e;graphics;original-resources")
+                    endif()
+                endforeach()
+                foreach(room IN ITEMS 2 3)
+                    set(directory "${fdps_prologue_root}/stage10-handoff-room${room}")
+                    if(EXISTS "${FDPSSDL_ORIGINAL_STAGE10_VICTORY_SAVE}" AND EXISTS "${directory}/SHA256SUMS")
+                        set(test fdps_original_stage10_room${room}_window)
+                        set(recordings "${directory}")
+                        if(EXISTS "${FDPSSDL_ORIGINAL_STAGE10_HANDOFF_RECORDING}/SHA256SUMS")
+                            # 问房之前三路使用同档和同一套战斗输入。共用原版实录中的选敌姿态。
+                            list(PREPEND recordings "${FDPSSDL_ORIGINAL_STAGE10_HANDOFF_RECORDING}")
+                        endif()
+                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job 325000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_stage1_window.py"
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-stage10" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_STAGE10_VICTORY_SAVE}" ${recordings})
+                        set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT 340 LABELS "e2e;graphics;original-resources")
+                    endif()
+                endforeach()
+                set(FDPSSDL_ORIGINAL_STAGE17_SPECIAL_SAVE "${PROJECT_SOURCE_DIR}/build/test-artifacts/fdps-native-dispatch/stage17-special/FDE.SAV"
+                    CACHE FILEPATH "Original-format stage 17 save prepared for the hidden victory")
+                foreach(route IN ITEMS ordinary special)
+                    string(TOUPPER "${route}" route_var)
+                    set(FDPSSDL_ORIGINAL_STAGE17_${route_var}_RECORDING "${fdps_prologue_root}/stage17-handoff-${route}"
+                        CACHE PATH "Local DOSBox-X stage 17 ${route} victory and CD2 handoff")
+                    set(recording "${FDPSSDL_ORIGINAL_STAGE17_${route_var}_RECORDING}")
+                    set(fixture "${FDPSSDL_ORIGINAL_TURN_EVENT_25_RECORDING}/turn13/dos/FDE.SAV")
+                    if(route STREQUAL "special")
+                        set(fixture "${FDPSSDL_ORIGINAL_STAGE17_SPECIAL_SAVE}")
+                    endif()
+                    if(EXISTS "${recording}/SHA256SUMS" AND EXISTS "${fixture}")
+                        set(test "fdps_original_stage17_${route}_window")
+                        add_test(NAME ${test} COMMAND fd2_field_play_input_driver run-job 310000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_stage17_window.py"
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-stage17" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${fixture}" "${recording}" "$<TARGET_FILE:fdps_resume_test>")
+                        set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE TIMEOUT 325 LABELS "e2e;graphics;original-resources")
+                    endif()
+                endforeach()
                 if(FDPSSDL_ORIGINAL_OPENING_RECORDING)
                     add_test(NAME fdps_original_opening_window COMMAND fd2_field_play_input_driver run-job 390000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_opening_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
                         "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-original-opening" "${FDPSSDL_ORIGINAL_INSTALL}"
-                        "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_OPENING_RECORDING}")
+                        "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_OPENING_RECORDING}"
+                        "${FDPSSDL_ORIGINAL_OPENING_PAGES}")
                     set_tests_properties(fdps_original_opening_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 405 LABELS "e2e;graphics;original-resources")
                 endif()
@@ -82,7 +399,8 @@ if(WIN32)
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_first_victory_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
                         "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-original-first-victory" "${FDPSSDL_ORIGINAL_INSTALL}"
-                        "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_FIRST_VICTORY_RECORDING}")
+                        "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_FIRST_VICTORY_RECORDING}"
+                        "${FDPSSDL_ORIGINAL_FIRST_VICTORY_PAGES}")
                     set_tests_properties(fdps_original_first_victory_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 365 LABELS "e2e;graphics;original-resources")
                 endif()
@@ -118,11 +436,15 @@ if(WIN32)
                         RUN_SERIAL TRUE TIMEOUT 110 LABELS "e2e;graphics;original-resources")
                 endif()
                 if(FDPSSDL_ORIGINAL_ENDING_RECORDING)
+                    set(ending_page24_args "")
+                    if(EXISTS "${FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING}/page24-phases/SHA256SUMS")
+                        list(APPEND ending_page24_args "${FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING}/page24-phases")
+                    endif()
                     add_test(NAME fdps_original_ending_window COMMAND fd2_field_play_input_driver run-job 240000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_ending_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
                         "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-original-ending" "${FDPSSDL_ORIGINAL_INSTALL}"
-                        "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_ENDING_RECORDING}")
+                        "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_ENDING_RECORDING}" ${ending_page24_args})
                     set_tests_properties(fdps_original_ending_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 255 LABELS "e2e;graphics;original-resources")
                 endif()
@@ -267,6 +589,68 @@ if(WIN32)
                         RUN_SERIAL TRUE TIMEOUT 165 LABELS "e2e;graphics;original-resources")
                 endforeach()
                 if(FDPSSDL_ORIGINAL_ATTACK_RECORDING)
+                    if(EXISTS "${FDPSSDL_ORIGINAL_MANUAL_LOAD_RECORDING}/SHA256SUMS" AND
+                       EXISTS "${FDPSSDL_ORIGINAL_TITLE_SAVE_RECORDING}/SHA256SUMS" AND
+                       EXISTS "${FDPSSDL_ORIGINAL_FIELD_SAVE_RECORDING}/SHA256SUMS")
+                        set(fdps_manual_inputs "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" "${fdps_reference_cd2}"
+                            "${FDPSSDL_ORIGINAL_ATTACK_RECORDING}" "${FDPSSDL_ORIGINAL_FIELD_SAVE_RECORDING}"
+                            "${FDPSSDL_ORIGINAL_MANUAL_LOAD_RECORDING}" "${FDPSSDL_ORIGINAL_TITLE_SAVE_RECORDING}")
+                        add_test(NAME fdps_original_manual_load_window COMMAND fd2_field_play_input_driver run-job 160000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_manual_window.py"
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-original-manual" ${fdps_manual_inputs})
+                        set_tests_properties(fdps_original_manual_load_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 180
+                            LABELS "e2e;graphics;original-resources")
+                        foreach(scene IN ITEMS tavern tavern-services tavern-quit tavern-late tavern-bonus church-services church-no-ranks church-growth church-decline church-rank219 church-rank224 church-rank225 church-rankgap shop-equip hidden-keys shop-trade)
+                            set(reference "${fdps_prologue_root}/village-${scene}")
+                            if(EXISTS "${reference}/SHA256SUMS")
+                                set(tavern_app fdpssdl)
+                                if(scene MATCHES "^(tavern-bonus|church-services|church-growth|church-decline|church-rank(219|224|225|gap)|shop-equip|shop-trade)$")
+                                    set(tavern_app fdps_tavern_clock_test)
+                                endif()
+                                add_test(NAME fdps_original_${scene}_window COMMAND fd2_field_play_input_driver run-job 350000
+                                    ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_manual_window.py" --tavern
+                                    "$<TARGET_FILE:${tavern_app}>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                                    "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-${scene}" ${fdps_manual_inputs} "${reference}")
+                                set_tests_properties(fdps_original_${scene}_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 365
+                                    LABELS "e2e;graphics;original-resources")
+                            endif()
+                        endforeach()
+                        if(EXISTS "${fdps_prologue_root}/village-inspect-jump/SHA256SUMS" AND
+                           EXISTS "${fdps_prologue_root}/village-church-services/SHA256SUMS")
+                            add_test(NAME fdps_original_inspect_jump_window COMMAND fd2_field_play_input_driver run-job 420000
+                                ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_inspect_jump.py"
+                                --compare "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                                "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}" "${fdps_reference_cd2}"
+                                "${fdps_prologue_root}/village-church-services" "${fdps_prologue_root}/village-inspect-jump")
+                            set_tests_properties(fdps_original_inspect_jump_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 435
+                                LABELS "e2e;graphics;original-resources")
+                        endif()
+                        if(EXISTS "${FDPSSDL_ORIGINAL_MANUAL_CHAPTER_RECORDING}/SHA256SUMS")
+                            add_test(NAME fdps_original_manual_chapter_window COMMAND fd2_field_play_input_driver run-job 230000
+                                ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_manual_window.py"
+                                "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                                "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-original-manual-chapter"
+                                ${fdps_manual_inputs} "${FDPSSDL_ORIGINAL_MANUAL_CHAPTER_RECORDING}")
+                            set_tests_properties(fdps_original_manual_chapter_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 250
+                                LABELS "e2e;graphics;original-resources")
+                        endif()
+                    endif()
+                    if(EXISTS "${FDPSSDL_ORIGINAL_FIELD_SAVE_RECORDING}/SHA256SUMS" AND
+                       EXISTS "${FDPSSDL_ORIGINAL_FIELD_SAVE_MENU_RECORDING}/SHA256SUMS")
+                        set(stage14_recording "")
+                        if(EXISTS "${fdps_prologue_root}/stage13-handoff/SHA256SUMS")
+                            set(stage14_recording "${fdps_prologue_root}/stage13-handoff")
+                        endif()
+                        add_test(NAME fdps_original_field_save_window COMMAND fd2_field_play_input_driver run-job 150000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_resume_window.py"
+                            "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"
+                            "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fdps-original-field-save" "${FDPSSDL_ORIGINAL_INSTALL}"
+                            "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_ATTACK_RECORDING}"
+                            "${FDPSSDL_ORIGINAL_FIELD_SAVE_RECORDING}" "${FDPSSDL_ORIGINAL_FIELD_SAVE_MENU_RECORDING}" ${stage14_recording})
+                        set_tests_properties(fdps_original_field_save_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 170
+                            LABELS "e2e;graphics;original-resources")
+                    endif()
                     add_test(NAME fdps_physical_attack_window COMMAND fd2_field_play_input_driver run-job 55000
                         ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_attack_window.py"
                         "$<TARGET_FILE:fdpssdl>" "$<TARGET_FILE:fd2_field_play_input_driver>"

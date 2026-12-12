@@ -65,10 +65,12 @@ def validate_values(values, dimensions, c_type, struct_types=STRUCT_TYPES):
         for value, field in zip(values, fields):
             validate_values(value, [], field, struct_types)
     elif c_type == "resource_name":
-        if not isinstance(values, str) or not re.fullmatch(r"[A-Z0-9_]{1,8}(?:\.[A-Z0-9]{1,3})?", values):
+        if not isinstance(values, str) or not re.fullmatch(r"[A-Z0-9_-]{1,8}(?:\.[A-Z0-9]{1,3})?", values):
             raise ValueError("invalid original resource name")
     elif c_type == "SDL_Scancode":
-        if values not in ("UP", "DOWN", "LEFT", "RIGHT", "A"):
+        if (not isinstance(values, str) or
+                values not in ("UP", "DOWN", "LEFT", "RIGHT", "PERIOD", "MINUS", "UNKNOWN") and
+                not re.fullmatch("[A-Z0-9]", values)):
             raise ValueError("unsupported village key")
     else:
         integer(values, c_type)

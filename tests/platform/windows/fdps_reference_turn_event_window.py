@@ -401,6 +401,9 @@ def run(app, driver, artifacts, install, cd1, cd2, recording, event, only_turn=N
             colors, palette = terrain_palette(executable, dac, stage, int(phases[-1]))
             page_palettes[name] = palette
             patches = tiles if stage == 23 else ()
+            if event == 36 and turn == 15 and name == "event-dialogue-2":
+                # 第 2 页上沿同时保留 MAP23 相邻两格的二型地形动画。
+                patches = type_two_cells(install, stage, MAP23_CAMERA, ((16, 2), (17, 2)))
             backdrops = ()
             if map07_shadows:
                 shadows = stationary_shadows(install, misc, dac, plane, 7, (0, 288), ((3, 12, 1117), (2, 12, 1117)))

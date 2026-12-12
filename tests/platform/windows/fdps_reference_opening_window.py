@@ -13,9 +13,9 @@ from launcher_windows_test import ROOT
 from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
-from fdps_window_support import capture_series, expect_desktop, skip_opening, wait_for_wgc_frame
+from fdps_window_support import (capture_series, match_recorded_frame, recorded_dialogue_phases,
+                                 reference_entries, skip_opening, wait_for_wgc_frame)
 from fdps_reference_cd2_field_window import SIZE
-from fdps_reference_defeat_window import reference_entries
 from fdps_reference_first_victory_window import compare_checkpoint, reference_rgb, unit_hud_frames
 from original_resources import ASSET_SUFFIXES, iter_resources, verify
 from run_original_comparison import Capture, running
@@ -102,8 +102,8 @@ def verify_audio(output, cd1, report):
     report["audio_sources"] = {"cd1_tracks": tracks, "saf_samples": samples}
 
 
-def run(app, driver, artifacts, install, cd1, cd2, recording):
-    protected = (install, cd1, cd2, recording, (ROOT / "original_game").resolve())
+def run(app, driver, artifacts, install, cd1, cd2, recording, page_recording):
+    protected = (install, cd1, cd2, recording, page_recording, (ROOT / "original_game").resolve())
     assert not any(artifacts.is_relative_to(path) for path in protected)
     identity = json.loads((ROOT / "docs/fdps/reference-identity.json").read_bytes())
     program = identity["installation"]["FDPS.EXE"]
@@ -114,6 +114,14 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
     original, sources = verify_recording(recording, install)
     assert any(source["unchanged"] and source["sha256"] == program["sha256"] for source in original["sources"])
     sources.extend(media)
+    # 旧录制只到第 10 页，其余检查点仍有原始显存与 WGC 单帧参照。
+    phase_receipt = json.loads((page_recording / "report.json").read_bytes())
+    phase_pages = PAGES if "prologue-page-85" in phase_receipt["states"] else (1, 10)
+    phases, phase_sources = recorded_dialogue_phases(
+        page_recording, "prologue-dialogue-phases", program_sha=program["sha256"], fixture_sha=None,
+        pages=range(1, max(phase_pages) + 1), names=(f"prologue-page-{n}" for n in phase_pages))
+    verify(phase_sources)
+    sources.extend(phase_sources)
     candidate = fact(app)
     sources.extend(((app, candidate), (driver, fact(driver))))
 
@@ -122,11 +130,13 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
     assert work.parent == artifacts and not any(work.is_relative_to(path) for path in protected)
     save, config, log = (work / name for name in ("FDE.SAV", "reference.cfg", "run.log"))
     config.write_text(f"[paths]\ngame_dir={install.as_posix()}\ncd1_dir={cd1.as_posix()}\n"
-                      f"cd2_dir={cd2.as_posix()}\n", encoding="utf-8")
+                      f"cd2_dir={cd2.as_posix()}\n"
+                      "[campaign]\npreset=missing.cfg\nstart_save=missing.sav\n"
+                      "[battle.0]\nnext_save=missing.sav\ntrack=0\n", encoding="utf-8")
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("FDPSSDL_")}
     env.update(FDPSSDL_SAVE_PATH=str(save), SDL_AUDIO_DRIVER="dummy", FDPSSDL_TEST_AUDIO_QUIET="1",
                SDL_LOGGING="audio=debug,app=trace", SDL_PREFERRED_LOCALES="zh_CN")
-    report = {"passed": False, "keys": [], "processes": [], "series": {}, "checkpoints": [], "save_window": [],
+    report = {"passed": False, "keys": [], "processes": [], "series": {}, "checkpoints": [],
               "candidate": candidate, "reference": fact(recording / "recording.json")}
 
     def output():
@@ -168,21 +178,41 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
                     hud = unit_hud_frames(install, 0, unit, expected)
                 record = report["series"][name] = {}
                 with capture_series(controls, name, record, size=SIZE,
-                                    interval_ms=8, max_ms=16000) as directory:
+                                    interval_ms=32 if name == FIELD else 8,
+                                    max_ms=52000 if name == FIELD else 16000,
+                                    frame_limit=1800 if name == FIELD else 600) as directory:
                     after_ms = 0
-                    if page_number is not None:
+                    if page_number is not None or name == FIELD:
                         controls.key("ENTER", fast=True)
                         delivery = controls.trace[-1]["delivery"]
                         assert int(delivery["hwnd"], 16) == int(record["ready"]["hwnd"], 16)
                         after_ms = delivery["down_tick_ms"]
-                        page(page_number)
+                        if name == FIELD:
+                            handoff = "FDPS opening battle stage=0 turn=1 actors=23 cursor=(16,16)"
+                            wait(lambda text: handoff in text and "FDPS first field ready" in text, "first field", 45)
+                        else:
+                            page(page_number)
                     # sub_203D0 @0x203d0 的箭头与 sub_2CDA0 @0x2cda0 的步态有各自的相位，
                     # 短采集可能漏掉两者在原版参照帧中的组合。
-                    match = wait_for_wgc_frame(directory, expected, 2.5, after_ms=after_ms, additional=hud)
+                    if name in phases:
+                        sample = match_recorded_frame(directory, after_ms, phases[name], page_recording)
+                        reference = page_recording / sample["native"]
+                        with Image.open(reference) as shot:
+                            expected = shot.convert("RGB")
+                        match = {"file": sample["candidate"]}
+                    else:
+                        # 单帧参照需要同时命中地图步态和翻页箭头，多采几个动画周期再比较完整画面。
+                        match = wait_for_wgc_frame(directory, expected, 7 if page_number else 2.5,
+                                                   after_ms=after_ms, additional=hud)
+                if name == FIELD:
+                    # 章卡后原版直接进入 sub_2BAE0，整个交接都在同一 VGA 视口内。
+                    assert all((frame["client_width"], frame["client_height"]) == SIZE for frame in record["frames"])
                 candidates = [directory / match["file"]] if match else [
                     directory / row["file"] for row in record["frames"] if row["arrival_tick_ms"] >= after_ms]
                 if compare_checkpoint(name, reference, expected, work / f"{name}.png", candidates, report,
                                       variants=hud, phase_key="hud_phase"):
+                    if name in phases:
+                        report["checkpoints"][-1]["reference"] = str(reference)
                     for row in record["frames"]:
                         path = directory / row["file"]
                         assert path.resolve(strict=True).parent == directory
@@ -201,21 +231,18 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
                     time.sleep(.145)
                 if number % 25 == 0:
                     print(f"Original prologue: {number}/113 pages", flush=True)
-            controls.key("ENTER", fast=True)
-            handoff = "FDPS opening battle stage=0 turn=1 actors=23 cursor=(16,16)"
-            log_text = wait(lambda text: handoff in text and "FDPS first field ready" in text, "first field", 45)
-            assert not save.exists()
-            verify_audio(log_text, cd1, report)
             picture(FIELD)
+            assert not save.exists()
+            verify_audio(output(), cd1, report)
 
             occupied = {tuple(row["cell"]) for row in original["first_field"]["units"] if not row["flags"] & 1}
             assert (16, 17) not in occupied
             # sub_2BAE0 @0x2bae0 在纵向差值超过 144 像素时下卷 24 像素。
             press("DOWN", "FDPS field cursor (16,17) camera (8,11)")
             press("ENTER", "FDPS field system menu ready")
-            controls.key("ENTER", fast=True)
-            expect_desktop(driver, process, work / "save-window.bmp", None, report["save_window"])
-            controls.key("TAB", fast=True)
+            press("ENTER", "FDPS field save menu ready choice=0 disabled=4")
+            press("LEFT", "FDPS field menu choice=1")
+            press("ENTER", "FDPS field question fragment=499")
             controls.key("ENTER", fast=True)
             wait(lambda _: save.is_file(), "active save")
             plain = decode_save(save)
@@ -223,6 +250,7 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
             assert plain[0x30c6:0x30ca] == bytes((8, 11, 16, 17))
             checked = verify_actors((recording / "first-field-actors.bin").read_bytes(),
                                     plain[0x12a3:0x12a3 + 23 * 80], report)
+            report["saved_game"] = fact(save)
         verify(sources)
         unmatched = [row for row in report["checkpoints"] if row["different_pixels"]]
         assert not unmatched, unmatched
@@ -231,6 +259,8 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
               f"{checked} initialized actor bytes, CD1 source order and {len(SAF_SAMPLES)} SAF sample cues.", flush=True)
     finally:
         (work / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+        if report["passed"]:
+            save.unlink()
         print(work, flush=True)
 
 

@@ -1,8 +1,11 @@
 """战场菜单和自然开场对照的离线回归。图像和存档均在测试内构造。"""
 from pathlib import Path
+from io import StringIO
+import json
 import struct
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 import wave
 
@@ -15,6 +18,23 @@ except ModuleNotFoundError:
 
 @unittest.skipUnless(Image is not None, "WGC 图像对照工具需要 Pillow")
 class BattleComparisonTest(unittest.TestCase):
+    def test_missed_timed_key_leaves_window_untouched(self):
+        from run_original_comparison import Capture
+
+        artifacts = Path(__file__).resolve().parents[2] / "build/test-artifacts"
+        artifacts.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="timed-input-", dir=artifacts) as folder:
+            capture = Capture(None, SimpleNamespace(pid=17), Path(folder))
+            with self.assertRaises(ValueError):
+                capture.key("ENTER", pulse_ms=30, pulse_at_ns=0)
+            pipe = StringIO()
+            capture.pulse_driver = SimpleNamespace(stdin=pipe)
+            self.assertIs(capture.key("ENTER", pulse_ms=30, pulse_at_ns=0), False)
+            self.assertEqual(pipe.getvalue(), "")
+            receipt = json.loads((Path(folder) / "input-delivery.jsonl").read_text(encoding="utf-8"))
+            self.assertTrue(receipt["missed_before_send"])
+            self.assertFalse(receipt["accepted"])
+
     def test_browse_requires_the_visible_lower_actor_in_its_saved_direction(self):
         from run_original_battle_menu import fixture_oracle
         from run_original_end_turn import META, STRIDE, UNITS

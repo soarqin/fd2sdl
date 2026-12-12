@@ -619,7 +619,7 @@ def generate(root: Path, output: Path, check=False, fdps_only=False):
             from fdps_layouts import LAYOUTS, validate_flow
         if table_files != {stem + ".json" for stem in LAYOUTS}:
             raise ValueError("FDPS table manifest differs from its consumers")
-        if not isinstance(flow_contracts, dict) or set(flow_contracts) != {"field_turn.json", "campaign.json"}:
+        if not isinstance(flow_contracts, dict) or set(flow_contracts) != {"deployment.json", "field_command.json", "field_item.json", "field_turn.json", "campaign.json", "village_service.json"}:
             raise ValueError("FDPS flow manifest differs from its consumers")
     actual = {p.name for p in tables_dir.glob("*.json")}
     if actual != table_files:

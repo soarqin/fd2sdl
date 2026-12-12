@@ -65,6 +65,14 @@ static size_t manual_slot_offset(unsigned slot) {
 #define read_le_i16 fdps_read_le_i16
 #define write_le16 fdps_write_le16
 
+/* sub_25240 @0x25240 按八个槽各自的空位标志计数，允许中间有空格。 */
+unsigned fdps_save_unit_item_count(const fdps_saved_unit *unit) {
+    unsigned count = 0;
+    for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i)
+        if (!(unit->items[i].flags & FDPS_SAVED_ITEM_EMPTY)) ++count;
+    return count;
+}
+
 fdps_base_stats fdps_save_unit_base_stats(const fdps_saved_unit *unit) {
     return (fdps_base_stats){
         read_le_i16(unit->base_attack_le),
@@ -92,6 +100,12 @@ void fdps_save_set_unit_combat_stats(fdps_saved_unit *unit, fdps_combat_stats st
     write_le16(unit->defense_le, (uint16_t)stats.defense);
     write_le16(unit->accuracy_le, (uint16_t)stats.accuracy);
     write_le16(unit->evasion_le, (uint16_t)stats.evasion);
+}
+
+/* sub_2DB50 @0x2db50 清除所有活动记录的行动位，包括已离场的单位。 */
+void fdps_save_clear_actions(fdps_active_snapshot *snapshot) {
+    for (unsigned i = 0; i < snapshot->header.actor_count; ++i)
+        snapshot->actors[i].flags &= (uint8_t)~FDPS_SAVED_UNIT_ACTED;
 }
 
 uint16_t fdps_save_unit_hp(const fdps_saved_unit *unit) {
@@ -227,22 +241,38 @@ bool fdps_save_load_active(const char *path, fdps_active_snapshot *snapshot) {
     return true;
 }
 
-bool fdps_save_load_manual(const char *path, unsigned slot, fdps_manual_slot *saved) {
-    if (!path || !saved || slot < 1 || slot > FDPS_SAVE_MANUAL_SLOTS)
-        return SDL_SetError("Invalid manual slot input");
-    uint8_t data[SAVE_BYTES];
-    fdps_save_result result = read_save(path, data);
-    if (result != FDPS_SAVE_OK) return SDL_SetError("FDE.SAV %s (%s)", fdps_save_error_text(result), path);
-
+static bool read_manual_payload(const uint8_t *data, unsigned slot, bool allow_empty, fdps_manual_slot *saved) {
     const uint8_t *source = data + manual_slot_offset(slot);
     fdps_saved_manual_header header;
     memcpy(&header, source + MANUAL_META, sizeof(header));
     fdps_save_slot_info info = slot_info(header.stage, header.roster_count);
-    if (info.state == FDPS_SAVE_EMPTY) return SDL_SetError("Manual slot %u is empty", slot);
+    if (info.state == FDPS_SAVE_EMPTY && !allow_empty) return SDL_SetError("Manual slot %u is empty", slot);
     if (info.state == FDPS_SAVE_INVALID_COUNT) return SDL_SetError("Manual slot %u has an invalid count", slot);
 
     saved->header = header;
     memcpy(saved->roster, source, sizeof(saved->roster));
+    return true;
+}
+
+bool fdps_save_load_manual(const char *path, unsigned slot, fdps_manual_slot *saved) {
+    if (!path || !saved || slot < 1 || slot > FDPS_SAVE_MANUAL_SLOTS)
+        return SDL_SetError("Invalid manual slot input");
+    uint8_t data[SAVE_BYTES];
+    const fdps_save_result result = read_save(path, data);
+    if (result != FDPS_SAVE_OK) return SDL_SetError("FDE.SAV %s (%s)", fdps_save_error_text(result), path);
+    return read_manual_payload(data, slot, false, saved);
+}
+
+bool fdps_save_read_slots(const char *path, bool allow_missing, fdps_manual_slot slots[FDPS_SAVE_MANUAL_SLOTS]) {
+    if (!path || !slots) return SDL_SetError("Invalid manual slot input");
+    uint8_t data[SAVE_BYTES];
+    const fdps_save_result result = read_save(path, data);
+    if (result == FDPS_SAVE_MISSING && allow_missing) memset(data, 0xff, sizeof(data));
+    else if (result != FDPS_SAVE_OK) return SDL_SetError("FDE.SAV %s (%s)", fdps_save_error_text(result), path);
+    fdps_manual_slot candidate[FDPS_SAVE_MANUAL_SLOTS];
+    for (unsigned i = 0; i < FDPS_SAVE_MANUAL_SLOTS; ++i)
+        if (!read_manual_payload(data, i + 1u, true, &candidate[i])) return false;
+    memcpy(slots, candidate, sizeof(candidate));
     return true;
 }
 

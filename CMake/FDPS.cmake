@@ -13,8 +13,8 @@ fd_generate_static_data(fdps)
 add_library(fdps_save STATIC src/fdps/save.c src/fdps/resume.c src/fdps/session.c src/fdps/opening.c src/common/save/save_crypto.c)
 target_link_libraries(fdps_save PUBLIC fdps_media PRIVATE fdps_map fdps_text fdps_icon_script fd_vga_core)
 
-add_library(fdps_app STATIC src/fdps/launcher.c src/fdps/input.c src/fdps/setup.c src/launcher/setup.c
-    src/fdps/battle_config.c src/fdps/opening_scene.c src/common/font/glyph16.c)
+add_library(fdps_app STATIC src/fdps/launcher.c src/fdps/calendar.c src/fdps/input.c src/fdps/setup.c src/launcher/setup.c
+    src/fdps/opening_scene.c src/common/font/glyph16.c)
 foreach(target IN ITEMS fdps_cel fdps_media fdps_save fdps_app)
     add_dependencies(${target} fdps_static_data)
     target_include_directories(${target} PRIVATE "${fdps_data_dir}")

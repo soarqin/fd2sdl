@@ -1,0 +1,84 @@
+{
+  "schema_version": 2,
+  "domain": "field_command",
+  "operations": {
+    "question": {"args":[{"name":"fragment","min":0,"max":530}]},
+    "write_active": {"args":[]},
+    "read_active": {"args":[]},
+    "reply": {"args":[{"name":"fragment","min":0,"max":520},{"name":"y","min":131,"max":169},{"name":"delay_ms","min":0,"max":500}]},
+    "message": {"args":[{"name":"fragment","min":0,"max":530}]},
+    "chest_hidden": {"args":[]},
+    "chest_sound": {"args":[]},
+    "chest_funds": {"args":[]},
+    "chest_nonzero": {"args":[]},
+    "chest_space": {"args":[]},
+    "chest_message": {"args":[{"name":"fragment","min":525,"max":530},{"name":"value","min":0,"max":2}]},
+    "chest_award": {"args":[]},
+    "chest_exchange": {"args":[]},
+    "field": {"args":[]},
+    "field_menu": {"args":[{"name":"selection","min":0,"max":3}]},
+    "save_menu": {"args":[]},
+    "resume": {"args":[]},
+    "march": {"args":[]},
+    "end_turn": {"args":[]},
+    "quit": {"args":[]}
+  },
+  "flows": [
+    {"id":"field.1","entry":"ask","nodes":[
+      {"id":"ask","op":"question","args":[490],"on":{"yes":"yes","no":"no"}},
+      {"id":"yes","op":"reply","args":[491,150,300],"on":{"next":"accepted"}},
+      {"id":"no","op":"reply","args":[492,150,300],"on":{"next":"refused"}},
+      {"id":"accepted","op":"march","args":[],"on":{}},
+      {"id":"refused","op":"field_menu","args":[1],"on":{}}
+    ]},
+    {"id":"field.3","entry":"ask","nodes":[
+      {"id":"ask","op":"question","args":[493],"on":{"yes":"yes","no":"no"}},
+      {"id":"yes","op":"reply","args":[494,169,300],"on":{"next":"accepted"}},
+      {"id":"no","op":"reply","args":[495,169,300],"on":{"next":"refused"}},
+      {"id":"accepted","op":"end_turn","args":[],"on":{}},
+      {"id":"refused","op":"field_menu","args":[3],"on":{}}
+    ]},
+    {"id":"system.1","entry":"ask","nodes":[
+      {"id":"ask","op":"question","args":[499],"on":{"yes":"apply","no":"no"}},
+      {"id":"apply","op":"write_active","args":[],"on":{"next":"yes","error":"no"}},
+      {"id":"yes","op":"reply","args":[515,150,200],"on":{"next":"accepted"}},
+      {"id":"no","op":"reply","args":[516,150,300],"on":{"next":"accepted"}},
+      {"id":"accepted","op":"field","args":[],"on":{}}
+    ]},
+    {"id":"system.2","entry":"ask","nodes":[
+      {"id":"ask","op":"question","args":[517],"on":{"yes":"yes","no":"no"}},
+      {"id":"yes","op":"reply","args":[518,150,200],"on":{"next":"apply"}},
+      {"id":"no","op":"reply","args":[519,150,300],"on":{"next":"refused"}},
+      {"id":"apply","op":"read_active","args":[],"on":{"next":"accepted","error":"failed"}},
+      {"id":"failed","op":"message","args":[520],"on":{"next":"refused"}},
+      {"id":"accepted","op":"resume","args":[],"on":{}},
+      {"id":"refused","op":"field","args":[],"on":{}}
+    ]},
+    {"id":"system.3","entry":"ask","nodes":[
+      {"id":"ask","op":"question","args":[496],"on":{"yes":"yes","no":"no"}},
+      {"id":"yes","op":"reply","args":[497,150,200],"on":{"next":"accepted"}},
+      {"id":"no","op":"reply","args":[498,150,500],"on":{"next":"refused"}},
+      {"id":"accepted","op":"quit","args":[],"on":{}},
+      {"id":"refused","op":"save_menu","args":[],"on":{}}
+    ]},
+    {"id":"chest.0","entry":"terrain","nodes":[
+      {"id":"terrain","op":"chest_hidden","args":[],"on":{"yes":"ask_hidden","no":"ask"}},
+      {"id":"ask","op":"question","args":[522],"on":{"yes":"open_sound","no":"refuse"}},
+      {"id":"ask_hidden","op":"question","args":[523],"on":{"yes":"open_sound","no":"refuse"}},
+      {"id":"refuse","op":"message","args":[524],"on":{"next":"finish"}},
+      {"id":"open_sound","op":"chest_sound","args":[],"on":{"next":"reward_type"}},
+      {"id":"reward_type","op":"chest_funds","args":[],"on":{"yes":"amount","no":"found"}},
+      {"id":"amount","op":"chest_nonzero","args":[],"on":{"yes":"funds","no":"empty"}},
+      {"id":"funds","op":"chest_message","args":[530,1],"on":{"next":"award"}},
+      {"id":"empty","op":"message","args":[529],"on":{"next":"award"}},
+      {"id":"found","op":"chest_message","args":[525,0],"on":{"next":"space"}},
+      {"id":"space","op":"chest_space","args":[],"on":{"yes":"award","no":"replace"}},
+      {"id":"replace","op":"question","args":[526],"on":{"yes":"inventory","no":"abandon"}},
+      {"id":"inventory","op":"chest_exchange","args":[],"on":{"yes":"replaced","no":"abandon"}},
+      {"id":"replaced","op":"chest_message","args":[527,2],"on":{"next":"finish"}},
+      {"id":"abandon","op":"chest_message","args":[528,0],"on":{"next":"finish"}},
+      {"id":"award","op":"chest_award","args":[],"on":{"next":"finish"}},
+      {"id":"finish","op":"field","args":[],"on":{}}
+    ]}
+  ]
+}

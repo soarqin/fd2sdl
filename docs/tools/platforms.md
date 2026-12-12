@@ -72,6 +72,8 @@ adb -s $device push game-data/. /sdcard/Android/data/org.fdpssdl.game/files/
 
 FDPSSDL 也可从「选择游戏数据 ZIP」打开 Android 系统文件选择器，直接选择下载目录中的游戏 ZIP。应用保留压缩包供以后使用。[准备双盘 ZIP](../fdps/cd-and-audio.md#从双盘镜像准备资源)
 
+验收时先取消文件选择，再选一份只有普通文本的 ZIP。两次都应返回设置页，原配置和存档保持原值。选入双盘 ZIP 并进入标题后，可以在测试设备上移除下载目录里的那份副本，停止应用进程再重开。重开后应能从应用保留的 ZIP 进入标题，存档仍独立保存。
+
 ## macOS 与 iOS
 
 两个目标共用 CMake、宿主 Python 和固定版本的 SDL 源码。Apple 应用包默认静态链接 SDL，首次下载依赖需要网络。

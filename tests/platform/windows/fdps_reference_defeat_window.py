@@ -12,10 +12,9 @@ from launcher_windows_test import ROOT
 from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
-from fdps_window_support import capture_series, skip_opening, wait_for_wgc_frame
+from fdps_window_support import check_music_source, capture_series, reference_entries, skip_opening, wait_for_wgc_frame
 from fdps_reference_cd2_field_window import SIZE
 from fdps_reference_first_victory_window import compare_checkpoint, reference_rgb
-from fdps_reference_resume_window import check_music_source
 from original_resources import ASSET_SUFFIXES, verify
 from run_original_comparison import Capture, running
 
@@ -32,16 +31,6 @@ def ordered_frames(expected, observed):
         if name:
             matches.setdefault(name, path.name)
     return matches
-
-
-def reference_entries(root, paths):
-    sums = {name: digest for digest, name in
-            (line.split("  ", 1) for line in (root / "SHA256SUMS").read_text(encoding="utf-8").splitlines())}
-    entries = []
-    for path in paths:
-        assert path.resolve(strict=True).is_relative_to(root), path
-        entries.append((path, {"size": path.stat().st_size, "sha256": sums[path.relative_to(root).as_posix()]}))
-    return entries
 
 
 def reference_animation(root, labels):

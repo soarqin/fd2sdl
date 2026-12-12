@@ -111,7 +111,9 @@ bool fdps_save_load_active(const char *path, fdps_active_snapshot *snapshot);
 
 /* 核对内存快照的空标记和记录数。 */
 bool fdps_save_validate_active(const fdps_active_snapshot *snapshot);
+void fdps_save_clear_actions(fdps_active_snapshot *snapshot);
 
+unsigned fdps_save_unit_item_count(const fdps_saved_unit *unit);
 fdps_base_stats fdps_save_unit_base_stats(const fdps_saved_unit *unit);
 void fdps_save_set_unit_base_stats(fdps_saved_unit *unit, fdps_base_stats stats);
 fdps_combat_stats fdps_save_unit_combat_stats(const fdps_saved_unit *unit);
@@ -127,6 +129,8 @@ void fdps_save_set_unit_max_mp(fdps_saved_unit *unit, uint16_t mp);
 
 /* 读取编号 1 至 3 的手工槽。保留角色区及槽头前 10 字节，失败保留 saved。 */
 bool fdps_save_load_manual(const char *path, unsigned slot, fdps_manual_slot *saved);
+/* sub_24830 @0x24830 从同一份文件生成三槽底图。首次存档时可接受文件缺失。 */
+bool fdps_save_read_slots(const char *path, bool allow_missing, fdps_manual_slot slots[FDPS_SAVE_MANUAL_SLOTS]);
 
 /* 按 policy 将活动快照写入新文件。base_path 为 NULL 时创建首份存档。
  * 给出基底时，沿用活动区以外及未使用单位的字节。 */

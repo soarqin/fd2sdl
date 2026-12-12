@@ -14,11 +14,11 @@ from launcher_windows_test import ROOT
 from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
-from fdps_window_support import capture_series, skip_opening, wait_for_wgc_frame
+from fdps_window_support import (capture_series, match_recorded_frame, recorded_dialogue_phases,
+                                 skip_opening, wait_for_wgc_frame)
 from fdps_reference_art_phases import map_tiles
 from fdps_reference_cel import cel_frame, icon_panel_frames
 from fdps_reference_cd2_field_window import SIZE
-from fdps_reference_palette import indexed_frame
 from original_resources import ASSET_SUFFIXES, verify
 from index_inputs import iter_resources
 from run_original_comparison import Capture, running
@@ -83,7 +83,7 @@ def verify_victory_wait(log, victory):
     return {"presented_tick": presented, "completed_tick": resumed, "waited_for_tick": waits}
 
 
-def unit_hud_frames(install, stage, unit, original):
+def unit_hud_frames(install, stage, unit, original, *, projected_hp=None):
     # sub_2DCF0 @0x2deaf reads the terrain HUD icon clock after the field has been drawn.
     misc = install / "MISC.VFS"
     palette = next(data for name, data in iter_resources(misc, ".PAL") if name.upper() == "MISC.VFS/FDE.PAL")
@@ -94,15 +94,25 @@ def unit_hud_frames(install, stage, unit, original):
     hp, max_hp = struct.unpack_from("<2H", unit, 64)
     assert hp < 10000
     base = cel_frame(terrain, tile_at(*unit[:2]))
-    variants = []
-    for panel in icon_panel_frames(base, icons, unit[7], number=number, hp=hp, color=0 if hp == max_hp else 3):
+
+    def compose(panel):
         colors = Image.frombytes("P", panel.size, panel.convert("L").tobytes())
         colors.putpalette(palette_rgb)
         expected = original.copy()
         expected.paste(colors.convert("RGB").resize((48, 48), Image.Resampling.NEAREST), (28, 310))
-        variants.append(expected)
-    assert any(image.tobytes() == original.tobytes() for image in variants)
-    return variants
+        return expected
+
+    panels = icon_panel_frames(base, icons, unit[7], number=number, hp=hp, color=0 if hp == max_hp else 3)
+    variants = [compose(panel) for panel in panels]
+    original_pixels = original.tobytes()
+    poses = [pose for pose, image in enumerate(variants) if image.tobytes() == original_pixels]
+    assert poses
+    if projected_hp is None:
+        return variants
+    # sub_23980 restores current HP to the grown maximum. Keep the pose recorded with this frame.
+    assert original.size == SIZE and hp == max_hp and 0 <= projected_hp < 10000
+    panels = icon_panel_frames(base, icons, unit[7], number=number, hp=projected_hp)
+    return [compose(panel) for pose, panel in enumerate(panels) if pose in poses]
 
 
 def recorded_target_frame(recording, fixture_digest, program_digest, sources):
@@ -125,8 +135,8 @@ def recorded_target_frame(recording, fixture_digest, program_digest, sources):
     return frame
 
 
-def run(app, driver, artifacts, install, cd1, cd2, recording):
-    protected = (install, cd1, cd2, recording, (ROOT / "original_game").resolve())
+def run(app, driver, artifacts, install, cd1, cd2, recording, page_recording):
+    protected = (install, cd1, cd2, recording, page_recording, (ROOT / "original_game").resolve())
     assert not any(artifacts.is_relative_to(path) for path in protected)
     original = json.loads((recording / "report.json").read_bytes())
     assert original["passed"] and original["case"] == "first-victory"
@@ -136,8 +146,6 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
     strike = original["last_strike"]
     assert strike["attacker"] == 0 and strike["target"] == 3 and strike["hp"] == [1, 0] and strike["flags"] & 1
     frames = reference_frames(recording, original)
-    # 旧实录仅选取一个祭坛小像与翻页箭头的组合，第 56 页仍核对翻页响应。
-    frames.pop("first-win-56", None)
     fixture = recording / "fixture.sav"
     initial = fixture.read_bytes()
     plain = decode_save(fixture)
@@ -161,7 +169,6 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
     tracks = (2, 14, 4, 8, 3, 5)
     music = {track: cd1 / "audio" / f"track{track:02d}.ogg" for track in tracks}
     sources.extend((path, fact(path)) for path in (app, driver, *music.values(), cd1 / "FD1.VID", cd1 / "FD1.AUD"))
-    verify(sources)
     frame_options = {}
     for name, slot in (("last-strike-field", 0), ("last-strike-target", 3)):
         offset = 0x12a3 + 80 * slot
@@ -169,17 +176,36 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
     target_frame = recorded_target_frame(recording, sums[fixture.name], program["sha256"], sources)
     if target_frame:
         frame_options["last-strike-target"].append(reference_rgb(target_frame))
-    # 第 48 页有两份原版整屏显存，翻页箭头相位不同。先用同页 WGC 校验显存与调色板的组合。
-    page_samples = [recording / f"FIRST-WIN-48-{i}-VRAM.BIN" for i in range(2)]
-    if page_samples[1].name in sums:
-        entries = [(p, {"size": 320 * 200, "sha256": sums[p.name]}) for p in page_samples]
-        verify(entries)
-        sources.extend(entries)
-        palette = next(data for name, data in iter_resources(install / "MISC.VFS", ".PAL")
-                       if name == "MISC.VFS/FDE.PAL")
-        pages = [indexed_frame(p.read_bytes(), palette) for p in page_samples]
-        assert pages[0].tobytes() == reference_rgb(frames["first-win-48"]).tobytes()
-        frame_options["first-win-48"] = pages
+    case = json.loads((page_recording / "report.json").read_bytes())["case"]
+    if case == "first-victory-dialogue-all-pages":
+        pages = range(1, 62)
+        names = [f"first-win-{page}" for page in pages]
+    else:
+        assert case == "first-victory-dialogue-phases"
+        pages = range(1, 58)
+        names = ("first-win-48", "first-win-51", "first-win-56")
+    phases, entries = recorded_dialogue_phases(page_recording, case, program_sha=program["sha256"],
+                                              fixture_sha=sums[fixture.name], pages=pages, names=names)
+    sources.extend(entries)
+    dialogue_samples = {}
+    command = next(data for name, data in iter_resources(install / "MISC.VFS", ".CEL") if name == "MISC.VFS/COMMAND.CEL")
+    arrow_width, arrow_height = cel_frame(command, 72).size
+    for row in original["checkpoints"]:
+        name = row.get("name") or ""
+        if not name.startswith("first-win-") or name in phases or row["capture_sample"] not in (0, 1):
+            continue
+        other = recording / f"{name}-{1 - row['capture_sample']}-wgc.png"
+        if other.name not in sums:
+            continue
+        sources.append((other, {"size": other.stat().st_size, "sha256": sums[other.name]}))
+        selected, alternate = (reference_rgb(path) for path in (frames[name], other))
+        bounds = ImageChops.difference(selected, alternate).getbbox()
+        # sub_203D0 在 (280,166) 画等待图标。只有同页两张原版取样仅此处变化时，才采用第二张完整帧。
+        if (bounds and bounds[0] >= 2 * 280 and bounds[1] >= 2 * 166 and
+                bounds[2] <= 2 * (280 + arrow_width) and bounds[3] <= 2 * (166 + arrow_height)):
+            dialogue_samples[name] = (frames[name], other)
+            frame_options[name] = (selected, alternate)
+    verify(sources)
 
     artifacts.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="first-victory-", dir=artifacts)).resolve(strict=True)
@@ -233,7 +259,11 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
                 else:
                     seen(response)
             options = frame_options.get(name, ())
-            match = wait_for_wgc_frame(folder, expected, seconds, after_ms=after_ms, additional=options)
+            if name in phases:
+                matched = match_recorded_frame(folder, after_ms, phases[name], page_recording)
+                match = {"file": matched["candidate"], "native": matched["native"]}
+            else:
+                match = wait_for_wgc_frame(folder, expected, seconds, after_ms=after_ms, additional=options)
         captures.append((name, folder, record, after_ms, match))
 
     try:
@@ -267,10 +297,6 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
             captures.extend((("last-strike-animation", folder, fight, delivery["down_tick_ms"], None),
                              ("first-win-1", folder, fight, delivery["down_tick_ms"], first_match)))
             for page in range(2, 62):
-                if page == 56:
-                    controls.key("ENTER", fast=True)
-                    see_page(page)
-                    continue
                 # 采集就绪后再翻页，纳入文字提交与翻页箭头的前几帧。
                 stable(f"first-win-{page}", 2.05, page=page)
             controls.key("ENTER", fast=True)
@@ -311,17 +337,25 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
         for name, folder, record, after_ms, match in captures:
             paths = [folder / match["file"]] if match else [
                 folder / row["file"] for row in record["frames"] if row["arrival_tick_ms"] >= after_ms]
-            phase_key = "vga_sample" if name == "first-win-48" else "hud_phase"
-            if compare_checkpoint(name, frames[name], reference_rgb(frames[name]), work / f"{name}.png", paths, report,
-                                  variants=frame_options.get(name, ()), phase_key=phase_key):
+            reference = frames[name]
+            if match and "native" in match:
+                reference = page_recording / match["native"]
+                with Image.open(reference) as shot:
+                    expected = shot.convert("RGB")
+            else:
+                expected = reference_rgb(reference)
+            if compare_checkpoint(name, reference, expected, work / f"{name}.png", paths, report,
+                                  variants=frame_options.get(name, ()), phase_key="hud_phase"):
                 passed_series[folder] = record["frames"]
                 checkpoint = report["checkpoints"][-1]
-                if (target_frame and name == "last-strike-target" and
+                if name in dialogue_samples:
+                    checkpoint["reference"] = dialogue_samples[name][checkpoint.pop("hud_phase")].name
+                elif (target_frame and name == "last-strike-target" and
                         checkpoint["hud_phase"] == len(frame_options[name]) - 1):
                     del checkpoint["hud_phase"]
                     checkpoint["reference"] = target_frame.relative_to(recording).as_posix()
-                elif checkpoint.get("vga_sample") == 1:
-                    checkpoint["reference"] = page_samples[1].name
+                elif match and "native" in match:
+                    checkpoint["reference"] = str(reference)
             else:
                 failed_series.add(folder)
         for folder, rows in passed_series.items():

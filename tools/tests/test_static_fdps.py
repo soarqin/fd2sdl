@@ -68,6 +68,35 @@ class FDPSStaticDataTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "resource name"):
             project_tables("fdps_scene", scene)
 
+    def test_victory_routes_require_an_ordinary_branch_and_valid_destination(self):
+        opening = generate.load_json(self.data / "tables/fdps_opening.json")
+        normal = next(row for row in opening["victory_scripts"] if row["stage"] == 17 and row["alternate"] == 0)
+        for values, message in (({"alternate": 1}, "duplicate victory"), ({"stage": 0, "alternate": 1}, "missing ordinary"),
+                                ({"next_stage": 30}, "victory destination")):
+            with self.subTest(values=values):
+                saved = normal.copy()
+                normal.update(values)
+                with self.assertRaisesRegex(ValueError, message):
+                    project_tables("fdps_opening", opening)
+                normal.update(saved)
+
+    def test_scene_actor_stats_are_scoped_to_a_story_map_template(self):
+        opening = generate.load_json(self.data / "tables/fdps_opening.json")
+        actor = opening["scene_actor_stats"][0]
+        for key, value, message in (("map", 5, "story map"), ("character", 150, "story character"),
+                                    ("level", 0, "story character level")):
+            saved = actor[key]
+            with self.subTest(key=key):
+                actor[key] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    project_tables("fdps_opening", opening)
+            actor[key] = saved
+        opening["scene_actor_stats"].append(actor.copy())
+        contracts = generate.load_json(self.data / "manifest.json")["table_contracts"]["fdps_opening.json"]
+        contracts["scene_actor_stats"]["dimensions"] = [len(opening["scene_actor_stats"])]
+        with self.assertRaisesRegex(ValueError, "duplicate story map template"):
+            project_tables("fdps_opening", opening, contracts)
+
     def test_rejects_ambiguous_turn_and_missing_table_contract(self):
         self.generate()
         before = self.snapshot(self.output)
@@ -91,11 +120,29 @@ class FDPSStaticDataTest(unittest.TestCase):
         self.generate()
         before = self.snapshot(self.output)
         cases = (
+            ("field_command", "system.1", "accepted", {"op": "resume"}, "handoff"),
+            ("village_service", "inspect.0", "inventory", {"args": [0]}, "invalid node arguments"),
             ("field_turn", "turn.9", "release", {"args": [9, 4]}, "release range"),
             ("field_turn", "turn.23", "early", {"on": {"next": "turn"}}, "cycle"),
-            ("campaign", "prepare.0", "learn", {"op": "has_item", "args": [0, 0],
+            ("campaign", "prepare.0", "learn", {"op": "enemies_remain", "args": [],
                                                  "on": {"yes": "sync", "no": "end"}}, "unsupported prepare"),
             ("campaign", "bad_ending.26", "bad", {"args": [2]}, "boolean"),
+            ("campaign", "before_outcome.19", "third", {"args": [79]}, "exceeds the field actor table"),
+            ("campaign", "chapter.16", "save", {"op": "from_manual_slot",
+                                                "on": {"yes": "chapter", "no": "chapter"}}, "load source"),
+            ("deployment", "stage.23", "map", {"op": "recruit", "args": [6]}, "deploy its map once"),
+            ("deployment", "rooms.11", "group2", {"op": "recruit", "args": [2]}, "unsupported rooms"),
+            ("field_item", "item.33", "accepted", {"op": "consume", "args": [], "on": {"next": "growth"}},
+             "conditional item"),
+            ("field_item", "item.35", "speaker", {"op": "has_item", "args": [163]}, "select a portrait first"),
+            ("field_item", "quake.10", "restore", {"op": "earthquake_sound", "args": []}, "expected restore_camera"),
+            ("field_item", "spell_intro.11", "film", {"op": "fade_in_map", "args": [5,10]}, "expected quake_film"),
+            ("field_item", "spell_intro.33", "overlay", {"op": "fade_in_map", "args": [5,10]}, "expected map_overlay_saf"),
+            ("field_item", "damage.1", "type", {"on": {"yes": "fallen", "no": "consume"}}, "damage item order"),
+            ("field_item", "damage.4", "restore", {"op": "damage_targets"}, "damage item order"),
+            ("field_item", "damage.30", "fallen", {"op": "consume"}, "damage item order"),
+            ("field_turn", "revival.11", "caster", {"args": [62, 60]}, "revival actor scan"),
+            ("field_turn", "revival.11", "effect", {"op": "restore_unit"}, "revival presentation or commit order"),
         )
         for domain, identity, label, changes, message in cases:
             path = self.data / "flows" / (domain + ".json")
@@ -125,7 +172,20 @@ class FDPSStaticDataTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "FD1, FD2, END"):
             project_tables("fdps_media", media, game="fdps")
 
+        for member, value, message in (("dy", -6, "portrait path"), ("ticks", 39, "85 draws"),
+                                       ("pose", 11, "portrait motion")):
+            scene = generate.load_json(self.data / "tables/fdps_scene.json")
+            scene["inspect_motion"][-1][member] = value
+            with self.subTest(member=member), self.assertRaisesRegex(ValueError, message):
+                project_tables("fdps_scene", scene, game="fdps")
+
         turn_events = generate.load_json(self.data / "tables/fdps_turn_events.json")
         turn_events["sequences"][0]["event"] = 255
         with self.assertRaisesRegex(ValueError, "turn event sequence"):
             project_tables("fdps_turn_events", turn_events, game="fdps")
+
+        battle = generate.load_json(self.data / "tables/fdps_battle.json")
+        for group in ("map_spells", "damage_spells"):
+            battle["backdrop_spells"][0] = battle[group][0]
+            with self.subTest(group=group), self.assertRaisesRegex(ValueError, "conflicting spell presentation"):
+                project_tables("fdps_battle", battle, game="fdps")

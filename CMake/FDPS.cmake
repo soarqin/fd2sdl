@@ -1,4 +1,4 @@
-set(FDPSSDL_VERSION 0.0.0) # 首次正式发布前的开发版本。
+set(FDPSSDL_VERSION 0.1.0)
 include(CMake/FDPSMedia.cmake)
 include(CMake/CDDA.cmake)
 add_library(fdps_cd_audio STATIC src/fdps/cd_audio.c)

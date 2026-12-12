@@ -4,18 +4,19 @@
 
 ## 剩余工作与验收顺序
 
-**12 月 12 日验收范围调整。** 前三轮已完成。Windows、Linux、Web 和 Android 模拟器均已通过。[验收记录](#2026-12-12-windows-收尾和三平台验收) · [简短战斗分支](#2026-12-12-简短战斗分支补测)
+**2026-12-12 四轮功能验收已完成。** 验收覆盖 Windows、Linux、Web、Android 模拟器、macOS 和 iOS 模拟器，关卡、画面和平台功能均已通过。[Apple 验收记录](#2026-12-12-apple-验收与发布准备) · [Windows 和三平台验收](#2026-12-12-windows-收尾和三平台验收) · [简短战斗分支](#2026-12-12-简短战斗分支补测)
+
+**0.1.0 发行范围。** 验收提交为 `34c1635`，Apple 架构检查修复见 `dc07f56`，双盘工具见 `2b9a826`。发行包包含三个桌面版、Android APK、源码包和独立的双盘工具包。每个附件均有对应的 SHA-256 文件。[发行页](https://github.com/soarqin/fd2sdl/releases/tag/fdpssdl-v0.1.0) · [双盘工具使用说明](../../tools/fdps/README.md)
 
 **Android 和 iOS 均只验收模拟器。** 本版不做移动端真机测试，不需要连接手机、准备 iPhone 开发签名或等待 USB 调试授权。此前记录中的真机待办均已取消。Android 正式 APK 仍需用原发行证书签名并验签。
 
-| 剩余工作 | 验收内容 | 预计还需续跑 |
-| --- | --- | ---: |
-| 第 4 轮 Apple | 在 Mac 上集中验证 macOS 通用包和 iOS 模拟器。两项单独记录结果。 | 1–2 次 |
-| 正式发布 | 同步版本和文档，核对同一提交的五类附件、Android 正式签名、发布授权与发布结果。 | 1–2 次 |
+| 本地交付物 | 存放位置 |
+| --- | --- |
+| Windows x64 版本检查用程序 | `build/fdps-010-local-release/Release/fdpssdl.exe` |
+| Android 未签名预演包 | `build/test-artifacts/f4-1212/unsigned/fdps-release-aligned-unsigned.apk` |
+| 发布说明与核验记录 | `build/test-artifacts/f4-1212/` 下的 `candidate-release-notes.md`、`local-candidate-check.json` 和 `apk-cert-check.json` |
 
-**预计还需 2–4 次续跑。** 当前只余 2 组平台功能检查，没有待测的 Windows 关卡或 Android 项目。一次续跑指完成一批工作后需要目标唤起或手动继续。若两端一次通过，或能在同次执行中合并后续工作，按实情减少。等待机器、构建或授权的时间另计。每次汇总写明本批余项、总余项和预计续跑次数。
-
-**Mac 交接。** 从 `origin/master` 拉取指定的验收提交，核对完整提交号和工作区状态。用 [Apple 构建脚本](../../tools/fdps/check_apple.sh) 从该提交及发行工作流锁定的 SDL 提交提取所需文件。脚本只读取 Git 已提交的文件，离线构建时不需要复制 Windows 的缓存。原版数据和存档由 Mac 本地提供，已有存档只读。
+**Mac 交接。** 本轮已核对验收提交 `34c1635acab4a998e8c10b45c2c6c3ba73c9c6f6`。首次拉取时从 `origin/master` 快进，核对完整提交号和工作区状态。用 [Apple 构建脚本](../../tools/fdps/check_apple.sh) 从该提交及发行工作流锁定的 SDL 提交提取所需文件。脚本只读取 Git 已提交的文件，离线构建时不需要复制 Windows 的缓存。原版数据和存档由 Mac 本地提供，已有存档只读。
 
 ```bash
 bash tools/fdps/check_apple.sh /path/to/SDL
@@ -23,7 +24,7 @@ bash tools/fdps/check_apple.sh /path/to/SDL
 
 参数为包含 SDL 提交 `f00dc919ca35b9756316e86c4777392de442f9b2` 的本地 Git 目录。在 `build/test-artifacts/fdps-apple-*/` 查看两个构建日志和 `exit-codes.txt`。只准备源码时追加 `--prepare-only`，单项补测时追加 `macos` 或 `iphonesimulator`。构建和运行分开验收。只补失败项和修复直接影响的项目。
 
-Windows 上另有备用交接包 `build/test-artifacts/f4-1212/fdpssdl-dev-apple-handoff.zip`，SHA-256 为 `a6983a5c3ccac88054ddd9729ca977d093375a95cf553055d021219e3c5bbca7`。内层开发源码包的 SHA-256 为 `ab6edb5e3030f6d4da427d271455747c3e03dfe89e541cd20e2f271f6092086e`。已核对外层 6 个条目、内层 2,101 个文件及两份存档摘要。备用包使用提交前的工作区快照，Mac 验收优先使用指定提交。
+Windows 上另有备用交接包 `build/test-artifacts/f4-1212/fdpssdl-dev-apple-v2.zip`，SHA-256 为 `981e78c8c0ebd9543475809ee6ca93a5737d2dfa727415870e9e3f1336892f02`。内层开发源码包的 SHA-256 为 `ab6edb5e3030f6d4da427d271455747c3e03dfe89e541cd20e2f271f6092086e`。已核对外层 6 个条目、内层 2,101 个文件及两份存档摘要。备用包使用提交前的工作区快照，Mac 验收优先使用指定提交。
 
 ### 合并修复和复测
 
@@ -71,7 +72,7 @@ Windows 上另有备用交接包 `build/test-artifacts/f4-1212/fdpssdl-dev-apple
 
 本轮使用同一份开发源码包分开构建。Linux 在 WSL2 Ubuntu 的 Linux 文件系统中运行 `bash tools/rebuild_release.sh linux fdpssdl`，构建进程只使用 Linux PATH。Android 在 JDK 21.0.11、Gradle 8.13 下用 `:fdps:assembleDebug --offline` 构建。在 Windows 用 Git Bash 运行 `bash tools/rebuild_release.sh web fdpssdl` 时，Emscripten 7.0.1 的 `EM_CACHE` 应与工具链同盘，避免生成系统库时跨盘计算相对路径失败。平台回执、APK 与源码的对应关系见[本次验收与交接](#2026-12-12-windows-收尾和三平台验收)。
 
-保留现行五类附件和 Web 源码构建入口。正式签名及附件仍需在最终提交上验证。
+保留 Web 源码构建入口。正式签名及六类附件在最终提交上验证。
 
 ### 第 4 轮切换到 Mac 验收 macOS 和 iOS
 
@@ -79,11 +80,11 @@ Windows 上另有备用交接包 `build/test-artifacts/f4-1212/fdpssdl-dev-apple
 - **iOS。** 在同一台 Mac 上用 iOS 模拟器检查取消选择、错误包拒绝、双盘 ZIP 导入、触控、声音、切回前台、存档和重启恢复。现行流程无 iOS 发行包。[Apple 平台验收](../tools/platforms.md#macos-与-ios)
 - **集中复测。** 同批修复两平台的问题后统一复测。若改动共用逻辑，只补跑此前平台上受影响的用例。验收结果标明源码提交、系统和 SDK 版本、模拟器运行时、介质与存档摘要及未测范围，然后交接发布。
 
-### 各平台验收通过后统一发布
+### 首次发布核对步骤
 
-用 `workflow_dispatch` 在最终的同一提交构建各附件，核对完整清单、版本、离线重建和解包运行。更新 `CHANGELOG-fdps.md` 的 `0.1.0` 条目及版本链接，用 `release_notes.py` 核对发布说明，并更新首页与发行指南。全部验收通过且获发布授权后推送 `fdpssdl-v0.1.0`，复核公开附件、SHA-256 和仓库原有 Latest 指向。[候选工作流](../../.github/workflows/release-fdps.yml) · [发行指南](../tools/portable-release.md#发布流程)
-
-发布说明草稿位于 Windows 最终批次目录 `fdpssdl-0.1.0-release-notes-draft.md`。已在隔离副本用现有工具验证带日期的 `0.1.0` 条目可按正式标签提取。发布前按最终验收结果核对草稿、填入实际发布日期，再更新正式条目和下载链接。
+1. 获准提交和推送候选后，先核对实际发布日期、更新日志和下载链接，用 `release_notes.py` 校验发布说明。保留已通过的启动与玩法记录，仅补测后续改动影响的项目。
+2. 用 `workflow_dispatch` 从同一提交构建 Windows、Linux、macOS、Android、源码包和工具包，复核 6 个附件与 6 份校验文件、版本、离线重建、解包运行和 APK 发行证书。[候选工作流](../../.github/workflows/release-fdps.yml)
+3. 候选通过且获公开发布授权后，推送 `fdpssdl-v0.1.0`，复核发行页、公开附件和 SHA-256，确认 Latest 仍指向 FD2SDL。[发行指南](../tools/portable-release.md#发布流程)
 
 ### 每次总结和续跑交接
 
@@ -862,3 +863,35 @@ Windows 本地包已核对 ZIP 的 248 个文件摘要，未包含原版资源�
 - **无武器。** 目标没有反击，HP 从 600 降至 481，经验保持 8。移植版记录 13 帧攻击动作和 5 次音效。148 张采集画面中有 49 种整窗与原版逐像素一致，依次核对攻击动作两个姿势和回到玩家回合。
 - **落空后反击。** 敌军落空，目标 HP 保持 600。反击把敌军 HP 从 40 降至 0，血条逐格缩短，倒地后出现 EX+69。移植版记录两次各 13 帧攻击、10 次出手音效和 25 帧倒地。215 张采集画面中有 62 种整窗与原版逐像素一致。落空、反击、血条两格、倒地、经验和次回合共 7 个有序画面通过。
 - 两份次回合存档各 22,987 字节均与对应原版一致。音效计数取自播放日志。原版证据在 `build/test-artifacts/dosbox-reference/fdps/field-ai-short-unarmed/` 和 `field-ai-short-miss-fall/`，两条路线的采集脚本、回执和 `paired-checkpoints.json` 在 `build/test-artifacts/runs/fdps-short-edges-1212/`。从仓库根目录运行 `python -B build/test-artifacts/runs/fdps-short-edges-1212/check-edge.py` 可以离线核对。
+
+### 2026-12-12 Apple 验收与发布准备
+
+已推送验收提交 `34c1635`。Windows 上核对发行清单中的 200 个文件和 Git 文件模式，6 个新增文件均已纳入。与上一份开发源码包相比，除 README 更新和行尾差异外，文件内容相同。Mac 已快进到同一提交，使用发行流程锁定的 SDL。Apple 构建所用的 170 行摘要按路径排序后，SHA-256 为 `2cc172a209b7b09107fec3dc4319df3ea71eddf32846a26523c211015428bb01`。
+
+Xcode 27.2 的 `lipo` 在同一命令中验证两个架构时报错。在 Mac 的隔离副本中分别验证 `x86_64` 和 `arm64` 后，通用包检查通过。Apple 构建脚本、桌面发行工作流与 Windows 上的备用交接脚本均已改成分开检查。Windows 用 LLVM 19 的 `llvm-lipo` 读取实际的 Mach-O 测试文件。三处脚本均接受双架构文件，拒绝仅含其中一种架构的文件。该检查只验证脚本能发现缺失架构，Apple 实际构建由 Mac 验收。
+
+**Apple 两端实跑通过。** 测试使用验收提交 `34c1635` 的开发版本 `0.0.0`，macOS 27.2.1、Xcode 27.2、macOS 和 iPhoneSimulator SDK 27.2。两份构建清单逐字节相同，170 个项目文件均与该提交一致。两个 Release 目标都含 x86_64 和 arm64，运行检查使用 arm64。Mac 的本地报告为 `build/test-artifacts/fdps-r4-PUnHve/results.md`，原构建日志在 `build/test-artifacts/fdps-apple-wkgVtZ/`。原脚本仅 macOS 架构检查失败，在隔离副本中修复后单独补跑成功。两种单架构反例均被拒绝。
+
+macOS 通用包通过解包验签、终端和 Finder 启动、路径选择与取消、键盘和存读档检查。iPhone 17 Pro 模拟器运行 iOS 27.2，XCTest 通过 1/1。文件选择取消、拒绝无效 ZIP 后无残留、双盘 ZIP 导入、相对路径恢复、触控点按与滑动均通过。系统日志确认同一进程从前台切到后台再返回，随后触控保存成功。两端均实测重启后读档并再次保存。片头在 SDL 提交后录得 48 kHz 非静音双声道混音，macOS 70,829 帧，iOS 模拟器 76,742 帧。进程保持静音，未测实体扬声器。已清理本轮专用模拟器。
+
+Mac 本地没有第 18 关档，改用 CD1 的 `PACK.VFS` 所附第 29 关第 10 回合档，战场预挂 CD2。双盘 ZIP 的 SHA-256 为 `07fc390ccf4b9018ca3b3354a9f70922e227239850f9be6cda138bbc0bf070d7`。两端每次保存的 22,987 字节逐字节一致，`--check-save` 和 `--check-resume` 均通过。Windows 从本机同一原档独立复算，只有光标纵坐标和校验和低字节变化。两次 SHA-256 均吻合。
+
+| 位置 | 存档 SHA-256 |
+| --- | --- |
+| 初始 (11,4) | `975b06d7a3c2cecb18c6fa246b8380b00f35884c65b0bf4604f2ddc08e6e2e47` |
+| 首次保存 (11,5) | `6c26d71d6df030321450e01577993f4af0a3170cef74cd85425bcca6bd2b743c` |
+| 重启后保存 (11,6) | `5003e290cb478b29e13ba5ef42e03cfb26cd2adb79f069c048c60e40e5d88524` |
+
+**本地 0.1.0 候选。** Apple 功能验收后已同步版本、Android 版本、更新日志和下载说明共 7 个文件。Windows x64 Release 在独立构建目录使用随包静态 SDL SDK 编译，`--no-config --version` 输出 `fdpssdl 0.1.0`。候选和标签提取的 16,944 字节发布说明与预演稿逐字节一致，9 个项目内链接有效，3 个不匹配的标签均被拒绝。Android 本地预演的 200 个项目文件与当前候选一致，文本比较时统一行尾。记录见 `build/test-artifacts/f4-1212/local-candidate-check.json`。发布前 GitHub Latest 为 `fd2sdl-v0.4.0`。正式附件仍需在同一最终提交上构建、签名和复核。
+
+**Android Release 本地预演。** 在独立副本中使用计划中的 `0.1.0` 版本号、200 个项目文件及经校验的 SDL AAR。Windows 本机用 JDK 21、Gradle 8.13 离线运行 `:fdps:assembleRelease`，用时 55 秒，51 个构建任务通过。包名 `org.fdpssdl.game`，`versionCode 1`，最低 API 21，目标 API 35。ARM64 和 x86-64 的 6 个原生库均包含正确架构，ELF 加载段和 APK 均通过 16 KB 对齐检查。13 个许可文件与源码一致。未使用正式密钥，未安装或发布。校验记录、构建日志与本地未签名包留在 `build/test-artifacts/f4-1212/unsigned/`。正式 APK 仍需在最终提交上按发行工作流用 JDK 17 构建并核对发行证书。
+
+**验签工具检查。** 本地用 Android Build Tools 35.0.0 复核，历史 FD2SDL 0.3.0 正式包匹配发行证书，FDPSSDL 调试包和未签名包均被拒绝。三项结果见 `build/test-artifacts/f4-1212/apk-cert-check.json`。取得正式候选后，把解包的工作流附件合并到单独目录，运行 `python -B build/test-artifacts/f4-1212/verify-distribution.py --directory <附件目录> --commit <完整提交号>`，再核对各平台运行记录。核验公开附件时使用独立下载目录并追加 `--public`。
+
+### 2026-12-12 双盘打包工具验收
+
+在 Windows x64、Linux x86-64（WSL）和 macOS arm64 上隔离已有程序和缓存，启动脚本都能自动准备 uv 0.12.13、Python 3.12.14 和 imageio-ffmpeg 0.6.0。再次运行时关闭联网，转码成功，已有输出不会被覆盖。系统已安装支持 Vorbis 的 FFmpeg 时，Windows 与 Linux 均可在空依赖缓存下离线使用该程序。
+
+- Windows 和 Linux 分别从自备双盘生成 61 项 ZIP，校验通过。两端各 36 首 Vorbis 均完整解码，44,100 Hz、双声道，帧数与 CUE 扇区范围一致，各轨原始 PCM 摘要相同。四个输入文件的 SHA-256 保持不变。
+- macOS 使用合成双盘，首次和离线运行均生成 61 项 ZIP。36 轨解码后的 PCM 一致。仅 Ogg 流序号及页校验和随运行变化。极简 PATH 下 uv 报告 Python 动态库安装名警告，未影响本次运行。
+- 工具回归通过 15 项，Windows 打包与发布说明回归通过 23 项。独立工具 ZIP 的六个文件均与 Git 一致，只包含脚本、依赖校验值、说明和许可。Windows 记录在 `build/test-artifacts/fdps-release-010/`。

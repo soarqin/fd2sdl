@@ -11,4 +11,4 @@
 
 ## 风之纹章
 
-FDPS 早期 P1 至 P6 的实施记录保留在提交 `c226fe8`。首版清理前的更新日志记录了原版取时、战场事件、存档与介质的逐项对照，可按当时的候选、夹具与平台查阅。当前进度见 FDPSSDL 更新日志，完整战役验收后再首次发布。[历史计划与实施记录](https://github.com/soarqin/fd2sdl/blob/c226fe85549c14629318e4e477f8ffd54bbc1269/docs/plans/fdpssdl.md) · [首版清理前的详细记录](https://github.com/soarqin/fd2sdl/blob/a0647956ca3140b3a49c34d79c1d3f6522c79016/CHANGELOG-fdps.md) · [当前更新日志](../CHANGELOG-fdps.md)
+FDPS 早期 P1 至 P6 的实施记录保留在提交 `c226fe8`。首版清理前的更新日志记录了原版取时、战场事件、存档与介质的逐项对照，可按当时的候选、夹具与平台查阅。0.1.0 逐关验收战役入口、特殊条件、胜负和战后交接，保留[首版验收记录](plans/fdpssdl-0.1.0.md)。[历史计划与实施记录](https://github.com/soarqin/fd2sdl/blob/c226fe85549c14629318e4e477f8ffd54bbc1269/docs/plans/fdpssdl.md) · [首版清理前的详细记录](https://github.com/soarqin/fd2sdl/blob/a0647956ca3140b3a49c34d79c1d3f6522c79016/CHANGELOG-fdps.md) · [当前更新日志](../CHANGELOG-fdps.md)

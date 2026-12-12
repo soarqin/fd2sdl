@@ -4,7 +4,7 @@
 
 本项目将汉堂国际的《炎龙骑士团 2：黄金城传说》和《炎龙骑士团外传：风之纹章》移植到 SDL3。`fd2sdl` 和 `fdpssdl` 是两个独立程序，直接读取玩家自备的原版数据。发行包不含原版游戏文件。
 
-《黄金城传说》已提供桌面、Android 和浏览器版本。《风之纹章》可从源码构建桌面、Android、iOS 和浏览器版。本次开发版已在 Windows 逐关验证 30 关的胜负和战后交接。移动端以模拟器为验收范围。[首次发布计划](docs/plans/fdpssdl-0.1.0.md) · [FD2SDL 更新日志](CHANGELOG.md) · [FDPSSDL 更新日志](CHANGELOG-fdps.md)
+《黄金城传说》已提供桌面、Android 和浏览器版本。《风之纹章》0.1.0 的发行包覆盖 Windows、Linux、macOS 和 Android，iOS 与浏览器版可从源码构建。移动端在模拟器上验收。[首次发布计划](docs/plans/fdpssdl-0.1.0.md) · [FD2SDL 更新日志](CHANGELOG.md) · [FDPSSDL 更新日志](CHANGELOG-fdps.md)
 
 ## 使用方法
 
@@ -19,6 +19,10 @@
 默认节奏与规则沿用原版流程，并修正第 23 章罗德曼招募、30 级经验归零和凯拉斯转职。音量和键位可在启动设置中调整。[资源清单、键位与存档](docs/user-guide.md)
 
 ### 风之纹章（fdpssdl）
+
+在 [FDPSSDL 0.1.0 发行页](https://github.com/soarqin/fd2sdl/releases/tag/fdpssdl-v0.1.0)选择对应平台的文件。Windows 解压后运行 `play.cmd`，Linux 解包后运行 `./fdpssdl`，macOS 打开 `fdpssdl.app`，Android 安装 APK。[发行包和 SHA-256 校验](docs/tools/portable-release.md)
+
+有双盘镜像时，另下[双盘打包工具](https://github.com/soarqin/fd2sdl/releases/download/fdpssdl-v0.1.0/fdpssdl-v0.1.0-tools.zip)。按包内 `README.md` 运行 PowerShell 或 Shell 脚本，首次联网时会自动准备缺少的运行环境和编码器。工具也包含在源码包中。
 
 用自备的两张 CUE/BIN 生成游戏目录或 ZIP。准备工具会复制安装文件、整理两张盘的过场，并把 36 首 CD 音轨转成 Ogg。桌面、Android 或 iOS 在「路径」页选择「选择游戏数据 ZIP」，Web 版在启动页选择 ZIP。压缩包上限为 512 MiB。[从双盘镜像准备资源](docs/fdps/cd-and-audio.md#从双盘镜像准备资源)
 

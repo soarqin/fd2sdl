@@ -7,7 +7,7 @@
 - [跨平台启动器实施计划](plans/cross-platform-launcher.md)覆盖 Linux、macOS、Android、iOS 和 WebAssembly 的启动方式、源码布局与验收分工。
 - [风之纹章启动和介质设置](fdps/data-formats.md#桌面启动设置) · [原版战场存读档](fdps/data-formats.md#原版战场存读档)。
 - [风之纹章参照与容器核验](fdps/data-formats.md)、[CD 音轨工具](fdps/cd-and-audio.md)记录已核实的文件结构和工具用法。
-- [风之纹章 0.1.0 开发计划](plans/fdpssdl-0.1.0.md)列出原版通关缺口、逐阶段验收方法和首次发布步骤。
+- [风之纹章 0.1.0 开发计划](plans/fdpssdl-0.1.0.md)记录逐关验收方法、平台范围和首次发布步骤。
 - [风之纹章逐关胜负与过关分派](fdps/campaign-outcomes.md)列出 30 关的原版判定、脚本、去向及第 17 关的取证存档。
 - [历史证据索引](history.md)：已完成阶段、原版差异和历史验证记录。
 - [Agent 开发规则](../AGENTS.md)：实施、逆向和验证约束。

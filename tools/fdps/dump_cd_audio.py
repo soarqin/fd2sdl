@@ -315,6 +315,22 @@ def prepare_disc(disc: Disc, stage: Path, audio_dir: Path, encoder: str, executa
                                                encoding="utf-8")
 
 
+def find_encoder(encoder: str) -> str:
+    if encoder == "ffmpeg":
+        # 启动脚本只在缺少本地编码器时为隔离环境安装此依赖。
+        try:
+            import imageio_ffmpeg
+        except ModuleNotFoundError:
+            pass
+        else:
+            return imageio_ffmpeg.get_ffmpeg_exe()
+    executable = shutil.which(encoder)
+    if not executable:
+        raise ValueError(f"encoder not found on PATH: {encoder}. Run dump_cd_audio.ps1 or dump_cd_audio.sh "
+                         "without --encoder to set up the default encoder.")
+    return executable
+
+
 def dump(discs: list[tuple[Disc, Path]], encoder: str, quality: float, manifest: bool,
          protect_roots: list[Path], extract_data: bool = False, zip_path: Path | None = None) -> None:
     if not 0 <= quality <= 10:
@@ -379,9 +395,7 @@ def dump(discs: list[tuple[Disc, Path]], encoder: str, quality: float, manifest:
                     raise ValueError(f"ZIP parent path is not a directory: {ancestor}")
                 break
 
-    executable = shutil.which(encoder)
-    if not executable:
-        raise ValueError(f"encoder not found on PATH: {encoder}")
+    executable = find_encoder(encoder)
     with ExitStack() as stack:
         staged = []
         for number, (disc, output, targets, files) in enumerate(outputs, 1):

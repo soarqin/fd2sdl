@@ -7,7 +7,7 @@ import struct
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -123,6 +123,25 @@ class DumpCdAudioTest(unittest.TestCase):
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()) as errors:
             result = cdda.main([str(arg) for arg in args])
         return result, errors.getvalue()
+
+    def test_encoder_lookup_in_uv_and_plain_python(self):
+        helper = Mock()
+        helper.get_ffmpeg_exe.return_value = "/uv cache/ffmpeg"
+        with patch.dict(sys.modules, imageio_ffmpeg=helper), patch.object(cdda.shutil, "which") as which:
+            self.assertEqual(cdda.find_encoder("ffmpeg"), "/uv cache/ffmpeg")
+            which.assert_not_called()
+            which.return_value = "/bin/oggenc"
+            self.assertEqual(cdda.find_encoder("oggenc"), "/bin/oggenc")
+            which.assert_called_once_with("oggenc")
+        with patch.dict(sys.modules, imageio_ffmpeg=None), patch.object(cdda.shutil, "which") as which:
+            which.return_value = "/bin/ffmpeg"
+            self.assertEqual(cdda.find_encoder("ffmpeg"), "/bin/ffmpeg")
+            which.return_value = None
+            result, error = self.run_tool("--cue", self.cue, "--output", self.out)
+            self.assertEqual(result, 1)
+            self.assertIn("dump_cd_audio.ps1", error)
+            self.assertIn("dump_cd_audio.sh", error)
+            self.assertFalse(self.out.exists())
 
     def test_index_zero_excludes_pregap_and_index_one_starts_the_track(self):
         disc = cdda.load_cue(self.cue)

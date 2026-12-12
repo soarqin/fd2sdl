@@ -61,7 +61,9 @@ build_macos() {
     local exe="$app/Contents/MacOS/fdpssdl"
     codesign --verify --strict "$app"
     check_bundle "$app/Contents/Info.plist"
-    lipo "$exe" -verify_arch x86_64 arm64
+    # 部分 Xcode 版本会把第二个架构名当作另一个输入文件。
+    lipo "$exe" -verify_arch x86_64
+    lipo "$exe" -verify_arch arm64
     [[ "$("$exe" --no-config --version)" == "fdpssdl $version" ]]
     (cd "$out" && shasum -a 256 "$name.zip" > "$name.zip.sha256")
     echo "macOS package verified: $app"

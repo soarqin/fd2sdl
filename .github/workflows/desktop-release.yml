@@ -285,7 +285,9 @@ jobs:
             ditto -x -k "../artifacts/$archive" verify
             codesign --verify --strict "verify/$name/$GAME.app"
             executable="verify/$name/$GAME.app/Contents/MacOS/$GAME"
-            lipo "$executable" -verify_arch x86_64 arm64
+            # Some Xcode versions interpret the second architecture as another input.
+            lipo "$executable" -verify_arch x86_64
+            lipo "$executable" -verify_arch arm64
           fi
           [[ "$("$executable" --no-config --version)" == "$GAME ${TAG#v}" ]]
           (cd ../artifacts && shasum -a 256 "$archive" > "$archive.sha256")

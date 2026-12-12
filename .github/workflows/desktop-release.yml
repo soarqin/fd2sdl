@@ -186,11 +186,24 @@ jobs:
               src/platform/android/{app/build.gradle,app/src/main/java/org/fd2sdl/game/GameActivity.java,main.c}
               docs/user-guide.md .github/workflows/release.yml)
           else
+            cd_tools=(tools/fdps/{dump_cd_audio.py,dump_cd_audio.sh,dump_cd_audio.ps1,ffmpeg.txt,README.md})
             paths+=(.github/workflows/release-fdps.yml src/platform/posix/{files.c,sync.c,sync.h,user_directory.h}
               src/platform/android/fdps/{build.gradle,folder.c,src/main/java/org/fdpssdl/game/GameActivity.java}
-              tools/fdps/dump_cd_audio.py docs/fdps/{cd-and-audio,data-formats}.md)
+              "${cd_tools[@]}" docs/fdps/{cd-and-audio,data-formats}.md)
           fi
           git archive "$commit" -- "${paths[@]}" | tar -xf - -C "$root"
+          if [[ "$GAME" == fdpssdl ]]; then
+            # Only scripts, instructions, dependency hashes and the project license.
+            kit="$GAME-$TAG-tools"
+            mkdir "build/$kit"
+            for file in LICENSE "${cd_tools[@]}"; do
+              cp "$root/$file" "build/$kit/"
+            done
+            sh -n "build/$kit/dump_cd_audio.sh"
+            python -B "build/$kit/dump_cd_audio.py" --help >/dev/null
+            (cd build && zip -q -X "../dist/$kit.zip" "$kit"/*)
+            (cd dist && unzip -tq "$kit.zip" && sha256sum "$kit.zip" > "$kit.zip.sha256")
+          fi
           git -C build/sdl-source archive "$SDL_COMMIT" -- . ':!test' ':!src/test' ':!examples' |
             tar -xf - -C "$root/vendor/SDL"
 

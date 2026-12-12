@@ -44,7 +44,7 @@ jobs:
           options=()
           case "$GAME" in
             fd2sdl) packages+=(web.zip) ;;
-            fdpssdl) options+=(--latest=false) ;;
+            fdpssdl) packages+=(tools.zip); options+=(--latest=false) ;;
             *) exit 1 ;;
           esac
           assets=()

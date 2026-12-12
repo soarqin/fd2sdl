@@ -1,6 +1,10 @@
 # CD 镜像与音轨工具
 
-[`dump_cd_audio.py`](../../tools/fdps/dump_cd_audio.py) 直接读取自备的两张 CUE/BIN，生成 FDPSSDL 可用的安装目录，将 CD 音轨转成 Ogg Vorbis，也可以生成 ZIP。整个过程无需挂载光盘。工具需要 Python 3.9 或更新版本，以及 PATH 中带 `libvorbis` 的 `ffmpeg` 或 `oggenc`。
+[双盘打包工具](../../tools/fdps/README.md) 直接读取自备的两张 CUE/BIN，生成 FDPSSDL 可用的安装目录，将 CD 音轨转成 Ogg Vorbis，也可以生成 ZIP。整个过程无需挂载光盘。
+
+从发行页单独下载 `fdpssdl-v0.1.0-tools.zip` 并解压，在脚本目录打开终端。使用源码包时，脚本位于 `tools/fdps/`。首次运行会在需要时下载并校验 uv，用 uv 准备 Python 3.12。优先使用系统中带 `libvorbis` 的 FFmpeg，其次使用已有的 `oggenc`。两者都不可用时，uv 从 PyPI 下载固定版本的 `imageio-ffmpeg`。工具 ZIP 不内置运行环境或编码器。
+
+以下 `python` 示例适用于已有 Python 3.9 或更新版本、并自行提供编码器的用户。使用启动脚本时可以直接传入相同参数。
 
 ## 转储音轨
 
@@ -27,6 +31,20 @@ Windows x64 上将两份合成 CUE/BIN 编码为 4 首 Ogg，再用 FFmpeg 解�
 ## 从双盘镜像准备资源
 
 将两张 CUE 按 CD1、CD2 顺序传给脚本。以下命令同时生成可直接运行的目录和一个可导入的 ZIP。只要目录时省略 `--zip`。旧命令中的 `--extract-data` 仍然有效。
+
+Windows PowerShell 在解压后的工具目录运行
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\dump_cd_audio.ps1 --cd1-cue "D:\CD\FDPS1.cue" --cd2-cue "D:\CD\FDPS2.cue" --game-dir .\game-data --zip .\fdps-game.zip
+```
+
+Linux 和 macOS 在解压后的工具目录运行
+
+```sh
+sh ./dump_cd_audio.sh --cd1-cue "$HOME/CD/FDPS1.cue" --cd2-cue "$HOME/CD/FDPS2.cue" --game-dir ./game-data --zip ./fdps-game.zip
+```
+
+已配置 Python 和编码器时，在源码根目录运行
 
 ```text
 python tools/fdps/dump_cd_audio.py --cd1-cue media/FDPS1.cue --cd2-cue media/FDPS2.cue --game-dir build/game-data --zip build/fdps-game.zip

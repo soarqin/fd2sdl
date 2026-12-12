@@ -53,6 +53,8 @@ jobs:
           android=src/platform/android
           python -B "$android/prepare_sdl.py" --check-only
           "$android/gradlew" -p "$android" ":$module:assembleRelease" --no-daemon
+          (cd "$android/$module/build/generated/licenseAssets" &&
+            find licenses -type f -printf 'assets/%p\n' | LC_ALL=C sort) > "$RUNNER_TEMP/apk-expected-assets.txt"
           apk="$android/$module/build/outputs/apk/release/$module-release-unsigned.apk"
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -P 16 -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
       - name: Sign with the fd2sdl Android release key
@@ -97,6 +99,8 @@ jobs:
           esac
           grep -Fx "assets/licenses/$notice" "$RUNNER_TEMP/apk-files.txt"
           grep -Fx "assets/licenses/src/third_party/$license" "$RUNNER_TEMP/apk-files.txt"
+          awk '/^assets\// && !/\/$/' "$RUNNER_TEMP/apk-files.txt" | LC_ALL=C sort > "$RUNNER_TEMP/apk-assets.txt"
+          diff -u "$RUNNER_TEMP/apk-expected-assets.txt" "$RUNNER_TEMP/apk-assets.txt"
           sha256sum "$apk" > "$apk.sha256"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

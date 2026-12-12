@@ -172,18 +172,22 @@ jobs:
           python -B tools/record_windows_release.py snapshot --source-root "$PWD" --target "$GAME" --output build/source.json
           jq -r '.source_files[].path' build/source.json > build/source-paths.txt
           mapfile -t paths < build/source-paths.txt
-          paths+=(CMake/Web.cmake src/platform/mobile
+          paths+=(CMake/Web.cmake src/platform/mobile/{display.h,imports.c,imports.h}
             src/platform/web/{game-data.mjs,game-save.mjs,game.mjs,index.html,sync.c}
             src/platform/ios/{Info.plist.in,folder.m}
-            src/platform/android/{folder.c,import.h,shared}
+            src/platform/android/{folder.c,import.h}
+            src/platform/android/shared/java/org/fdports/game/DataActivity.java
+            src/platform/android/gradle/wrapper/{gradle-wrapper.jar,gradle-wrapper.properties}
             tools/rebuild_release.sh docs/build.md docs/tools/portable-release.md docs/tools/platforms.md
             .github/workflows/{android-release,desktop-release,publish-release}.yml
-            src/platform/android/{AndroidManifest.xml,game.gradle,settings.gradle,gradle,gradlew,gradlew.bat,prepare_sdl.py})
+            src/platform/android/{AndroidManifest.xml,game.gradle,settings.gradle,gradlew,gradlew.bat,prepare_sdl.py})
           if [[ "$GAME" == fd2sdl ]]; then
-            paths+=(src/platform/{linux,macos,posix} src/platform/{web,ios}/main.c src/platform/android/{app,main.c}
+            paths+=(src/platform/{linux,macos,web,ios}/main.c src/platform/posix/{files.c,interrupt.c,sync.c,sync.h,user_directory.h}
+              src/platform/android/{app/build.gradle,app/src/main/java/org/fd2sdl/game/GameActivity.java,main.c}
               docs/user-guide.md .github/workflows/release.yml)
           else
-            paths+=(.github/workflows/release-fdps.yml src/platform/android/fdps src/platform/posix/{files.c,sync.c,sync.h,user_directory.h}
+            paths+=(.github/workflows/release-fdps.yml src/platform/posix/{files.c,sync.c,sync.h,user_directory.h}
+              src/platform/android/fdps/{build.gradle,folder.c,src/main/java/org/fdpssdl/game/GameActivity.java}
               tools/fdps/dump_cd_audio.py docs/fdps/{cd-and-audio,data-formats}.md)
           fi
           git archive "$commit" -- "${paths[@]}" | tar -xf - -C "$root"

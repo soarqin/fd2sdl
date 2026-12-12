@@ -47,6 +47,6 @@ Android 使用项目指定的 SDK、NDK、CMake 与 JDK。Windows PowerShell 将
 2. 确认该游戏功能完整后，设置其正式版本，在对应更新日志中增加 `## [X.Y.Z] - YYYY-MM-DD` 条目。在本作的 Android 模块中同步 `versionName`，并为后续更新递增本作的 `versionCode`。FDPSSDL 首次发布前用 `0.0.0` 标识开发构建。
 3. 验收通过后，才向已验收的提交推送该游戏的版本标签。工作流核对标签、程序版本、带日期的更新日志和提交，并只上传本作列出的附件及 SHA-256。旧式 `vX.Y.Z` 标签不触发新工作流。
 
-两款游戏都从各自的源码包构建并校验 Android APK。FD2SDL 在发布前更新 GitHub Pages，仓库的 `github-pages` 环境需允许 `fd2sdl-v*.*.*` 部署。FDPSSDL 发布桌面包、Android APK 和源码包，保留仓库现有的 Latest 指向。
+两款游戏都从各自的源码包构建并校验 Android APK。源码包逐项列出平台文件，APK 的 `assets/` 文件清单必须与构建生成的许可清单一致。FD2SDL 在发布前更新 GitHub Pages，仓库的 `github-pages` 环境需允许 `fd2sdl-v*.*.*` 部署。FDPSSDL 发布桌面包、Android APK 和源码包，保留仓库现有的 Latest 指向。
 
 两款 Android 应用共用 FD2SDL 原有的 PKCS#12 签名密钥，别名为 `fd2sdl`。GitHub Actions Secrets `FD2_ANDROID_KEYSTORE_BASE64` 和 `FD2_ANDROID_KEYSTORE_PASSWORD` 分别保存密钥库的 Base64 和密码。工作流核对包名、版本、签名证书 SHA-256、两种 ABI 的运行库和本作许可。维护者须在私有位置备份原密钥库及解密凭据，以便继续签署正式更新。[Android 打包与验签工作流](../../.github/workflows/android-release.yml)

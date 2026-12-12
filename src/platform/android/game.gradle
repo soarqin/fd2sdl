@@ -35,7 +35,8 @@ android {
     buildFeatures { prefab true }
     sourceSets.main.java.srcDir rootProject.file('shared/java')
     sourceSets.main.manifest.srcFile rootProject.file('AndroidManifest.xml')
-    sourceSets.main.assets.srcDir licenseAssets
+    // 应用从玩家选择的位置读取游戏数据，APK 的主资源目录只收录许可。
+    sourceSets.main.assets.setSrcDirs([licenseAssets])
     externalNativeBuild.cmake {
         path rootProject.file('../../../CMakeLists.txt')
         version '3.31.6'

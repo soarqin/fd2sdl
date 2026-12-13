@@ -13,11 +13,10 @@ sys.path.insert(0, str(ROOT / "tools/static_data"))
 from table_schema import load_json
 
 
-def zip_strict(*iterables):
-    lists = [list(it) for it in iterables]
-    if lists and any(len(seq) != len(lists[0]) for seq in lists[1:]):
+def zip_strict(*sequences):
+    if len({len(seq) for seq in sequences}) > 1:
         raise ValueError("mismatched sequence lengths")
-    return zip(*lists)
+    return zip(*sequences)
 
 
 def call_target(raw, pos):
@@ -117,6 +116,9 @@ def verify_field_items(raw, document, hit_alias):
     # sub_262A0 从角色记录读头像或基础角色，在 sub_1FF60 返回后才改写角色和背包。
     flows = {flow["id"]: flow for flow in document["flows"]}
 
+    def call(site, target):
+        check_call(raw, site, target, "original field item call")
+
     def immediate(address):
         if raw[address] != 0x68:
             raise ValueError(f"expected push imm32 at {address:#x}")
@@ -134,9 +136,9 @@ def verify_field_items(raw, document, hit_alias):
         alias = document["bindings"][f"damage.{kind+6}"]
         if alias != flow["id"] or raw[address-0x1b] != kind or raw[address-0x11] != kind+6:
             raise ValueError("original paired attack effects differ")
-        check_call(raw, address, 0x26E00, "original field item call")
-        check_call(raw, address + 0x14, 0x26230, "original field item call")
-        check_call(raw, address + 0x2e, 0x25CC0, "original field item call")
+        call(address, 0x26E00)
+        call(address + 0x14, 0x26230)
+        call(address + 0x2e, 0x25CC0)
         offset = unpack_from("<I", raw, address-13)[0]
         asset = raw[0x60000+offset:0x60000+offset+9].upper()
         if asset[:3] != b"EMG" or asset[5:] != b".SAF" or raw[address+0x21:address+0x26] != bytes((0x83,0xf8,kind,0x75,0x10)):
@@ -149,13 +151,11 @@ def verify_field_items(raw, document, hit_alias):
         path(nodes, nodes[branch["on"]["yes"]], [("consume", [], "next"), *tail])
         path(nodes, nodes[branch["on"]["no"]], tail)
     for address, target in ((0x26267, 0x28460), (0x26286, 0x1F510), (0x26290, 0x1F340),
-                            (0x26DCD, 0x26180), (0x26DD8, 0x1D6C0), (0x26DEC, 0x1D990)):
-        check_call(address, target)
-
-    for address, target in ((0x26473, 0x2A140), (0x26488, 0x30A00), (0x264B7, 0x42CF8),
+                            (0x26DCD, 0x26180), (0x26DD8, 0x1D6C0), (0x26DEC, 0x1D990),
+                            (0x26473, 0x2A140), (0x26488, 0x30A00), (0x264B7, 0x42CF8),
                             (0x264D0, 0x42CF8), (0x264FF, 0x2BEB0), (0x26522, 0x26230),
                             (0x2653C, 0x25CC0), (0x26AAB, 0x28460), (0x26ACA, 0x1F510), (0x26AD4, 0x1F340)):
-        check_call(address, target)
+        call(address, target)
     if (raw[0x264A7:0x264AD] != bytes.fromhex("83 7d d4 19 7c 0a") or
         raw[0x264BE:0x264CD] != raw[0x264D7:0x264E6] or
         raw[0x26506:0x26516] != bytes.fromhex("8b45f0 a3e49c0000 8b45dc a3e09c0000")):
@@ -176,7 +176,7 @@ def verify_field_items(raw, document, hit_alias):
                             (0x28a4d, 0x42cf8), (0x28a66, 0x42cf8), (0x28a95, 0x2beb0),
                             (0x28ab8, 0x26e00), (0x28e4f, 0x28320), (0x283ee, 0x42cf8),
                             (0x28416, 0x12550), (0x28435, 0x28460)):
-        check_call(address, target)
+        call(address, target)
     sound = 0x60000 + unpack_from("<I", raw, 0x289fe)[0]
     if (raw[sound:sound+10].upper() != b"EARQU.WAV\0" or raw[0x28a54:0x28a63] != raw[0x28a6d:0x28a7c] or
             raw[0x28a9c:0x28aac] != bytes.fromhex("8b45f4 a3e49c0000 8b45f8 a3e09c0000")):
@@ -191,7 +191,7 @@ def verify_field_items(raw, document, hit_alias):
     for address, target in ((0x289b1, 0x28610), (0x2862f, 0x2a140), (0x28690, 0x14550), (0x28725, 0x14140),
                             (0x28734, 0x14550), (0x287d6, 0x14140), (0x287e5, 0x14550), (0x2887f, 0x22f40),
                             (0x288ce, 0x22f40), (0x288d6, 0x2beb0)):
-        check_call(address, target)
+        call(address, target)
     spell_id = raw[0x28979]
     asset = 0x60000 + unpack_from("<I", raw, 0x28624)[0]
     if (raw[0x28994:0x28999] != bytes.fromhex("8b4518 48 50") or hit_alias != [spell_id, spell_id - 1] or
@@ -213,7 +213,7 @@ def verify_field_items(raw, document, hit_alias):
         raise ValueError("original group heal dispatch, animation or recovery differs")
     for address, target in ((0x289ca, 0x2a140), (0x289d9, 0x222c0), (0x28ab8, 0x26e00),
                             (0x28b2b, 0x27070), (0x28b50, 0x1f510)):
-        check_call(address, target)
+        call(address, target)
     flow = flows[f"spell_intro.{group_heal}"]
     nodes = {node["id"]: node for node in flow["nodes"]}
     path(nodes, nodes[flow["entry"]], [("map_overlay_saf", [group_heal], "next"), end])
@@ -221,7 +221,7 @@ def verify_field_items(raw, document, hit_alias):
     # sub_288F0 的三轮加成各自重算属性、加入浮字、等浮字结束。传送先移镜头再改坐标。
     for address, target in ((0x28dc4, 0x28f70), (0x28dee, 0x1fc00), (0x28e04, 0x24d70),
                             (0x28e0e, 0x1f340), (0x28b75, 0x2d7c0), (0x28b88, 0x2d210), (0x28bb6, 0x26e00)):
-        check_call(address, target)
+        call(address, target)
     if raw[0x28b9c:0x28b9e] != bytes.fromhex("8810") or raw[0x28ba7:0x28baa] != bytes.fromhex("885001"):
         raise ValueError("original teleport coordinate stores differ")
     for spell, operations in ((raw[0x28d78], [("boost_targets", [i], "next") for i in range(raw[0x28d89])]),

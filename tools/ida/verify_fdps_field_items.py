@@ -9,7 +9,7 @@ from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EIP, UC_X86_REG_ESP
 from verify_fdps_stage17_victory import ACTORS, RETURN, ROOT, STACK, decode_save, machine, read_model, relocate, run_to
 from fdps.index_inputs import iter_resources
-from fdps.verify_field_damage_session import replay_seed
+from fdps.verify_field_damage_session import item_replay_seed
 
 
 def field_item_machine(image, items, actors):
@@ -159,7 +159,7 @@ def verify_action_order(image, items, enemies, fixture):
         else:
             cpu.mem_write(targets, bytes(affected))
         cpu.mem_write(STACK+0xff00, struct.pack("<5I", RETURN, caster, slot, len(affected), targets))
-        seed = replay_seed(state) if damage else 3810069260
+        seed = item_replay_seed(state) if damage else 3810069260
         cpu.mem_write(0x6039c, struct.pack("<I", seed))
         expected = bytearray((fixture.parent / (name + "-ACTORS.BIN")).read_bytes())
         expected[caster*80+5] &= ~128
@@ -392,7 +392,7 @@ def verify_recorded_quake_rays(image, items, enemies, install, fixture, states):
             # 已通过 sub_1F510 的四个边界判断，跳过数字转字符串并执行原函数尾部。
             cpu.reg_write(UC_X86_REG_EIP, 0x1f67f)
         cpu.hook_add(UC_HOOK_CODE, queue_visible, begin=0x1f5d1, end=0x1f5d1)
-        cpu.mem_write(0x6039c, struct.pack("<I", replay_seed(state)))
+        cpu.mem_write(0x6039c, struct.pack("<I", item_replay_seed(state)))
         for target, amount in zip(state["targets"], state["amounts"], strict=True):
             assert call(0x28460, target, state["power"]) == amount
             call(0x1f510, amount, 0, target)

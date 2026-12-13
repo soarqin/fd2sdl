@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from rebuild_fd2_analysis import parse_le, parse_objects, build_relbase_image, page_number_from_map_entry
 from dump_fd2_fixup_table import collect_internal_offset_fixups
+from original_reference import stage0_executable_sha256
 
-EXE_SHA256 = "bb35004c06fc483e68f869bb7eb14dde9f9b7e585af29501af5ad1004c8861cd"
 WATER_VA = 0x60003
 READ_SIZE = 93
 READ_SHA256 = "ff85b2a737b4e838d24fba73331de7d52815f1f87f6d940f339e5d1fd6e74198"
@@ -27,9 +27,8 @@ STATE_REFERENCES = {
 def water_table(executable):
     path = Path(executable)
     data = path.read_bytes()
-    digest = hashlib.sha256(data).hexdigest()
-    if digest != EXE_SHA256:
-        raise ValueError("FD2.EXE不是已确认版本；未解析未知LE或分配其声明大小")
+    # 原始水色表不依赖成长分支与第 23 章结算。先核整份介质，再核表和引用集。
+    digest = stage0_executable_sha256(data)
     le = parse_le(data)
     objects = parse_objects(data, le)
     owners = [obj for obj in objects if obj.relbase <= WATER_VA and WATER_VA + READ_SIZE <= obj.relbase + obj.vsize]

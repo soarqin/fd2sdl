@@ -19,9 +19,10 @@ import struct
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import wave
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from fd2_display_requirement import windows_display_requirement
 from fd2_windows_job import owned_job_required, wait_log
 
@@ -35,6 +36,7 @@ import fd2_battle_animation_frames as frame_oracle
 import fd2_sfx_oracle as sfx_oracle
 import fd2_battle_animation_sfx as sfx_declaration
 import fd2_core_sfx_gate as core_sfx
+import original_reference
 from fd2_app_mix_capture import AppMixCapture
 from fd2_item_list_oracle import inventory_templates
 from fd2_reward_oracle import magic_page
@@ -149,15 +151,17 @@ def wav_info(path, expected_rate=44100):
         "frames":frames,"data_bytes":len(payload),"nonzero_samples":nonzero,"peak":peak,
         "SFX_identity_validated":False,"A7_fidelity_validated":False}
 
-def series_index(directory, summary, ready, pid):
+def series_index(directory, summary, ready, pid, *, frame_limit=600):
     directory=Path(directory)
+    if type(frame_limit) is not int or not 2 <= frame_limit <= 3600:
+        raise ValueError("invalid WGC frame limit")
     if (summary.get("ok") is not True or summary.get("backend")!="WGC-HWND-session" or
         summary.get("pid")!=pid or summary.get("hwnd")!=ready.get("hwnd") or
         summary.get("ready_published") is not True or summary.get("session_started") is not True or
         summary.get("stop_reason")!="stop" or summary.get("hresult")!=0 or summary.get("color_filter") is not False):
-        raise AssertionError("持续WGC未按显式stop完整结束；不能用时限/600cap截断当完整采集")
+        raise AssertionError("持续WGC未按显式stop完整结束，时限或帧数上限截断的采集无效")
     rows=[json.loads(line) for line in (directory/"frames.jsonl").read_text(encoding="utf-8").splitlines() if line]
-    if not 2<=len(rows)<=600 or len(rows)!=summary.get("frames"):raise AssertionError("持续WGC帧计数不符")
+    if not 2<=len(rows)<=frame_limit or len(rows)!=summary.get("frames"):raise AssertionError("持续WGC帧计数不符")
     frames=[];last=None
     for index,row in enumerate(rows):
         name=f"frame{index:05d}.png";stamp=row.get("wgc_timestamp_100ns")
@@ -662,7 +666,81 @@ def endpoint_guard(record,original,before,fixture,fixture_data,fixture_stamp,sav
 
 
 
-def verify_core(report, prepared, output):
+def capture_directories(original, output, reference_output=None):
+    """原版回执可独立持久保存。两端均先解析目录联接，再创建新目录。"""
+    original, output = original.resolve(), output.resolve()
+    paths = {"original": output / "original", "sdl": output / "sdl"}
+    if reference_output is not None:
+        ref = reference_output.resolve()
+        if ref == output or output in ref.parents or ref in output.parents:
+            raise ValueError("独立的原版回执和本次运行目录不得互相包含")
+        paths["original"] = ref
+    for path in (output, paths["original"]):
+        if original == path or original in path.parents or path in original.parents:
+            raise ValueError("产物路径与原版只读目录重叠")
+        if path.exists():
+            raise FileExistsError(path)
+    return paths
+
+
+def core_keys(scenario):
+    """标题前允许不同次数的 ESC。之后必须是同一动作、录音按键和测量路径。"""
+    action = {"physical-full-hit": "Z ENTER ENTER ENTER",
+              "player-magic0": "Z Z ENTER ENTER ENTER ENTER",
+              "player-heal13": "Z Z ENTER ENTER ENTER UP ENTER"}[scenario]
+    move = "LEFT" if scenario == "player-heal13" else "LEFT LEFT"
+    return ("UP ENTER " + action + " HOST_W ENTER HOST_W " + move +
+            " ENTER DOWN ENTER ENTER LEFT ENTER ENTER LEFT ENTER ENTER").split()
+
+
+def recorded_core(directory, args, prepared):
+    """只读核对原版动画录像。临时挂载已释放时依据实测档复核保存结果。"""
+    record = read_json(directory / "comparison.json")
+    if record["kind"] != "original" or record["scenario"] != args.scenario:
+        raise ValueError("原版录音场景不符")
+    profile = directory / "profile.json"
+    dos = original_reference.verify(profile)
+    process, = record["processes"]
+    helper = record["series_helper"]
+    if (not record["collection_passed"] or not record["guards"] or
+            not all(record["guards"].values()) or not record["guards"]["original_profile_unchanged"] or
+            not record["business_sequence_completed"] or not record["collection_completed"] or
+            any(not row["cleaned"] or row["forced_cleanup"] or row["exit_code"] for row in (process, helper)) or
+            Path(dos["original"]) != prepared["original"] or
+            dos["bootstrap_config"]["path"] != str(args.bootstrap.resolve()) or
+            dos["dosbox"]["path"] != str(args.dosbox.resolve()) or
+            [x["path"] for x in dos["configs"]] != [str(directory / "dosbox.conf")] or
+            dos["set_overrides"] != ["mixer nosound=true"] or
+            process["command"] != [dos["dosbox"]["path"], "-conf", str(directory / "dosbox.conf"),
+                                   "-noconsole", "-set", "mixer nosound=true"] or
+            record["profile"] != {"path": str(profile), "sha256": sha(profile)} or
+            record["fixture_sha256"] != hashlib.sha256(prepared["encoded"]).hexdigest()):
+        raise ValueError("原版录音、启动参数或触发档不符")
+    keys = [t["key"] for t in record["inputs"] if "key" in t]
+    while keys and keys[0] == "ESC":
+        keys.pop(0)
+    if (keys != core_keys(args.scenario) or
+            any(t["pid"] != process["pid"] for t in record["inputs"] if "key" in t)):
+        raise ValueError("原版按键或进程不符")
+    animation = record["animation_capture"]
+    frames = series_index(directory / "animation-series", animation["summary"],
+                          animation["ready"], process["pid"])
+    if frames != animation["frames"]:
+        raise ValueError("原版录像已变化")
+    wav = record["audio_capture"]["wav"]
+    source = Path(wav["path"]).resolve(strict=True)
+    source.relative_to(directory / "captures")
+    save = directory / "b6-final-measured.SAV"
+    if (sha(source) != wav["sha256"] or wav["sample_rate"] != DOSBOX_CAPTURE_RATE or
+            Path(record["completed_save"]["snapshot"]) != save or
+            sha(save) != record["completed_save"]["sha256"]):
+        raise ValueError("原版录音或存档已变化")
+    steps = [("LEFT", screen(prepared["base_final"], (6, 14)))]
+    oracle.check_measurement(prepared, decode_save(save), steps)
+    return record
+
+
+def verify_core(report, prepared, output, *, reference_output=None):
     """所有进程已正常退出后才读取实际封包WAV；最低门不提升为整段音画保真。"""
     cases=report.get('cases',[])
     endpoints_ready=([case.get('kind') for case in cases]==['original','sdl'] and all(
@@ -686,9 +764,10 @@ def verify_core(report, prepared, output):
     for case in cases:
         kind=case['kind']
         try:
+            directory=reference_output if kind=='original' and reference_output is not None else Path(output)/kind
             audio=case.get('audio_capture',{}).get('wav',{})
             path=Path(audio['path']).resolve(strict=True)
-            path.relative_to((Path(output)/kind).resolve(strict=True))
+            path.relative_to(directory.resolve(strict=True))
             if path in seen or sha(path)!=audio.get('sha256'):
                 raise AssertionError('实际WAV重复使用或已离开本端封包SHA')
             seen.add(path);checked.append((kind,path,audio['sha256']))
@@ -697,7 +776,9 @@ def verify_core(report, prepared, output):
                 raise AssertionError('声音oracle读取的完整WAV与采集收据不符')
             report['core_sfx_observations'][kind]=observed
             result['sfx_passed'][kind]=observed.get('minimum_core_sfx_supported') is True
-            target=Path(output)/kind/'core-sfx.json'
+            target=directory/'core-sfx.json'
+            if kind=='original' and 'recording' in report:
+                target=Path(output)/'original-core-sfx.json'
             target.write_text(json.dumps(observed,ensure_ascii=False,indent=2),encoding='utf-8')
         except Exception as error:
             result.setdefault('errors',{})[kind]=type(error).__name__+': '+str(error)
@@ -714,8 +795,25 @@ def verify_core(report, prepared, output):
 
 
 def run(args, *, _final_report=None):
+    with ExitStack() as mounts:
+        return run_with_mounts(args,mounts,_final_report)
+
+
+def run_with_mounts(args, mounts, _final_report):
     root,output=args.root.resolve(),args.artifacts.resolve();original=(root/'original_game').resolve()
-    if output==original or original in output.parents:raise ValueError('产物不得位于原版只读目录或其解析后的子目录')
+    reference_output=getattr(args,'reference_output',None)
+    recording=getattr(args,'recording',None)
+    bootstrap=getattr(args,'bootstrap',None)
+    if (recording or reference_output) and not bootstrap:
+        raise ValueError('建立或复用独立录音时须指定 --bootstrap')
+    if recording and (reference_output or not getattr(args,'verify_core',False)):
+        raise ValueError('--recording 须单独配合 --verify-core')
+    directories=capture_directories(original,output,reference_output)
+    if recording:
+        directory=recording.resolve(strict=True)
+        if directory==output or directory in output.parents or output in directory.parents:
+            raise ValueError('复用录音时必须另建独立运行目录')
+        directories['original']=directory
     if args.scenario not in oracle.SCENARIOS:raise ValueError('未知或原版不支持的B6场景')
     verify_requested=bool(getattr(args,'verify_core',False))
     if verify_requested and (args.sdl is None or args.scenario not in sfx_declaration.CORE_SCENARIOS):
@@ -739,6 +837,8 @@ def run(args, *, _final_report=None):
     if verify_requested:
         prepared['core_sfx_declaration']=sfx_declaration.declare(original,args.scenario)
         prepared['core_sfx_plan']=core_sfx.prepare_core_sfx(original/'FDOTHER.DAT',prepared['core_sfx_declaration'])
+    if recording:
+        recorded=recorded_core(directory,args,prepared)
     import fd2_ai_item_miss_oracle  # 窗口启动前将观察器及实际依赖纳入原source快照。
     tools=dependencies()
     if fingerprint(original)!=before:raise AssertionError('纯前置期间原版来源变化；未启动窗口')
@@ -760,21 +860,39 @@ def run(args, *, _final_report=None):
             scope='paired AI business regression via real END/WGC checkpoints/full SAV; not FX/SFX verification',
             requested_collection='business checkpoints only; continuous WGC/WAV not requested')
     if verify_requested:report['core_sfx_predeclared_plan']=prepared['core_sfx_plan']
+    if recording:
+        report['recording']=dict(directory=str(directory),receipt=sha(directory/'comparison.json'))
+        report['original_profile']=recorded['profile']
+        report['cases'].append(recorded)
     if _final_report is not None:_final_report['value']=report
     try:
         for kind in (('original',) if args.sdl is None else ('original','sdl')):
-            work=output/kind;work.mkdir();env=os.environ.copy()
+            if recording and kind=='original':
+                continue
+            work=directories[kind];work.mkdir(parents=True);env=os.environ.copy()
             for key in ('SDL_VIDEODRIVER','SDL_AUDIODRIVER','FD2SDL_FIELD_RNG_SEED',
                 'FD2SDL_APP_PCM_CAPTURE_DIR','FD2SDL_APP_PCM_CAPTURE_MAX_MS','FD2SDL_APP_PCM_CAPTURE_QUIET',
                 'FD2SDL_TEST_AUDIO_QUIET'):env.pop(key,None)
             if kind=='original':
-                game=work/'game';shutil.copytree(original,game);save=game/'FD2.SAV';(work/'captures').mkdir()
+                game=(Path(mounts.enter_context(tempfile.TemporaryDirectory(dir=work,prefix='mount-')))
+                      if bootstrap else work/'game')
+                save=game/'FD2.SAV';(work/'captures').mkdir()
                 config=work/'dosbox.conf'
                 config.write_text('[sdl]\nfullscreen=false\noutput=surface\nshowmenu=false\nautolock=false\nwaitonerror=false\n'
                     '[dosbox]\nmachine=svga_s3\nmemsize=16\nquit warning=false\n'
                     f'captures={(work/"captures").as_posix()}\nshow recorded filename=false\n'
                     f'[render]\naspect=false\nscaler=normal2x\n[mixer]\nrate={DOSBOX_CAPTURE_RATE}\n'
                     f'[cpu]\ncore=normal\ncycles=fixed 20000\n[autoexec]\nmount c "{game}"\nc:\nFD2.EXE\nexit\n',encoding='utf-8')
+                if bootstrap:
+                    profile=original_reference.build(original,args.dosbox,[config],['mixer nosound=true'],bootstrap)
+                    original_reference.write_new(work/'profile.json',profile)
+                    report['original_profile']={'path':str(work/'profile.json'),'sha256':sha(work/'profile.json')}
+                    for name,info in profile['resources'].items():
+                        shutil.copyfile(original/name,game/name)
+                        if sha(game/name)!=info['sha256']:
+                            raise AssertionError('原版副本摘要有误：'+name)
+                else:
+                    shutil.copytree(original,game)
                 command,cwd=[str(args.dosbox.resolve()),'-conf',str(config),'-noconsole'],work
             else:
                 save=work/'FD2.SAV';env['FD2SDL_SAVE_PATH']=str(save);command,cwd=[str(args.sdl.resolve())],root
@@ -788,10 +906,15 @@ def run(args, *, _final_report=None):
             save.write_bytes(prepared['encoded']);guard=[prepared['encoded'],save.stat().st_mtime_ns]
             record={'kind':kind,'status':'failed','ok':False,'collected_only':True,'collection_passed':False,
                 'checkpoints':[],'inputs':[],'processes':[],'initial_save_mtime_ns':guard[1]}
-            if kind=='original':record['isolated_copy_initial']=fingerprint(game)
+            if kind=='original':
+                record['isolated_copy_initial']=fingerprint(game)
+                if bootstrap:
+                    record.update(profile=report['original_profile'],scenario=args.scenario,fixture_sha256=sha(fixture))
             report['cases'].append(record)
             try:
                 with running(command,cwd,env,work/'game.log',args.driver.resolve(),record['processes']) as process:
+                    if kind=='original' and bootstrap and record['processes'][0]['command']!=command+['-set','mixer nosound=true']:
+                        raise AssertionError('原版启动命令与参照不符')
                     capture=Capture(args.driver.resolve(),process,work,record['inputs'])
                     exercise(capture,prepared,save,guard,record,args)
                     require_source_unchanged(save,*guard)
@@ -824,7 +947,9 @@ def run(args, *, _final_report=None):
         if isinstance(error,ActionCoverageInconclusive):report['failure_category']='inconclusive_action_coverage'
     finally:
         for record in report['cases']:
-            work=output/record['kind'];save=work/'game'/'FD2.SAV' if record['kind']=='original' else work/'FD2.SAV'
+            if recording and record['kind']=='original':
+                continue
+            work=directories[record['kind']];save=game/'FD2.SAV' if record['kind']=='original' else work/'FD2.SAV'
             completed=record.get('completed_save')
             data=prepared['encoded']
             if completed:
@@ -832,9 +957,24 @@ def run(args, *, _final_report=None):
                 except OSError as error:record.setdefault('error',str(error));record['collection_passed']=False
             stamp=completed['mtime_ns'] if completed else record['initial_save_mtime_ns']
             endpoint_guard(record,original,before,fixture,prepared['encoded'],fixture_stamp,save,[data,stamp],tools,binaries)
+            if record.get('profile'):
+                try:
+                    manifest=work/'profile.json'
+                    original_reference.verify(manifest)
+                    if sha(manifest)!=record['profile']['sha256']:
+                        raise ValueError('原版配置或回执已变更')
+                    record['guards']['original_profile_unchanged']=True
+                except (OSError,ValueError) as error:
+                    record['guards']['original_profile_unchanged']=False
+                    record.update(collection_passed=False,status='failed')
+                    record.setdefault('error',str(error))
             (work/'comparison.json').write_text(json.dumps(record,ensure_ascii=False,indent=2),encoding='utf-8')
         report['final_guards']={'original_unchanged':fingerprint(original)==before,'tools_unchanged':dependency_guard(tools),
             'binaries_unchanged':dependency_guard(binaries),'fixture_unchanged':fixture.read_bytes()==prepared['encoded'] and fixture.stat().st_mtime_ns==fixture_stamp}
+        if recording:
+            report['final_guards']['recording_unchanged']=(
+                sha(directory/'comparison.json')==report['recording']['receipt'] and
+                recorded_core(directory,args,prepared)==recorded)
         report['collection_passed']=report['collection_passed'] and all(report['final_guards'].values()) and all(c['collection_passed'] for c in report['cases'])
         report['paired_collected']=bool(report['collection_passed'] and args.sdl is not None and len(report['cases'])==2)
         if not report['collection_passed']:
@@ -847,7 +987,7 @@ def run(args, *, _final_report=None):
                     (args.scenario!='ai-behavior5-chest' or c.get('opened_cell_live_visual',{}).get('ok') is True and
                      c.get(evidence_key,{}).get('live_opened_cell_checked_before_Save') is True) for c in report['cases']))
         if verify_requested:
-            report['core_verification']=verify_core(report,prepared,output)
+            report['core_verification']=verify_core(report,prepared,output,reference_output=directories['original'])
             report['ok']=report['core_verification']['ok']
             report['status']='passed' if report['ok'] else 'failed'
             report['pending']=['whole animation/every FX frame','complete audio/repeated cue counts','exact timing and A7 fidelity']
@@ -861,6 +1001,10 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ('root','driver','dosbox','artifacts'):parser.add_argument('--'+name,type=Path,required=True)
     parser.add_argument('--sdl',type=Path);parser.add_argument('--audio-recorder',type=Path)
+    parser.add_argument('--bootstrap',type=Path,help='核对 DOSBox-X 启动配置和 20 份原版参照文件')
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--reference-output',type=Path,help='另存原版实窗回执的新目录，须配合 --bootstrap')
+    mode.add_argument('--recording',type=Path,help='只读复用原版回执，须配合 --bootstrap --verify-core')
     parser.add_argument('--sdl-audio-source',choices=('process-loopback','app-mix'),default='app-mix',
         help='默认app-mix安静采应用混音，不代表设备输出；显式process-loopback保留设备提交')
     parser.add_argument('--scenario',choices=oracle.SCENARIOS,required=True)

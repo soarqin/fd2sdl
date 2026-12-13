@@ -58,6 +58,13 @@ def decode_lmi(data):
 
 
 def round_two_template(resource, palette):
+    return round_number_template(resource, palette, 2)
+
+
+def round_number_template(resource, palette, turn, frame_id=91):
+    # 1a63d..1a68d：83..91 各帧中仅 90 和 91 绘有三位回合数。
+    if not 1 <= turn <= 255 or frame_id not in (90, 91):
+        raise ValueError("invalid numbered round banner")
     sheet = archive_entry(resource.read_bytes(), 5)
     if len(sheet) < 6 or sheet[:4] != b"LMI1":
         raise ValueError("FDOTHER[5] LMI directory invalid")
@@ -73,11 +80,11 @@ def round_two_template(resource, palette):
             raise ValueError("FDOTHER[5] frame bounds invalid")
         return decoder(sheet[start:end])
 
-    banner = frame(91, decode_lmi)
-    if banner.size != (87, 20):
+    banner = frame(frame_id, decode_lmi)
+    if banner.size != (87, 21 if frame_id == 90 else 20):
         raise ValueError("round banner dimensions changed")
-    # 原版在(120,84)显示frame91；ui_number_draw以(171,91)、6px步长写002。
-    for digit, x in zip((0, 0, 2), (51, 57, 63)):
+    # 横幅位于 (120,84)，ui_number_draw 从 (171,91) 起按 6px 步长绘制。
+    for digit, x in zip(map(int, f"{turn:03d}"), (51, 57, 63)):
         image = frame(42 + digit, decode_image)
         if image.width > 6 or image.height != 8:
             raise ValueError("round digit dimensions changed")

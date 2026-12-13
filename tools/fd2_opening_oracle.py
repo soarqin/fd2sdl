@@ -40,10 +40,12 @@ def raw_ui(sheet,index):
     return Image.frombytes("P",(width,height),data[4:])
 
 
-def portraits(original,identity,palette,bottom):
+def portraits(original,identity,palette,bottom,*,frames=(0,3)):
     entry = archive_entry((original/"DATO.DAT").read_bytes(),identity)
     images = []
-    for frame in (0,3):
+    for frame in frames:
+        if frame not in range(4):
+            raise ValueError("DATO frame index invalid")
         start = struct.unpack_from("<I",entry,4*frame)[0]
         end = struct.unpack_from("<I",entry,4*(frame+1))[0] if frame<3 else len(entry)
         if not 16<=start<end<=len(entry):
@@ -58,8 +60,21 @@ def portraits(original,identity,palette,bottom):
     return images
 
 
+def portrait_identities(active, roster):
+    """12c60/15f84：首个在场者优先，其次最后一个隐藏者，无活动匹配才用名册。"""
+    result = {record[8]: record[7] for record in roster}
+    visible = set()
+    for record in active:
+        text = record[8]
+        if text not in visible:
+            result[text] = record[7]
+            if not record[5] & 1:
+                visible.add(text)
+    return result
+
+
 def build_pages(original,assets,*,stage_plan=None,identities_by_stage=None,text_identities_by_stage=None,
-                fragment_indices_by_stage=None):
+                fragment_indices_by_stage=None,cinematic_portraits=None):
     """精确维护16e24的像素mask；只要求已知文字写集，不猜空白背景。"""
     text_data = (original/"FDTXT.DAT").read_bytes()
     other = (original/"FDOTHER.DAT").read_bytes()
@@ -83,13 +98,16 @@ def build_pages(original,assets,*,stage_plan=None,identities_by_stage=None,text_
             canvas.putpalette(assets["palette"])
             speaker = None
             x = y = ox = oy = row = 0
+            # 31bdf 的固定底框从 x=84 写字。滚动区和箭头仍与普通底框相同。
+            fixed = cinematic_portraits is not None
+            if fixed:
+                speaker = "fixed31bdf", cinematic_portraits[stage, fragment]
+                ox, oy = 95, 119
+                x, y = 84, oy
             def pause(reason,index,continuation=False):
                 expected = canvas.copy()
                 if continuation:
                     expected.paste(0,(ox+96,oy+57,ox+112,oy+73))
-                known = sum(pixel!=0 for pixel in expected.getdata())
-                if known<256:
-                    raise ValueError("too few known text pixels at wait")
                 control,argument = speaker
                 identity = identities[argument] if control in (-19,-20) else argument
                 if control in (-17,-18) and argument!=39:
@@ -100,11 +118,20 @@ def build_pages(original,assets,*,stage_plan=None,identities_by_stage=None,text_
                         identity = mapping[argument]
                     else:
                         identity = next((i for i in identities if i==argument),argument)
-                bottom = control in (-18,-20)
+                bottom = fixed or control in (-18,-20)
+                # 第 9 关片段 4 有 15 字行溢入右侧头像。实窗先写字再覆盖头像，
+                # 重叠部分由 page_match 按完整 80×80 资源核对，头像外的溢出仍检查。
+                px, py = position = (8,115) if bottom else (232,5)
+                faces = portraits(original,identity,assets["palette"],bottom)
+                if not faces or any(face.size != (80,80) for face in faces):
+                    raise ValueError("invalid dialogue portrait")
+                expected.paste(0,(px,py,px+80,py+80))
+                known = sum(pixel!=0 for pixel in expected.getdata())
+                if known<256:
+                    raise ValueError("too few known text pixels at wait")
                 pages.append({"stage":stage,"fragment":fragment,"token_offset":index,
                     "reason":reason,"speaker_control":control,"speaker_argument":argument,
-                    "portrait_id":identity,"portrait_position":(8,115) if bottom else (232,5),
-                    "portraits":portraits(original,identity,assets["palette"],bottom),
+                    "portrait_id":identity,"portrait_position":position,"portraits":faces,
                     "border_position":(5,112) if bottom else (5,2),
                     "text":expected,"known_text_pixels":known,
                     "arrow_position":(ox+96,oy+62) if continuation else None,"arrows":arrows})
@@ -112,6 +139,8 @@ def build_pages(original,assets,*,stage_plan=None,identities_by_stage=None,text_
             while index<len(tokens):
                 token = tokens[index]
                 if token in (-17,-18,-19,-20):
+                    if fixed:
+                        raise ValueError("unexpected speaker change in fixed cinematic notice")
                     if speaker is not None:
                         pause("speaker change",index)
                     speaker = token,tokens[index+1]
@@ -127,7 +156,7 @@ def build_pages(original,assets,*,stage_plan=None,identities_by_stage=None,text_
                             canvas.paste(74,(ox,oy+72,ox+208,oy+73))
                         row -= 1
                     row += 1
-                    x,y = ox,oy+row*19
+                    x,y = (84 if fixed else ox),oy+row*19
                     if token==-3:
                         pause("continuation -3",index,True)
                         # 16c57读键后用frame13擦箭头；这16x16不猜背景，后续字形会重建已知mask。
@@ -262,13 +291,18 @@ def measurement(source, before, first, expected):
         raise AssertionError("Save changed camera or did not retain the declared single LEFT measuring focus")
     if list(source[META+7:META+9])!=relative:
         raise AssertionError("Save relative focus disagrees with camera/world focus")
-    if source[0x312b:-4]!=before[0x312b:-4]:
+    if before is None:
+        # 首次写盘的四槽只保证 stage 哨兵，原版未初始化的其余字节不作零值假设。
+        if any(source[0x312b + i*0xa28 + 0xa00] != 0xff for i in range(4)):
+            raise AssertionError("first Save did not initialize all four empty slots")
+    elif source[0x312b:-4]!=before[0x312b:-4]:
         raise AssertionError("natural active Save changed manual slots outside checksum")
     return {"actors":actors,"active_count":12,"turn":1,"stage":0,"roster_count":4,"resource":0,
             "camera":camera.copy(),"natural_first_focus_world":expected["first_focus_world"].copy(),
             "natural_first_focus_screen":first["focus_screen"].copy(),"measuring_focus_world":focus,
             "measuring_focus_relative":relative,"measuring_navigation":["LEFT"],
-            "manual_slots_preserved_except_checksum":True,"roster_unknown_bytes_not_compared_to_SDL":True}
+            "first_save":before is None, "manual_slots_preserved_except_checksum":before is not None,
+            "roster_unknown_bytes_not_compared_to_SDL":True}
 
 
 def compare_measurements(original, sdl):

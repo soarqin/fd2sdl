@@ -81,6 +81,20 @@ static int run_tests() {
     CHECK(series_timestamp(550000,last) && last==550000);
     CHECK(series_quote("\"\\\n")=="\"\\\"\\\\\\u000a\"");
     rejected=false;try{series_timestamp(549999,last);}catch(...){rejected=true;}CHECK(rejected && last==550000);
+    /* 同一时间戳可能对应不同图像。主序列、间隔过滤和回退错误不因另存诊断样本而变化。 */
+    for (bool inspect:{false,true}) {
+        int64_t seen=-1;
+        CHECK(series_sample(100,seen,-1,16,inspect,0)==SeriesSample::Frame);
+        CHECK(series_sample(100,seen,100,16,inspect,0)==
+              (inspect ? SeriesSample::Diagnostic : SeriesSample::Duplicate));
+        CHECK(series_sample(100,seen,100,16,inspect,series_diagnostic_limit)==SeriesSample::Duplicate);
+        CHECK(series_sample(160099,seen,100,16,inspect,0)==SeriesSample::Interval);
+        CHECK(series_sample(160099,seen,100,16,inspect,0)==SeriesSample::Duplicate);
+        CHECK(series_sample(160100,seen,100,16,inspect,0)==SeriesSample::Frame);
+        rejected=false;
+        try{series_sample(160099,seen,160100,16,inspect,0);}catch(...){rejected=true;}
+        CHECK(rejected && seen==160100);
+    }
     /* 用真实serializer验证只追加数值合同及时间序；不运行WGC或模拟采集吞吐。 */
     const SeriesFrameMetrics timing{100,110,120,150,200,7};
     const std::string fields=series_metrics_json(timing);

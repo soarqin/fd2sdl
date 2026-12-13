@@ -210,7 +210,8 @@ def message_pages(original, assets, steps):
 def message_match(frame, page, assets, selected=0):
     text = match_indexed(frame, page["text"], (0, 0))
     border = match_indexed(frame, assets["dialog_top"], (5, 112))
-    portrait = next((dict(frame=i * 3, **found) for i, image in enumerate(page["portraits"])
+    portrait = next((dict(frame=page.get("portrait_frames", (0, 3))[i], **found)
+                     for i, image in enumerate(page["portraits"])
                     if (found := exact_tile(frame, image, (8, 115)))), None)
     if not text["ok"] or not border["ok"] or portrait is None: return None
     detail = {"kind": "loot_message", "fragment": page["fragment"], "text": text, "portrait": portrait,

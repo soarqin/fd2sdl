@@ -74,13 +74,16 @@ def archive_entry(data: bytes, index: int) -> bytes:
     return data[offsets[index]:offsets[index + 1] if index + 1 < len(offsets) else len(data)]
 
 
-def decode_image(data: bytes) -> Image.Image:
+def decode_image(data: bytes, *, max_size=(320, 200), alternating_gaps=None) -> Image.Image:
     if len(data) < 4:
         raise ValueError("标题 RLE 图像截断")
     width, height = struct.unpack_from("<HH", data)
-    if not 0 < width <= 320 or not 0 < height <= 200:
+    if not 0 < width <= max_size[0] or not 0 < height <= max_size[1]:
         raise ValueError("标题 RLE 图像尺寸无效")
     pixels = bytearray(width * height)
+    # 0x4e016 对 SKIP 区域查表，交替写入则保留每对中的第一个像素。
+    if alternating_gaps is not None:
+        alternating_gaps[:] = bytes(width * height)
     source = 4
     for row in range(height):
         column = 0
@@ -104,6 +107,8 @@ def decode_image(data: bytes) -> Image.Image:
                 pixels[target:target + count] = bytes([data[source]]) * count
             elif mode == 64:
                 pixels[target + 1:target + span:2] = bytes([data[source]]) * count
+                if alternating_gaps is not None:
+                    alternating_gaps[target:target + span:2] = bytes([1]) * count
             source += needed
             column += span
     if source != len(data):
@@ -123,7 +128,7 @@ def title_templates(resource: Path) -> dict[int, list[Image.Image]]:
         raise ValueError("标题底图必须为 320x200")
     entries = [decode_image(archive_entry(nested, index)) for index in range(1, 7)]
     templates = {}
-    for count in (2, 3):
+    for count in (1, 2, 3):
         templates[count] = []
         for selection in range(count):
             frame = base.copy()
@@ -460,6 +465,13 @@ class Capture:
         while time.monotonic() < deadline:
             try:
                 frame = self.frame()
+            except AssertionError as error:
+                # 战败片头的调色板切换可能连续扫到不完整的放大行。OpeningCapture
+                # 已逐帧存证，只在无输入过场内沿用同一截止时间等一幅完整画面。
+                if startup or not blank_transition or not str(error).startswith("non-uniform integer scaling at "):
+                    raise
+                time.sleep(0.15)
+                continue
             except RuntimeError as error:
                 transient = any(message in str(error) for message in
                                 ("no visible window", "blank or nearly uniform", "geometry changed",

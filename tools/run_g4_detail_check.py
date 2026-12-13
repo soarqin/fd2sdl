@@ -185,7 +185,7 @@ def detail_series(capture,record):
             if first_error is None:raise
 
 
-def series_checkpoint(capture,scope,name,predicate,points,timeout=45):
+def series_checkpoint(capture,scope,name,predicate,points,timeout=45,*,uniform_pixels=False,between=None):
     """读取已发布PNG，不另建WGC；逐个消费积压帧，不让Python判图跳过110ms闭眼。"""
     deadline=time.monotonic()+timeout
     def require_live():
@@ -207,14 +207,33 @@ def series_checkpoint(capture,scope,name,predicate,points,timeout=45):
                     type(stamp) is not int or stamp>last['wgc_timestamp_100ns'] or\
                     scope['after'] is not None and stamp<=scope['after']['wgc_timestamp_100ns']:
                     raise AssertionError('详情已发布series前缀在读取时改变owner/顺序')
-                path=scope['directory']/row['file'];raw=path.read_bytes()
+                # 仅指定检查点可查上一条记录与当前记录之间的实采图。保留主序列索引和原时间戳。
+                extra = between(scope['directory'], complete, index, predicate) if between else None
+                if extra:
+                    row,path=extra
+                else:
+                    path=scope['directory']/row['file']
+                raw=path.read_bytes()
                 with Image.open(io.BytesIO(raw)) as image:
                     if image.format!='PNG' or image.size!=(row['client_width'],row['client_height']):
                         raise AssertionError('详情series原PNG尺寸/格式不同')
                     frame=normalize(image)
+                    partial = uniform_pixels and frame.resize(
+                        image.size, Image.Resampling.NEAREST).tobytes() != image.convert("RGB").tobytes()
                 source={**row,'path':str(path),'sha256':hashlib.sha256(raw).hexdigest()}
-                scope['after']=source;capture.last=frame
+                if not extra:
+                    scope['after']=source
+                capture.last=frame
+                if partial:
+                    if extra:
+                        raise AssertionError("incomplete supplementary frame")
+                    # 原始帧仍在连续序列里。状态机只消费整帧，避免在半帧上推进页码或发键。
+                    capture.trace.append(dict(kind="partial_scan", pid=capture.process.pid,
+                                              file=str(path), time=time.monotonic()))
+                    continue
                 detail=predicate(frame)
+                if extra and not detail:
+                    raise AssertionError("supplementary frame changed")
                 # 积压帧的判图也受同一deadline约束，晚返回的真值不能过门。
                 if time.monotonic() >= deadline: break
                 require_live()

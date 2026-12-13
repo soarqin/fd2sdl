@@ -24,6 +24,8 @@ parser.add_argument("zip", type=Path, help="user-supplied game-data ZIP")
 parser.add_argument("artifacts", type=Path)
 parser.add_argument("--fdps-prologue", type=Path, help="DOSBox-X prologue-dialogue-phases recording for the first new-game page")
 parser.add_argument("--fdps-active-save", type=Path, help="local FDPS attack/fixture.sav or cd2-field/dos/FDE.SAV")
+parser.add_argument("--fd2-active-save", type=Path, nargs=3, metavar=("SEED", "FIRST", "SECOND"),
+                    help="stage 0 turn 1 FD2 saves at x=6, 5 and 4 (y=14)")
 args = parser.parse_args()
 web, archive = args.web.resolve(strict=True), args.zip.resolve(strict=True)
 fdps = (web / "fdpssdl.wasm").is_file()
@@ -32,7 +34,15 @@ if (args.fdps_prologue or args.fdps_active_save) and not fdps:
     parser.error("--fdps-prologue and --fdps-active-save require the FDPSSDL Web build")
 original = (root / "original_game").resolve()
 artifacts = args.artifacts.resolve()
-assert artifacts != original and original not in artifacts.parents
+if any(artifacts.is_relative_to(path) for path in
+       (original, web, (root / "build/test-artifacts/dosbox-reference").resolve())):
+    parser.error("use an output directory outside the game, Web build and original recordings")
+if args.fd2_active_save:
+    if fdps:
+        parser.error("--fd2-active-save requires the FD2SDL Web build")
+    from fd2_platform_save import validate_save_chain
+    from run_original_comparison import title_templates
+    chain = validate_save_chain(*args.fd2_active_save)
 recording = args.fdps_prologue.resolve(strict=True) if args.fdps_prologue else None
 if recording:
     assert not artifacts.is_relative_to(recording)
@@ -118,6 +128,13 @@ else:
     incomplete = work / "missing-assets"
     incomplete.mkdir()
     (incomplete / "ANI.DAT").write_bytes(b"incomplete replacement")
+    active_save = None
+    if args.fd2_active_save:
+        title = title_templates(directory / "fdother.dat")[3][0]
+        active_save = {"fixture": chain[0]["path"], "fixtureSHA256": chain[0]["sha256"],
+                       "titleSHA256": sha256(title.tobytes()).hexdigest(),
+                       "savedSHA256": [item["sha256"] for item in chain[1:]], "output": work.as_posix()}
+    case = case.replace("ACTIVE_SAVE_CHECK", json.dumps(active_save))
     for token, value in (("PROBE_ZIP_PATH", str(probe)), ("GAME_ZIP_PATH", str(archive)),
                          ("GAME_DIRECTORY_PATH", str(directory)), ("INCOMPLETE_DIRECTORY_PATH", str(incomplete)),
                          ("REQUIRED_NAMES", DOCUMENTED_RESOURCE_FILES), ("SCREENSHOT_PATH", str(work / "settings.png"))):
@@ -131,12 +148,23 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
         subprocess.run([*base, "open", f"http://127.0.0.1:{server.server_port}/", "--config", str(work/"config.json")],
                        cwd=work, timeout=45, check=True)
         result = subprocess.run([*base, "run-code", "--filename", str(work/"case.js")],
-                                cwd=work, timeout=240 if fdps else 90, capture_output=True, encoding="utf-8")
+                                cwd=work, timeout=240 if fdps or args.fd2_active_save else 90,
+                                capture_output=True, encoding="utf-8")
         (work / "case.log").write_text(result.stdout + result.stderr, encoding="utf-8")
         if result.returncode or "### Result\n" not in result.stdout:
             raise RuntimeError(f"Browser case did not finish. See {work / 'case.log'}")
         browser_result = result.stdout.split("### Result\n", 1)[1].split("\n###", 1)[0].strip()
         print(browser_result)
+        if args.fd2_active_save:
+            result_data = json.loads(browser_result)
+            if (result_data["activeSaveSHA256"] != active_save["savedSHA256"] or
+                    validate_save_chain(*args.fd2_active_save) != chain):
+                raise AssertionError("FD2 active saves or references changed")
+            receipt = {"reference": chain, "observed": result_data,
+                       "zip_sha256": sha256(archive.read_bytes()).hexdigest(),
+                       "wasm_sha256": sha256((web / "fd2sdl.wasm").read_bytes()).hexdigest(),
+                       "case_sha256": sha256((work / "case.js").read_bytes()).hexdigest()}
+            (work / "active-save.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
         if args.fdps_active_save:
             assert json.loads(browser_result)["activeSaveSHA256"] == saved_hashes
             archive_sha = sha256()

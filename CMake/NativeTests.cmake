@@ -680,6 +680,167 @@ if(WIN32)
                     "${CMAKE_BINARY_DIR}/test-artifacts/launcher")
                 set_tests_properties(launcher_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 140
                     LABELS "e2e;graphics;original-resources" REQUIRED_FILES "${fd2_original_files}")
+                set(FD2SDL_OPENING_REFERENCE "" CACHE PATH "FD2 empty START recording from DOSBox-X")
+                set(FD2SDL_OPENING_CANDIDATE "" CACHE PATH "FD2 empty START recording from the current SDL binary")
+                set(FD2SDL_RELOAD_REFERENCE "" CACHE PATH "FD2 DOSBox-X reloads from the two first saves")
+                set(FD2SDL_FIRST_END_REFERENCE "" CACHE PATH "FD2 DOSBox-X first END from the natural turn 1 save")
+                set(FD2SDL_WALK_REFERENCE "" CACHE PATH "FD2 DOSBox-X turn 2 move cancellation and WAIT")
+                set(FD2SDL_FIRST_VICTORY_REFERENCE "" CACHE PATH "FD2 DOSBox-X natural stage 0 victory and hotel save")
+                set(FD2SDL_COUNTER_REWARD_REFERENCE "" CACHE PATH "FD2 natural victory recording with separate turn 5 and 7 counter rewards")
+                set(FD2SDL_DEFEAT_REFERENCE "" CACHE PATH "FD2 DOSBox-X controlled defeat and intro replay")
+                set(FD2SDL_STAGE1_ENTRY_REFERENCE "" CACHE PATH "FD2 DOSBox-X stage 1 entry and active save")
+                set(FD2SDL_VILLAGER_DEFEAT_REFERENCE "" CACHE PATH "FD2 DOSBox-X controlled loss of all villagers")
+                set(FD2SDL_STAGE_REFERENCES "" CACHE STRING "Semicolon-separated FD2 DOSBox-X stage recording directories")
+                set(FD2SDL_STAGE_IMAGE "" CACHE FILEPATH "Validated FD2 LE image for stage entry, restart and animation checks")
+                set(FD2SDL_STAGE_OUTPUT_ROOT "" CACHE PATH "New FD2 replay directory under build/test-artifacts/runs")
+                if(NOT FD2SDL_STAGE_REFERENCES)
+                    message(STATUS "FD2 stage window comparisons not registered: set FD2SDL_STAGE_REFERENCES")
+                endif()
+                foreach(record IN LISTS FD2SDL_STAGE_REFERENCES)
+                    get_filename_component(record "${record}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
+                    get_filename_component(route "${record}" NAME)
+                    set(stage_files "${record}/report.json" "${record}/profile.json")
+                    set(stage_script fd2_stage_replay.py)
+                    set(stage_options --recording "${record}")
+                    if(route MATCHES "^chest-stage25-box([0-4])-(take|cancel|no|full)-[0-9]+$")
+                        set(chest_input "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fd2/stage-opcodes/stage25-58/fixture.sav")
+                        set(stage_options --reference "${record}" --source "${chest_input}"
+                            --box "${CMAKE_MATCH_1}" --choice "${CMAKE_MATCH_2}")
+                        if(NOT EXISTS "${chest_input}")
+                            message(STATUS "FD2 ${route} not registered: missing stage25-58/fixture.sav")
+                            continue()
+                        endif()
+                        list(APPEND stage_files "${chest_input}")
+                        set(stage_script fd2_linked_chests_window.py)
+                    elseif(NOT route MATCHES "^(settle|entry|restart|defeat)-[A-Za-z0-9_+-]+-[0-9]+$")
+                        message(FATAL_ERROR "Invalid FD2 stage recording name: ${route}")
+                    endif()
+                    if(route MATCHES "^(entry|restart)-" AND NOT EXISTS "${FD2SDL_STAGE_IMAGE}")
+                        message(STATUS "FD2 ${route} not registered: requires FD2SDL_STAGE_IMAGE")
+                        continue()
+                    endif()
+                    if(FD2SDL_STAGE_IMAGE)
+                        list(APPEND stage_files "${FD2SDL_STAGE_IMAGE}")
+                        list(APPEND stage_options --image "${FD2SDL_STAGE_IMAGE}")
+                    endif()
+                    if(NOT EXISTS "${record}/report.json" OR NOT EXISTS "${record}/profile.json")
+                        message(STATUS "FD2 ${route} not registered: missing receipt or profile in ${record}")
+                        continue()
+                    endif()
+                    set(stage_job_ms 420000)
+                    set(stage_timeout 450)
+                    if(FD2SDL_STAGE_OUTPUT_ROOT)
+                        list(APPEND stage_options --output "${FD2SDL_STAGE_OUTPUT_ROOT}/${route}")
+                    endif()
+                    if(route MATCHES "^settle-(stage26-five|stage29-six)-")
+                        set(stage_job_ms 1080000)
+                        set(stage_timeout 1110)
+                    endif()
+                    add_test(NAME fd2_stage_${route} COMMAND fd2_field_play_input_driver run-job ${stage_job_ms}
+                        ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/${stage_script}"
+                        --driver $<TARGET_FILE:fd2_field_play_input_driver> --game $<TARGET_FILE:fd2sdl>
+                        --check-phases ${stage_options})
+                    set_tests_properties(fd2_stage_${route} PROPERTIES RUN_SERIAL TRUE TIMEOUT ${stage_timeout}
+                        LABELS "e2e;graphics;original-resources;fd2-reference;fd2-stage"
+                        REQUIRED_FILES "${stage_files}")
+                endforeach()
+                if(FD2SDL_COUNTER_REWARD_REFERENCE)
+                    foreach(turn IN ITEMS 5 7)
+                        math(EXPR next_turn "${turn} + 1")
+                        add_test(NAME fd2_turn${turn}_counter_reward_window COMMAND fd2_field_play_input_driver run-job 420000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fd2_reinforcement_window.py"
+                            --game $<TARGET_FILE:fd2sdl> --driver $<TARGET_FILE:fd2_field_play_input_driver>
+                            --counter-from "${FD2SDL_COUNTER_REWARD_REFERENCE}" --until ${next_turn})
+                        set_tests_properties(fd2_turn${turn}_counter_reward_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 450
+                            LABELS "e2e;graphics;original-resources;fd2-reference"
+                            REQUIRED_FILES "${FD2SDL_COUNTER_REWARD_REFERENCE}/report.json")
+                    endforeach()
+                else()
+                    message(STATUS "FD2 counter reward window tests not registered: requires FD2SDL_COUNTER_REWARD_REFERENCE")
+                endif()
+                if(FD2SDL_FIRST_VICTORY_REFERENCE)
+                    add_test(NAME fd2_first_victory_save_window COMMAND fd2_field_play_input_driver run-job 420000
+                        ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fd2_settlement_window.py"
+                        --game $<TARGET_FILE:fd2sdl> --driver $<TARGET_FILE:fd2_field_play_input_driver>
+                        --victory-reference "${FD2SDL_FIRST_VICTORY_REFERENCE}")
+                    set_tests_properties(fd2_first_victory_save_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 450
+                        LABELS "e2e;graphics;original-resources;fd2-reference"
+                        REQUIRED_FILES "${FD2SDL_FIRST_VICTORY_REFERENCE}/report.json;${FD2SDL_FIRST_VICTORY_REFERENCE}/profile.json;${FD2SDL_FIRST_VICTORY_REFERENCE}/hotel.SAV")
+                else()
+                    message(STATUS "fd2_first_victory_save_window not registered: requires FD2SDL_FIRST_VICTORY_REFERENCE")
+                endif()
+                if(FD2SDL_STAGE1_ENTRY_REFERENCE AND FD2SDL_VILLAGER_DEFEAT_REFERENCE)
+                    set(villager_source "${FD2SDL_STAGE1_ENTRY_REFERENCE}/stage1-entry-measured.SAV")
+                    add_test(NAME fd2_villager_defeat_window COMMAND fd2_field_play_input_driver run-job 240000
+                        ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fd2_defeat_window.py"
+                        --game $<TARGET_FILE:fd2sdl> --driver $<TARGET_FILE:fd2_field_play_input_driver>
+                        --villagers "${villager_source}" --reference "${FD2SDL_VILLAGER_DEFEAT_REFERENCE}")
+                    set_tests_properties(fd2_villager_defeat_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 270
+                        LABELS "e2e;graphics;original-resources;fd2-reference"
+                        REQUIRED_FILES "${villager_source};${FD2SDL_VILLAGER_DEFEAT_REFERENCE}/report.json;${FD2SDL_VILLAGER_DEFEAT_REFERENCE}/profile.json")
+                else()
+                    message(STATUS "fd2_villager_defeat_window not registered: requires stage 1 and villager recordings")
+                endif()
+                if(FD2SDL_DEFEAT_REFERENCE)
+                    add_test(NAME fd2_defeat_intro_window COMMAND fd2_field_play_input_driver run-job 240000
+                        ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fd2_defeat_window.py"
+                        --game $<TARGET_FILE:fd2sdl> --driver $<TARGET_FILE:fd2_field_play_input_driver>
+                        --reference "${FD2SDL_DEFEAT_REFERENCE}")
+                    set_tests_properties(fd2_defeat_intro_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 270
+                        LABELS "e2e;graphics;original-resources;fd2-reference"
+                        REQUIRED_FILES "${PROJECT_SOURCE_DIR}/original_game/START.SAV;${FD2SDL_DEFEAT_REFERENCE}/report.json;${FD2SDL_DEFEAT_REFERENCE}/profile.json")
+                else()
+                    message(STATUS "fd2_defeat_intro_window not registered: requires FD2SDL_DEFEAT_REFERENCE")
+                endif()
+                if(FD2SDL_OPENING_REFERENCE)
+                    add_test(NAME fd2_empty_start_window COMMAND fd2_field_play_input_driver run-job 900000
+                        ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fd2_opening_window.py"
+                        --game $<TARGET_FILE:fd2sdl> --driver $<TARGET_FILE:fd2_field_play_input_driver>
+                        --reference "${FD2SDL_OPENING_REFERENCE}"
+                        --runs "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fd2-opening")
+                    set_tests_properties(fd2_empty_start_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 930
+                        LABELS "e2e;graphics;original-resources;fd2-reference"
+                        REQUIRED_FILES "${FD2SDL_OPENING_REFERENCE}/report.json;${FD2SDL_OPENING_REFERENCE}/profile.json;${FD2SDL_OPENING_REFERENCE}/natural-stage0-measured.SAV")
+                else()
+                    message(STATUS "fd2_empty_start_window not registered: set FD2SDL_OPENING_REFERENCE")
+                endif()
+                if(FD2SDL_OPENING_REFERENCE AND FD2SDL_OPENING_CANDIDATE AND FD2SDL_RELOAD_REFERENCE)
+                    add_test(NAME fd2_first_save_interop_window COMMAND fd2_field_play_input_driver run-job 480000
+                        ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fd2_opening_reload.py"
+                        --game $<TARGET_FILE:fd2sdl> --driver $<TARGET_FILE:fd2_field_play_input_driver>
+                        --reference "${FD2SDL_OPENING_REFERENCE}" --candidate "${FD2SDL_OPENING_CANDIDATE}"
+                        --recordings "${FD2SDL_RELOAD_REFERENCE}"
+                        --runs "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fd2-reload")
+                    set_tests_properties(fd2_first_save_interop_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 510
+                        LABELS "e2e;graphics;original-resources;fd2-reference"
+                        REQUIRED_FILES "${FD2SDL_OPENING_REFERENCE}/natural-stage0-measured.SAV;${FD2SDL_OPENING_CANDIDATE}/natural-stage0-measured.SAV;${FD2SDL_RELOAD_REFERENCE}/from-original/report.json;${FD2SDL_RELOAD_REFERENCE}/from-sdl/report.json")
+                else()
+                    message(STATUS "fd2_first_save_interop_window not registered: requires both opening records and FD2SDL_RELOAD_REFERENCE")
+                endif()
+                if(FD2SDL_OPENING_REFERENCE AND FD2SDL_FIRST_END_REFERENCE)
+                    if(FD2SDL_WALK_REFERENCE)
+                        add_test(NAME fd2_walk_cancel_window COMMAND fd2_field_play_input_driver run-job 360000
+                            ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fd2_reinforcement_window.py"
+                            --game $<TARGET_FILE:fd2sdl> --driver $<TARGET_FILE:fd2_field_play_input_driver>
+                            --reference "${FD2SDL_OPENING_REFERENCE}" --first-end "${FD2SDL_FIRST_END_REFERENCE}"
+                            --walk --until 3 --walk-reference "${FD2SDL_WALK_REFERENCE}")
+                        set_tests_properties(fd2_walk_cancel_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 390
+                            LABELS "e2e;graphics;original-resources;fd2-reference"
+                            REQUIRED_FILES "${FD2SDL_WALK_REFERENCE}/report.json;${FD2SDL_WALK_REFERENCE}/profile.json;${FD2SDL_WALK_REFERENCE}/turn-003.SAV")
+                    else()
+                        message(STATUS "fd2_walk_cancel_window not registered: requires FD2SDL_WALK_REFERENCE")
+                    endif()
+                    add_test(NAME fd2_turn2_save_window COMMAND fd2_field_play_input_driver run-job 480000
+                        ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fd2_end_turn_window.py"
+                        --game $<TARGET_FILE:fd2sdl> --driver $<TARGET_FILE:fd2_field_play_input_driver>
+                        --reference "${FD2SDL_OPENING_REFERENCE}" --recording "${FD2SDL_FIRST_END_REFERENCE}"
+                        --runs "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/fd2-end-turn")
+                    set_tests_properties(fd2_turn2_save_window PROPERTIES RUN_SERIAL TRUE TIMEOUT 510
+                        LABELS "e2e;graphics;original-resources;fd2-reference"
+                        REQUIRED_FILES "${FD2SDL_OPENING_REFERENCE}/natural-stage0-measured.SAV;${FD2SDL_FIRST_END_REFERENCE}/report.json;${FD2SDL_FIRST_END_REFERENCE}/profile.json;${FD2SDL_FIRST_END_REFERENCE}/measured.SAV")
+                else()
+                    message(STATUS "fd2_turn2_save_window not registered: requires the opening and FD2SDL_FIRST_END_REFERENCE")
+                endif()
             elseif(FD2SDL_REQUIRE_GUI_TESTS)
                 message(FATAL_ERROR "The Windows launcher WGC test requires Python Pillow.")
             else()

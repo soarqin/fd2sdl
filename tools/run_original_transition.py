@@ -23,10 +23,11 @@ from PIL import Image
 from fd2_transition_oracle import (derive_prepare_fixture, resources, write_manual_slot,
     picker_image, picker_match, town_images, hotel_menu_match, notice_resources,
     notice_match, entry_pages, entry_geometry, entry_browse, check_entry_measurement,
-    entry_initialized_records)
+    entry_initialized_records, entry_overlays, entry_fragments, measurement_step, ENTRY_SPECS,
+    selection_templates, selection_match, deployed_state, NO_TOWN, direct_save_notice)
 from fd2_opening_oracle import page_match
 from run_original_comparison import Capture, hashes, running, title_templates, compare
-from run_original_battle_menu import wait_state, wait_title
+from run_original_battle_menu import save_checkpoint, wait_state, wait_title
 from run_original_end_turn import RoundOracle, round_assets
 from run_original_player import exact_tile
 from run_original_load import require_source_unchanged, wait_measured_save
@@ -37,21 +38,44 @@ from run_original_reward import endpoint_guard
 
 def prepare(original):
     encoded, plain, state, manifest = derive_prepare_fixture(original)
-    assets = resources(original)
+    return dict(prepare_state(original, plain, state), encoded=encoded, manifest=manifest)
+
+
+def prepare_state(original, plain, state, *, image=None):
+    stage = state["stage"]
+    assets = resources(original, stage)
     field_assets = round_assets(original)
     # 全部资源和所有可能显示的slot页面在Popen前验证。
     for selected in range(4): picker_image(assets, plain, selected)
-    towns = [town_images(original, assets, state, selected) for selected in range(5)]
-    notices = {fragment: notice_resources(original, assets, fragment) for fragment in (585, 586, 660, 478)}
-    notices[513] = notice_resources(original, assets, 513, portrait=75, origin=(95, 119))
+    if stage in NO_TOWN:
+        towns = []
+        notices = {410: direct_save_notice(original, assets)}
+    else:
+        towns = [town_images(original, assets, state, selected) for selected in range(5)]
+        notices = {fragment: notice_resources(original, assets, fragment) for fragment in (585, 586, 660, 478)}
+        notices[513] = notice_resources(original, assets, 513, portrait=75, origin=(95, 119))
+    selection = selection_templates(original, assets, state)
+    if selection:
+        notices[658] = notice_resources(original, assets, 658, portrait=75, origin=(95, 119))
+        state = deployed_state(state, [step["key"] for step in selection])
     geometry = entry_geometry(original, state)
+    if stage >= 3:
+        field_assets = entry_overlays((original/"FDICON.B24").read_bytes(), field_assets, geometry)
     from run_original_comparison import archive_entry
-    metadata = archive_entry((original / "FDFIELD.DAT").read_bytes(), 4)
-    return {"encoded": encoded, "plain": plain, "state": state, "manifest": manifest,
+    metadata = archive_entry((original / "FDFIELD.DAT").read_bytes(), 3*stage+1)
+    pages = entry_pages(original, field_assets, state)
+    page_count = ENTRY_SPECS[stage].pages
+    if stage == 14 and entry_fragments(state)[0] == 3:
+        page_count = 11
+    if stage == 26 and 3 not in entry_fragments(state):
+        page_count -= 1
+    if len(pages) != page_count:
+        raise ValueError("unexpected dialogue count before deployment")
+    return {"plain": plain, "state": state, "direct": stage >= 3,
         "assets": assets, "field_assets": field_assets, "towns": towns, "notices": notices,
         "titles": title_templates(original / "FDOTHER.DAT"),
-        "pages": entry_pages(original, field_assets, state), "geometry": geometry,
-        "metadata": metadata, "initialized": entry_initialized_records(original, state, geometry)}
+        "pages": pages, "geometry": geometry, "selection": selection,
+        "metadata": metadata, "initialized": entry_initialized_records(original, state, geometry, image=image)}
 
 
 def town_match(frame, prepared, selected):
@@ -91,7 +115,7 @@ def collect_native_audio(case, folder, *, expected_rate=44100):
         raise AssertionError("本轮要求的原版原生录音未完整停止/落盘")
 
 
-def exercise(capture, prepared, save, guard, report):
+def exercise(capture, prepared, save, guard, report, *, record_title=False):
     assets, field_assets = prepared["assets"], prepared["field_assets"]
     plain = prepared["plain"]
     def checkpoint(name, predicate, **options):
@@ -109,7 +133,9 @@ def exercise(capture, prepared, save, guard, report):
             notice = notice_match(frame, prepared["notices"][fragment], field_assets)
             return dict(menu, notice=notice) if menu and notice else None
         return checkpoint(name, predicate)
-    wait_title(capture, prepared["titles"][3][0], timeout=90)
+    title = wait_title(capture, prepared["titles"][3][0], timeout=90)
+    if record_title:
+        save_checkpoint(capture, "title", title, {"kind": "title"}, report["checkpoints"])
     require_source_unchanged(save, *guard)
     audio_toggle(capture, report)
     capture.key("DOWN")
@@ -117,61 +143,84 @@ def exercise(capture, prepared, save, guard, report):
                if compare(prepared["titles"][3][1], frame)["ok"] else None)
     capture.key("ENTER")
     picker("title-picker-0", 0)
-    # clamp两端和全部四个选择态；每一键均有完整26660像素ACK。
-    for ordinal, (key, selected) in enumerate((("UP", 0), ("DOWN", 1), ("DOWN", 2),
-            ("DOWN", 3), ("DOWN", 3), ("UP", 2), ("UP", 1), ("UP", 0))):
-        capture.key(key); picker(f"title-picker-nav-{ordinal}", selected)
-    capture.key("ENTER"); town("town-initial-0", 0)
-    for ordinal, selected in enumerate((1, 2, 3, 4, 0)):
-        capture.key("LEFT"); town(f"town-left-{ordinal}", selected)
-    capture.key("RIGHT"); town("town-right-wrap-4", 4)
-    capture.key("LEFT"); town("town-left-wrap-0", 0)
-    capture.key("ENTER"); hotel("hotel-greeting", 0, 585)
-    capture.key("RIGHT"); hotel("hotel-save-selected", 1, 585)
-    capture.key("ENTER"); picker("hotel-save-picker-0", 0)
     report["manual_saves"] = []
-    for slot in range(4):
-        if slot:
-            capture.key("DOWN"); picker(f"hotel-save-picker-{slot}", slot)
-        expected = write_manual_slot(plain, prepared["state"], slot)
+    notown = prepared["state"]["stage"] in NO_TOWN
+    if prepared.get("direct"):
         capture.key("ENTER")
-        actual = wait_measured_save(save, *guard)
-        snapshot = capture.artifacts / f"manual-slot-{slot}.SAV"
-        snapshot.write_bytes(save.read_bytes())
-        if actual != expected:
-            differences = [i for i, (a, b) in enumerate(zip(expected, actual)) if a != b]
-            raise AssertionError(f"manual slot{slot}完整容器不符：{differences[:24]}")
-        plain = actual
-        guard[:] = [save.read_bytes(), save.stat().st_mtime_ns]
-        report["manual_saves"].append({"slot": slot, "snapshot": str(snapshot),
-            "sha256": hashlib.sha256(guard[0]).hexdigest(), "whole_plaintext_matches": True,
-            "scope": "full0xa00 plus meta0..9/checksum; all other bytes preserved"})
-        checkpoint(f"hotel-save-{slot}-notice660", lambda frame: notice_match(frame, prepared["notices"][660], field_assets))
-        capture.key("ENTER"); picker(f"hotel-save-{slot}-reopened", slot)
-    capture.key("ESC"); hotel("hotel-save-cancelled", 1, 586)
-    capture.key("RIGHT"); hotel("hotel-load-selected", 2, 586)
-    capture.key("ENTER"); picker("hotel-load-picker-0", 0)
-    for slot in (1, 2, 3):
-        capture.key("DOWN"); picker(f"hotel-load-picker-{slot}", slot)
-    capture.key("ENTER")
-    checkpoint("hotel-load-notice478", lambda frame: notice_match(frame, prepared["notices"][478], field_assets))
-    capture.key("ENTER"); hotel("hotel-load-returned-menu", 2, 586)
-    # Load/取消无文件写入：所有checkpoint沿同bytes+mtime守卫。
-    capture.key("ESC"); town("hotel-escape-town", 0)
-    for selected in (1, 2):
-        capture.key("LEFT"); town(f"town-deploy-{selected}", selected)
+        if not notown:
+            town("town-initial-0", 0)
+    else:
+        # clamp两端和全部四个选择态；每一键均有完整26660像素ACK。
+        for ordinal, (key, selected) in enumerate((("UP", 0), ("DOWN", 1), ("DOWN", 2),
+                ("DOWN", 3), ("DOWN", 3), ("UP", 2), ("UP", 1), ("UP", 0))):
+            capture.key(key); picker(f"title-picker-nav-{ordinal}", selected)
+        capture.key("ENTER"); town("town-initial-0", 0)
+        for ordinal, selected in enumerate((1, 2, 3, 4, 0)):
+            capture.key("LEFT"); town(f"town-left-{ordinal}", selected)
+        capture.key("RIGHT"); town("town-right-wrap-4", 4)
+        capture.key("LEFT"); town("town-left-wrap-0", 0)
+        capture.key("ENTER"); hotel("hotel-greeting", 0, 585)
+        capture.key("RIGHT"); hotel("hotel-save-selected", 1, 585)
+        capture.key("ENTER"); picker("hotel-save-picker-0", 0)
+        for slot in range(4):
+            if slot:
+                capture.key("DOWN"); picker(f"hotel-save-picker-{slot}", slot)
+            expected = write_manual_slot(plain, prepared["state"], slot)
+            capture.key("ENTER")
+            actual = wait_measured_save(save, *guard)
+            snapshot = capture.artifacts / f"manual-slot-{slot}.SAV"
+            snapshot.write_bytes(save.read_bytes())
+            if actual != expected:
+                differences = [i for i, (a, b) in enumerate(zip(expected, actual)) if a != b]
+                raise AssertionError(f"manual slot{slot}完整容器不符：{differences[:24]}")
+            plain = actual
+            guard[:] = [save.read_bytes(), save.stat().st_mtime_ns]
+            report["manual_saves"].append({"slot": slot, "snapshot": str(snapshot),
+                "sha256": hashlib.sha256(guard[0]).hexdigest(), "whole_plaintext_matches": True,
+                "scope": "full0xa00 plus meta0..9/checksum; all other bytes preserved"})
+            checkpoint(f"hotel-save-{slot}-notice660", lambda frame: notice_match(frame, prepared["notices"][660], field_assets))
+            capture.key("ENTER"); picker(f"hotel-save-{slot}-reopened", slot)
+        capture.key("ESC"); hotel("hotel-save-cancelled", 1, 586)
+        capture.key("RIGHT"); hotel("hotel-load-selected", 2, 586)
+        capture.key("ENTER"); picker("hotel-load-picker-0", 0)
+        for slot in (1, 2, 3):
+            capture.key("DOWN"); picker(f"hotel-load-picker-{slot}", slot)
+        capture.key("ENTER")
+        checkpoint("hotel-load-notice478", lambda frame: notice_match(frame, prepared["notices"][478], field_assets))
+        capture.key("ENTER"); hotel("hotel-load-returned-menu", 2, 586)
+        # Load/取消无文件写入：所有checkpoint沿同bytes+mtime守卫。
+        capture.key("ESC"); town("hotel-escape-town", 0)
+    if not notown:
+        for selected in (1, 2):
+            capture.key("LEFT"); town(f"town-deploy-{selected}", selected)
     buttons = RoundOracle(field_assets, (0, 0))
-    def deployment(frame, selected):
-        notice = notice_match(frame, prepared["notices"][513], field_assets)
+    def deployment(frame, selected, fragment=513):
+        notice = notice_match(frame, prepared["notices"][fragment], field_assets)
         choice = buttons.buttons(frame, selected)
         return dict(choice, notice=notice) if choice and notice else None
-    capture.key("ENTER"); checkpoint("deploy-default-yes", lambda frame: deployment(frame, 0))
-    capture.key("RIGHT"); checkpoint("deploy-no-selected", lambda frame: deployment(frame, 1))
-    capture.key("ENTER"); town("deploy-no-town", 2)
-    capture.key("ENTER"); checkpoint("deploy-second-yes", lambda frame: deployment(frame, 0))
-    capture.key("ESC"); town("deploy-escape-town", 2)
-    capture.key("ENTER"); checkpoint("deploy-final-yes", lambda frame: deployment(frame, 0))
-    capture.key("ENTER")
+    if not prepared.get("direct"):
+        capture.key("ENTER"); checkpoint("deploy-default-yes", lambda frame: deployment(frame, 0))
+        capture.key("RIGHT"); checkpoint("deploy-no-selected", lambda frame: deployment(frame, 1))
+        capture.key("ENTER"); town("deploy-no-town", 2)
+        capture.key("ENTER"); checkpoint("deploy-second-yes", lambda frame: deployment(frame, 0))
+        capture.key("ESC"); town("deploy-escape-town", 2)
+    if notown:
+        checkpoint("direct-save-yes", lambda frame: deployment(frame, 0, 410))
+        if prepared["state"]["stage"] == 23:
+            capture.key("ESC")
+        else:
+            capture.key("RIGHT")
+            checkpoint("direct-save-no", lambda frame: deployment(frame, 1, 410))
+            capture.key("ENTER")
+    else:
+        capture.key("ENTER"); checkpoint("deploy-final-yes", lambda frame: deployment(frame, 0))
+        capture.key("ENTER")
+    for i, step in enumerate(prepared["selection"]):
+        checkpoint(f"entry-select-{i:02d}", lambda frame, n=i: selection_match(frame, prepared["selection"], n))
+        capture.key(step["key"])
+    if prepared["selection"]:
+        checkpoint("entry-confirm-team", lambda frame: deployment(frame, 0, 658))
+        capture.key("ENTER")
     report["entry_acknowledgements"] = []
     for ordinal, page in enumerate(prepared["pages"]):
         name = f"entry-wait-{ordinal:02d}-fragment{page['fragment']}"
@@ -181,19 +230,22 @@ def exercise(capture, prepared, save, guard, report):
         capture.key("ENTER")
     _, first = checkpoint("entry-first-browse", lambda frame: entry_browse(frame, field_assets, prepared["geometry"]))
     report["entry_first_browse"] = first
-    x, y = first["focus_screen"]
-    if x < 52 or not 28 <= y <= 148:
-        raise AssertionError("stage1首焦点没有已确认无滚屏LEFT测量格；未补键")
-    capture.key("LEFT")
-    menu = RoundOracle(field_assets, (x - 24, y))
-    checkpoint("entry-measure-left", menu.closed_browse)
+    key, target = measurement_step(prepared["state"]["stage"], first["focus_screen"], 24)
+    if not (28 <= target[0] <= 268 and 28 <= target[1] <= 148):
+        raise AssertionError("入场测量格无法容纳完整菜单")
+    if "crossing" in field_assets:
+        capture.key(key)
+        checkpoint("entry-through-ally", lambda frame: entry_browse(frame, *field_assets["crossing"]))
+    capture.key(key)
+    menu = RoundOracle(field_assets, target, cursor_frames=field_assets.get("entry_cursor", ()))
+    checkpoint("entry-measure-"+key.lower(), menu.closed_browse)
     capture.key("ENTER"); checkpoint("entry-parent", lambda frame: menu.menu(frame, 0))
     capture.key("ENTER"); checkpoint("entry-secondary", lambda frame: menu.secondary(frame, 0))
     capture.key("LEFT"); checkpoint("entry-save-selected", lambda frame: menu.secondary(frame, 1))
     capture.key("ENTER"); checkpoint("entry-save-yes", lambda frame: menu.buttons(frame, 0))
     capture.key("ENTER")
     measured = wait_measured_save(save, *guard)
-    snapshot = capture.artifacts / "stage1-entry-measured.SAV"
+    snapshot = capture.artifacts / f"stage{prepared['state']['stage']}-entry-measured.SAV"
     snapshot.write_bytes(save.read_bytes())
     report["entry_measurement"] = check_entry_measurement(measured, plain, prepared["state"], prepared["geometry"], first,
         prepared["metadata"], prepared["initialized"])
@@ -257,6 +309,11 @@ def reference_protocol(prepared):
     def add(name, kind, selected=None, **fields): rows.append(dict(name=name, kind=kind, selected=selected, **fields))
     add("title-load-selected", "title_load", 1)
     add("title-picker-0", "manual_slot_picker", 0)
+    stage = prepared["state"]["stage"]
+    if stage in NO_TOWN:
+        add("direct-save-yes", "confirmation", 0, fragment=410)
+        if stage != 23:
+            add("direct-save-no", "confirmation", 1, fragment=410)
     for i, selected in enumerate((0, 1, 2, 3, 3, 2, 1, 0)):
         add(f"title-picker-nav-{i}", "manual_slot_picker", selected)
     add("town-initial-0", "town_selector", 0)
@@ -281,23 +338,82 @@ def reference_protocol(prepared):
             ("deploy-second-yes", "confirmation", 0), ("deploy-escape-town", "town_selector", 2),
             ("deploy-final-yes", "confirmation", 0)):
         add(name, kind, selected, **({"fragment": 513} if kind == "confirmation" else {}))
+    for i in range(len(prepared.get("selection", ()))):
+        add(f"entry-select-{i:02d}", "deployment_selection", i)
+    if prepared.get("selection"):
+        add("entry-confirm-team", "confirmation", 0, fragment=658)
     for i, page in enumerate(prepared["pages"]):
         add(f"entry-wait-{i:02d}-fragment{page['fragment']}", "resource_proven_opening_wait", page=page)
-    add("entry-first-browse", "stage1_first_browse")
-    for name, kind, selected in (("entry-measure-left", "browse", None), ("entry-parent", "parent_menu", 0),
+    add("entry-first-browse", f"stage{prepared['state']['stage']}_first_browse")
+    if prepared["state"]["stage"] == 21:
+        add("entry-through-ally", "stage21_first_browse")
+    key, _ = measurement_step(prepared["state"]["stage"], (0, 0))
+    for name, kind, selected in (("entry-measure-"+key.lower(), "browse", None), ("entry-parent", "parent_menu", 0),
             ("entry-secondary", "secondary_menu", 0), ("entry-save-selected", "secondary_menu", 1),
             ("entry-save-yes", "confirmation", 0), ("entry-save-returned-browse", "browse", None)):
         add(name, kind, selected)
+    if prepared.get("direct"):
+        # 四槽、边界及取消已由共用场景覆盖。仅检查首次 LOAD、出阵、剧情和活动保存。
+        if stage in NO_TOWN:
+            return [r for r in rows if r["name"] in ("title-load-selected", "title-picker-0")
+                    or r["name"].startswith(("direct-save-", "entry-"))]
+        keep = {"title-load-selected", "title-picker-0", "town-initial-0",
+                "town-deploy-1", "town-deploy-2", "deploy-final-yes"}
+        return [r for r in rows if r["name"] in keep or r["name"].startswith("entry-")]
     return rows
 
 
-def reference_keys(page_count):
+def reference_keys(page_count, direct=False, stage=1, selections=()):
     keys = ["DOWN", "ENTER", "UP", "DOWN", "DOWN", "DOWN", "DOWN", "UP", "UP", "UP", "ENTER"]
     keys += ["LEFT"] * 5 + ["RIGHT", "LEFT", "ENTER", "RIGHT", "ENTER"]
     for slot in range(4): keys += (["DOWN"] if slot else []) + ["ENTER", "ENTER"]
     keys += ["ESC", "RIGHT", "ENTER", "DOWN", "DOWN", "DOWN", "ENTER", "ENTER", "ESC", "LEFT", "LEFT",
              "ENTER", "RIGHT", "ENTER", "ENTER", "ESC", "ENTER", "ENTER"]
-    return keys + ["ENTER"] * page_count + ["LEFT", "ENTER", "ENTER", "LEFT", "ENTER", "ENTER"]
+    if direct:
+        keys = ["DOWN", "ENTER", "ENTER", "LEFT", "LEFT", "ENTER", "ENTER"]
+        if stage in NO_TOWN:
+            keys = ["DOWN", "ENTER", "ENTER"] + (["ESC"] if stage == 23 else ["RIGHT", "ENTER"])
+    if selections:
+        keys += [step["key"] for step in selections]+["ENTER"]
+    measure, _ = measurement_step(stage, (0, 0))
+    return keys + ["ENTER"] * page_count + [measure]*(2 if stage == 21 else 1) + [
+        "ENTER", "ENTER", "LEFT", "ENTER", "ENTER"]
+
+
+def transition_match(frame, expected, prepared, plain, oracle):
+    kind, selected = expected["kind"], expected["selected"]
+    field_assets, assets = prepared["field_assets"], prepared["assets"]
+    if kind == "manual_slot_picker":
+        return picker_match(frame, picker_image(assets, plain, selected))
+    if kind == "town_selector":
+        return town_match(frame, prepared, selected)
+    if kind == "hotel_menu":
+        return hotel_menu_match(frame, assets, selected) and notice_match(
+            frame, prepared["notices"][expected["fragment"]], field_assets)
+    if kind == "prepare_notice":
+        return notice_match(frame, prepared["notices"][expected["fragment"]], field_assets)
+    if kind == "deployment_selection":
+        return selection_match(frame, prepared["selection"], selected)
+    if kind == "resource_proven_opening_wait":
+        return page_match(frame, expected["page"], field_assets)
+    if kind == f"stage{prepared['state']['stage']}_first_browse":
+        if expected["name"] == "entry-through-ally":
+            return entry_browse(frame, *field_assets["crossing"])
+        return entry_browse(frame, field_assets, prepared["geometry"])
+    if kind == "parent_menu":
+        return oracle.menu(frame, selected)
+    if kind == "secondary_menu":
+        return oracle.secondary(frame, selected)
+    if kind == "browse":
+        return oracle.closed_browse(frame)
+    if kind == "confirmation":
+        found = oracle.buttons(frame, selected)
+        if "fragment" in expected:
+            return found and notice_match(frame, prepared["notices"][expected["fragment"]], field_assets)
+        return found
+    if kind == "title_load":
+        return compare(prepared["titles"][3][1], frame)["ok"]
+    raise ValueError("资源类型未确认：" + kind)
 
 
 def validate_original_reference(path, prepared, original):
@@ -406,31 +522,16 @@ def validate_original_reference(path, prepared, original):
     contract = reference_protocol(prepared)
     if [(r["name"], r["kind"]) for r in rows] != [(r["name"], r["kind"]) for r in contract]:
         raise ValueError("继承业务检查点缺失、乱序或类型错误")
-    field_assets, assets = prepared["field_assets"], prepared["assets"]
     plain = prepared["plain"]
     first = case["entry_first_browse"]["focus_screen"]
-    oracle = RoundOracle(field_assets, (first[0] - 24, first[1]))
+    oracle = RoundOracle(prepared["field_assets"], (first[0] - 24, first[1]))
     for expected, row in zip(contract, rows):
-        name, kind, selected = expected["name"], expected["kind"], expected["selected"]
+        name = expected["name"]
         if row.get("pid") != processes[0]["pid"] or name + ".png" not in captured:
             raise ValueError("继承检查点缺少owned PID或PNG清单")
         with Image.open(folder / (name + ".png")) as image: frame = image.convert("RGB")
         if "saved_slot" in expected: plain = decode_save(Path(saves[expected["saved_slot"]]["snapshot"]))
-        if kind == "manual_slot_picker": found = picker_match(frame, picker_image(assets, plain, selected))
-        elif kind == "town_selector": found = town_match(frame, prepared, selected)
-        elif kind == "hotel_menu":
-            found = hotel_menu_match(frame, assets, selected) and notice_match(frame, prepared["notices"][expected["fragment"]], field_assets)
-        elif kind == "prepare_notice": found = notice_match(frame, prepared["notices"][expected["fragment"]], field_assets)
-        elif kind == "resource_proven_opening_wait": found = page_match(frame, expected["page"], field_assets)
-        elif kind == "stage1_first_browse": found = entry_browse(frame, field_assets, prepared["geometry"])
-        elif kind == "parent_menu": found = oracle.menu(frame, selected)
-        elif kind == "secondary_menu": found = oracle.secondary(frame, selected)
-        elif kind == "browse": found = oracle.closed_browse(frame)
-        elif kind == "confirmation":
-            found = oracle.buttons(frame, selected)
-            if "fragment" in expected: found = found and notice_match(frame, prepared["notices"][expected["fragment"]], field_assets)
-        elif kind == "title_load": found = compare(prepared["titles"][3][1], frame)["ok"]
-        else: raise ValueError("继承资源类型未确认：" + kind)
+        found = transition_match(frame, expected, prepared, plain, oracle)
         if not found: raise ValueError("继承原版实际PNG不符合当前完整资源门：" + name)
     audio = case.get("native_audio", {})
     if audio.get("enabled") and (not audio.get("started") or not audio.get("stopped") or not audio.get("files")):

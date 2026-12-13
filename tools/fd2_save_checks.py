@@ -23,6 +23,31 @@ def check_roster_count(plain):
     return count
 
 
+def villager_fixture(plain, encrypted, *, survivor=None):
+    """第 1 关首回合。只在传入的副本中改村民隐藏位，保留 HP 和所有未解释字段。"""
+    if (len(plain) != 0x59cb or len(encrypted) != len(plain) or
+            sum(plain[:-4]) != int.from_bytes(plain[-4:], "little") or
+            plain[0x30c3:0x30cd] != bytes((1, 21, 1, 9, 13, 19, 14, 10, 1, 5)) or
+            plain[0x12a3:0x12a5] != bytes((20, 14)) or plain[0x12a8:0x12ab] != bytes((0, 2, 0)) or
+            survivor is not None and survivor not in range(5, 11)):
+        raise ValueError("expected stage 1 first-turn entry")
+    data = bytearray(plain)
+    for raw in range(5, 11):
+        at = 0x12a3 + raw*80
+        if plain[at+5:at+8] != bytes((0, 1, 133+raw%2)) or not any(plain[at+64:at+66]):
+            raise ValueError("expected all six visible villagers")
+        if raw != survivor:
+            data[at+5] |= 1
+    data[-4:] = sum(data[:-4]).to_bytes(4, "little")
+    result = bytearray(encrypted)
+    changes = []
+    for offset, (a, b) in enumerate(zip(plain, data)):
+        if a != b:
+            result[offset] ^= a ^ b
+            changes.append(dict(offset=offset, before=a, after=b))
+    return bytes(result), bytes(data), changes
+
+
 def terminal_save_fixture(plain, outcome):
     """编码受控终态：只改已确认隐藏位和checksum；运行证据须由对应场景另验。"""
     if len(plain) != 0x59cb or sum(plain[:-4]) != int.from_bytes(plain[-4:], "little"):

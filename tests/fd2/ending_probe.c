@@ -266,5 +266,5 @@ int main(int argc, char **argv) {
     int status = capacity ? credits_capacity(&archive) :
                  extra ? extra_parts(&archive) : ending_cases(&archive);
     fd2_archive_close(&archive);
-    return status || ferror(stdout);
+    return status || fflush(stdout) || ferror(stdout);
 }

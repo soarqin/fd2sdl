@@ -303,14 +303,15 @@ def verify(name, original, sdl, args):
                 equal_save=left["save"] == right["save"])
 
 
-def church_folders(reference, sdl, name, retries):
+def church_folders(reference, sdl, name, retries, valid_cases=None):
     # 不按时间或 ok 标记挑选结果。失败记录和用于重采的目录必须明确区分。
     original = reference / "church" / (name + "-01")
     selected = sdl / (name + "-01")
+    allowed = valid_cases if valid_cases is not None else (*CASES, *CANCEL_CASES)
     used = set()
     for folder in retries:
         case, sep, number = folder.rpartition("-")
-        if (not sep or case not in (*CASES, *CANCEL_CASES) or len(number) != 2 or not number.isdecimal()
+        if (not sep or case not in allowed or len(number) != 2 or not number.isdecimal()
                 or int(number) < 2 or case in used):
             raise ValueError("重采目录需要唯一的教会场景名和两位轮次")
         used.add(case)
@@ -342,9 +343,10 @@ def main():
             (ROOT / "original_game").resolve() in target.parents or target.exists()):
         parser.error("use a new output file under --runs")
     cases = []
-    for name in CANCEL_CASES if args.cancel_only else CASES if args.church else SHOPS:
+    active_names = CANCEL_CASES if args.cancel_only else CASES if args.church else SHOPS
+    for name in active_names:
         if args.church:
-            original, sdl = church_folders(args.reference, args.church, name, args.sdl_retry)
+            original, sdl = church_folders(args.reference, args.church, name, args.sdl_retry, active_names)
         else:
             original = args.reference / "shops" / name
             sdl = args.runs / SHOPS[name]
@@ -353,10 +355,13 @@ def main():
               "different", case["different"], "same save", case["equal_save"], flush=True)
         cases.append(case)
     target.write_text(json.dumps(dict(cases=cases), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    different = sum(c["different"] for c in cases)
+    equal_saves = sum(c["equal_save"] for c in cases)
     print(f"cases={len(cases)} checkpoints={sum(len(c['frames']) for c in cases)} "
-          f"raw={sum(c['raw'] for c in cases)} different={sum(c['different'] for c in cases)} "
-          f"equal_saves={sum(c['equal_save'] for c in cases)}")
+          f"raw={sum(c['raw'] for c in cases)} different={different} "
+          f"equal_saves={equal_saves}")
+    return int(different > 0 or equal_saves != len(cases))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

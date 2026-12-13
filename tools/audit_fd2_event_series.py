@@ -8,11 +8,7 @@ import json
 from pathlib import Path
 from zipfile import ZipFile
 
-from PIL import Image
-
 from audit_fd2_checkpoints import ROOT, load_json, manifest, sha
-from fd2_opening_evidence import logical_frame
-from verify_fd2_archived_events import combine
 
 
 def verify_rows(ready, summary, rows, pid, hwnd):
@@ -51,6 +47,7 @@ def walk(value):
 
 
 def series(read, report, identity, *, retained=None):
+    from fd2_opening_evidence import logical_frame
     ready, summary = (json.loads(read(name+".json")) for name in ("ready", "summary"))
     rows = [json.loads(line) for line in read("frames.jsonl").splitlines()]
     process, = report["processes"]
@@ -121,6 +118,7 @@ def link_points(report, points, samples):
 
 
 def indexed_cases(references, pairs):
+    from PIL import Image
     for name, pair in pairs.items():
         extra = pair.get("normalized_only", [])
         if not extra:
@@ -203,6 +201,7 @@ def compare(job):
 
 
 def main():
+    from verify_fd2_archived_events import combine
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", nargs="+", type=Path)
     parser.add_argument("--references", type=Path, required=True)

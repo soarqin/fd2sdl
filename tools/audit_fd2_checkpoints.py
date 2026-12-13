@@ -11,9 +11,8 @@ from pathlib import Path
 import re
 import sys
 
-from fd2_save_checks import decode_save
+from fd2_save_checks import META, decode_save
 from original_reference import REFERENCE, SCHEMA, load_json
-from run_original_end_turn import META
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"tools/static_data"))
@@ -43,6 +42,18 @@ def manifest(directory):
     if not {"report.json", "fixture.sav"} <= files.keys():
         raise ValueError("missing report or input save digest")
     return files
+
+
+def checked_session(summary, kind):
+    path = Path(summary["directory"]) / "report.json"
+    if sha(path) != summary["report_sha256"]:
+        raise ValueError("changed capture report")
+    session = load_json(path)
+    job, = session["processes"]
+    if (session["kind"] != kind or not session["collected"] or not session["original_unchanged"] or
+            job["forced_cleanup"] or not job["cleaned"] or job["exit_code"] != 0):
+        raise ValueError("unfinished capture or process cleanup")
+    return session
 
 
 def recording_codes(name, report):

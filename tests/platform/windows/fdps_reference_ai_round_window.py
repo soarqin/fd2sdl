@@ -336,7 +336,7 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
                 from importlib.util import find_spec
                 python = [sys.executable] if find_spec("unicorn") else ["uv", "run", "--offline", "--no-project", "--with", "unicorn", "python"]
                 checked = subprocess.run([*python, "-B", str(ROOT / "tools/ida/verify_fdps_spell13_round.py"),
-                                          str(install), str(recording), str(work)], check=True, stdout=subprocess.PIPE, text=True)
+                                          str(install), str(recording), str(work)], check=True, stdout=subprocess.PIPE, text=True, timeout=120)
                 report["save_replay"] = checked.stdout.strip()
                 print(report["save_replay"])
             elif not combo:

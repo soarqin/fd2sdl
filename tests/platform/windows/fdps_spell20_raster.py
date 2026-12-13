@@ -38,6 +38,7 @@ class SpellRasterRPC(LoaderRPC):
             regs = self.regs()
             if (regs["CS"], regs["EIP"]) == (self.cs, pc):
                 break
+            time.sleep(0.005)
         else:
             raise ValueError(f"Original did not reach {va:#x}")
         path = self.work / "LOGCPU.TXT"

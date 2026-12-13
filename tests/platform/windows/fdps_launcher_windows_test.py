@@ -18,9 +18,11 @@ from original_resources import ASSET_SUFFIXES, verify
 from run_original_comparison import Capture, driver_call, running
 
 
-def read_title_frame(series, deadline):
+def read_title_frame(series, deadline, process=None):
     with (series / "frames.jsonl").open("rb") as index:
         while time.monotonic() < deadline:
+            if process is not None and process.poll() is not None:
+                return None
             start = index.tell()
             line = index.readline()
             if not line.endswith(b"\n"):
@@ -109,7 +111,7 @@ void main() { pixel = vec4(1, texture(Texture, uv).gb, 1); }
         time.sleep(.7)  # 等窗口调整到游戏尺寸。
         record = report["title_captures"][name] = {}
         with capture_series(controls, name, record, size=(960, 720), max_ms=10000) as series:
-            match = read_title_frame(series, time.monotonic() + 4)
+            match = read_title_frame(series, time.monotonic() + 4, controls.process)
         assert match, (name, "No nonblank GLSL title frame", series)
         row, image = match
         report["checkpoints"].append({"file": f"{series.name}/{row['file']}", "size": image.size, "labels": []})

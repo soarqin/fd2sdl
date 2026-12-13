@@ -4,6 +4,8 @@ import struct
 
 from validate_le_fixups import validate
 
+STACK, STOP = 0x88000, 0x81000
+
 
 def checked_image(executable, path):
     count, errors, _ = validate(executable)

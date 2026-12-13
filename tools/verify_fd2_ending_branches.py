@@ -66,8 +66,10 @@ def payload(inputs):
 
 def capture(folder, probe, data, identity, recheck, *, extra=False):
     root = ORIGINAL.parent/"build/test-artifacts/runs"
+    root.mkdir(parents=True, exist_ok=True)
+    root = root.resolve(strict=True)
     folder = folder.resolve()
-    if (root.resolve(strict=True) != root or root not in folder.parents or
+    if (not folder.is_relative_to(root) or folder == root or
             folder.is_relative_to(ORIGINAL.resolve(strict=True))):
         raise ValueError("use a dedicated directory under build/test-artifacts/runs")
     trace, errors, receipt = (folder/name for name in ("trace.txt", "stderr.txt", "receipt.json"))
@@ -80,7 +82,7 @@ def capture(folder, probe, data, identity, recheck, *, extra=False):
             command = [str(probe.resolve(strict=True))]
             if extra:
                 command.append("--intro-only")
-            subprocess.run(command, input=data, stdout=out, stderr=err, timeout=90, check=True)
+            subprocess.run(command, input=data, stdout=out, stderr=err, cwd=ORIGINAL.parent, timeout=90, check=True)
         if sha(probe) != sources["probe"]:
             raise ValueError("probe changed")
         with receipt.open("x", encoding="utf8") as f:

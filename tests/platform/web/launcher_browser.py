@@ -144,12 +144,19 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = [cli, "-s=" + session]
+    body_failed = False
     try:
         subprocess.run([*base, "open", f"http://127.0.0.1:{server.server_port}/", "--config", str(work/"config.json")],
                        cwd=work, timeout=45, check=True)
-        result = subprocess.run([*base, "run-code", "--filename", str(work/"case.js")],
-                                cwd=work, timeout=240 if fdps or args.fd2_active_save else 90,
-                                capture_output=True, encoding="utf-8")
+        try:
+            result = subprocess.run([*base, "run-code", "--filename", str(work/"case.js")],
+                                    cwd=work, timeout=240 if fdps or args.fd2_active_save else 90,
+                                    capture_output=True, encoding="utf-8", errors="replace")
+        except subprocess.TimeoutExpired as exc:
+            out = exc.stdout if isinstance(exc.stdout, str) else (exc.stdout or b"").decode("utf-8", errors="replace")
+            err = exc.stderr if isinstance(exc.stderr, str) else (exc.stderr or b"").decode("utf-8", errors="replace")
+            (work / "case.log").write_text(out + err, encoding="utf-8")
+            raise
         (work / "case.log").write_text(result.stdout + result.stderr, encoding="utf-8")
         if result.returncode or "### Result\n" not in result.stdout:
             raise RuntimeError(f"Browser case did not finish. See {work / 'case.log'}")
@@ -176,7 +183,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
                        "zip_sha256": archive_sha.hexdigest(),
                        "wasm_sha256": sha256((web / "fdpssdl.wasm").read_bytes()).hexdigest(),
                        "saves": [{"cursor": cursor, "sha256": digest}
-                                 for cursor, digest in zip(cursors, saved_hashes, strict=True)]}
+                                 for cursor, digest in zip(cursors, saved_hashes)]}
             (work / "active-save.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
         if recording:
             frames = sorted(captures.glob("frame-*.png"))
@@ -205,9 +212,18 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
                 assert frame.resolve(strict=True).parent == captures
                 frame.unlink()
             captures.rmdir()
+    except BaseException:
+        body_failed = True
+        raise
     finally:
         try:
-            subprocess.run([*base, "close"], cwd=work, timeout=20)
+            closed = subprocess.run([*base, "close"], cwd=work, timeout=20,
+                                    capture_output=True, encoding="utf-8", errors="replace")
+            if closed.returncode and not body_failed:
+                raise RuntimeError(f"playwright-cli close failed ({closed.returncode}): {closed.stderr}")
+        except subprocess.SubprocessError as exc:
+            if not body_failed:
+                raise RuntimeError(f"playwright-cli close failed: {exc}") from exc
         finally:
             server.shutdown()
             thread.join()

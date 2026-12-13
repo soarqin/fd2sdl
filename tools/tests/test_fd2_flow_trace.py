@@ -7,13 +7,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-try:
-    import PIL
-except ModuleNotFoundError:
-    PIL = None
 
 
-@unittest.skipUnless(PIL, "原版清单解析依赖 Pillow")
 class FlowTrace(unittest.TestCase):
     good = "FD2FLOW\tcommon_event_advance\tstage.016.result\troster\tbranch_roster_text\t1\tdone"
 

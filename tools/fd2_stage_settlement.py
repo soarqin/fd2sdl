@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from audit_fd2_checkpoints import recording
+from audit_fd2_checkpoints import checked_session, recording
 from fd2_opening_evidence import ORIGINAL, TEMPLATE_UNWRITTEN, sha
 from fd2_opening_oracle import build_pages, portrait_identities
 from fd2_save_checks import decode_save
@@ -639,18 +639,6 @@ def classify_entry(rows, stage, metadata=None, roster_ids=()):
         else:
             result["unresolved"] += 1
     return result
-
-
-def checked_session(summary, kind):
-    path = Path(summary["directory"])/"report.json"
-    if sha(path) != summary["report_sha256"]:
-        raise ValueError("changed capture report")
-    session = load_json(path)
-    job, = session["processes"]
-    if (session["kind"] != kind or not session["collected"] or not session["original_unchanged"] or
-            job["forced_cleanup"] or not job["cleaned"] or job["exit_code"] != 0):
-        raise ValueError("unfinished capture or process cleanup")
-    return session
 
 
 def paired_defeat(path, settlements):

@@ -18,7 +18,8 @@ from fd2_app_mix_capture import fact
 from fd2_save_checks import decode_save
 from fd2_windows_job import owned_job_required
 from fdps_ending_page24_timing import DIALOGUE_PAGE, FIELD_TICK_NS, TITLE_TIMER, VGA_RETRACE_NS, turn_at_page24_phase
-from fdps_window_support import check_music_source, capture_series, check_fmv_audio_source, skip_opening, wait_for_wgc_frame
+from fdps_window_support import (check_music_source, capture_series, check_fmv_audio_source,
+                                 reference_entries as reference_sources, skip_opening, wait_for_wgc_frame)
 from fdps_reference_cd2_field_window import SIZE
 from fdps_reference_first_victory_window import compare_checkpoint, reference_frames, reference_rgb, verify_victory_wait
 from fdps_reference_palette import indexed_frame, original_vga_plane
@@ -115,16 +116,6 @@ def movie_pixels(path):
     with Image.open(path) as shot:
         assert shot.size == SIZE, path
         return shot.convert("RGB").tobytes()
-
-
-def reference_sources(root, paths):
-    sums = {name: digest for digest, name in
-            (line.split("  ", 1) for line in (root / "SHA256SUMS").read_text(encoding="utf-8").splitlines())}
-    sources = []
-    for path in paths:
-        assert path.resolve(strict=True).is_relative_to(root), path
-        sources.append((path, {"size": path.stat().st_size, "sha256": sums[path.relative_to(root).as_posix()]}))
-    return sources
 
 
 def original_page24_frames(directory, fixture, baseline, primary):

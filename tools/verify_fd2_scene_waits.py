@@ -5,10 +5,11 @@ import json
 from pathlib import Path
 import struct
 
+from audit_fd2_checkpoints import ROOT, sha
 from audit_fd2_flow_trace import inventory
-from fd2_opening_evidence import ORIGINAL, sha
-from fd2_original_cpu import checked_image, with_stack_check_stub
-from verify_fd2_event_cells import STACK, STOP
+from fd2_original_cpu import STACK, STOP, checked_image, with_stack_check_stub
+
+ORIGINAL = ROOT / "original_game"
 
 
 def original_movie(image):

@@ -3,11 +3,18 @@ from pathlib import Path
 import sys
 import unittest
 
+try:
+    import PIL
+except ModuleNotFoundError:
+    PIL = None
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"tools"))
-from verify_fd2_story_clock import bind, compare, response_window
-from analyze_fd2_story_motion import common_frames, milestones
+if PIL is not None:
+    from verify_fd2_story_clock import bind, compare, response_window
+    from analyze_fd2_story_motion import common_frames, milestones
 
 
+@unittest.skipUnless(PIL is not None, "对白实采时钟模块依赖 Pillow")
 class PageTiming(unittest.TestCase):
     def setUp(self):
         self.frames = [dict(arrival_tick_ms=t, wgc_timestamp_100ns=10000*t, index=i,
@@ -50,6 +57,7 @@ class PageTiming(unittest.TestCase):
             compare(a, b, [1])
 
 
+@unittest.skipUnless(PIL is not None, "对白动作时钟模块依赖 Pillow")
 class MotionTiming(unittest.TestCase):
     def test_ambiguous_first_image_and_repeated_samples(self):
         rows = [dict(ms=15, indices=[0, 12]), dict(ms=50, indices=[14, 14]),

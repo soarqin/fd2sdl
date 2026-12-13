@@ -139,7 +139,7 @@ def run(game, driver, artifacts):
         target = work / (name + ".bmp")
         # WGC starts after the owned window is visible. Retain the first valid checkpoint.
         deadline = time.monotonic() + 8
-        handoff = size == (960, 600)
+        handoff = size != (800, 540)
         while True:
             try:
                 driver_call(driver, "capture", p, target)
@@ -151,7 +151,7 @@ def run(game, driver, artifacts):
             except RuntimeError as error:
                 transient = ("no visible window", "blank or nearly uniform", "geometry changed")
                 if handoff:
-                    transient += ("window closed during capture",)
+                    transient += ("window closed during capture", "ambiguous visible windows")
                 if p.poll() is not None or time.monotonic() >= deadline or not any(x in str(error) for x in transient):
                     raise
             time.sleep(0.15)
@@ -493,4 +493,6 @@ void main() {
 
 
 if __name__ == "__main__":
+    from fd2_windows_job import owned_job_required
+    owned_job_required()
     run(*(Path(arg).resolve() for arg in sys.argv[1:]))

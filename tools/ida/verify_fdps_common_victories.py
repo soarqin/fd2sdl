@@ -59,9 +59,14 @@ def word(cpu, address):
     return struct.unpack("<I", cpu.mem_read(address, 4))[0]
 
 
+def read_sha256sums(directory):
+    return {name: digest for digest, name in
+            (line.split("  ", 1) for line in (directory / "SHA256SUMS").read_text(encoding="ascii").splitlines())}
+
+
 def check_stage14_rays(image, install, reference, sdl_run=None):
     directory = reference / "stage13-handoff"
-    sums = {name: digest for digest, name in (line.split("  ", 1) for line in (directory / "SHA256SUMS").read_text().splitlines())}
+    sums = read_sha256sums(directory)
     receipt = (directory / "report.json").read_bytes()
     assert sha256(receipt).hexdigest() == sums["report.json"]
     report = json.loads(receipt)
@@ -326,7 +331,7 @@ def check_victory(image, scripts, stage, actors, count, enemies, *, enemies_depa
 
 
 def read_duel_field(directory, exe_digest, stage, fixture_digest, count, flag):
-    sums = {name: digest for digest, name in (line.split("  ", 1) for line in (directory / "SHA256SUMS").read_text().splitlines())}
+    sums = read_sha256sums(directory)
     receipt = (directory / "report.json").read_bytes()
     assert sha256(receipt).hexdigest() == sums["report.json"]
     report = json.loads(receipt)
@@ -888,7 +893,7 @@ def check_stage22_lock(install, fixture, trace):
 def check_late_growth_save(reference, receipt, source, actual, stage, slot):
     directory = reference / f"stage{stage}-handoff"
     name = f"stage{stage + 1}.SAV"
-    checksums = dict(reversed(line.split("  ", 1)) for line in (directory / "SHA256SUMS").read_text("ascii").splitlines())
+    checksums = read_sha256sums(directory)
     native_report = (directory / "report.json").read_bytes()
     assert sha256(native_report).hexdigest() == checksums["report.json"]
     native_receipt = json.loads(native_report)
@@ -1034,7 +1039,7 @@ def check_level_growth(image, install, reference, run, stage):
 
 def stage18_reward_item(reference, actors):
     directory = reference / "stage14-duel-result-reward"
-    sums = {name: digest for digest, name in (line.split("  ", 1) for line in (directory / "SHA256SUMS").read_text().splitlines())}
+    sums = read_sha256sums(directory)
     receipt = (directory / "report.json").read_bytes()
     assert sha256(receipt).hexdigest() == sums["report.json"]
     report = json.loads(receipt)
@@ -1097,11 +1102,11 @@ def add_duel_reinforcements(save, reference, exe_hash):
     count = original_count
     for name, total, side in events:
         folder = reference / name
-        sums = {path: digest for digest, path in (line.split("  ", 1) for line in (folder / "SHA256SUMS").read_text().splitlines())}
+        sums = read_sha256sums(folder)
         receipt = (folder / "report.json").read_bytes()
         assert sha256(receipt).hexdigest() == sums["report.json"]
         report = json.loads(receipt)
-        assert report["passed"] and any(PureWindowsPath(row["path"]).name == "FDPS.EXE" and row["sha256"] == exe_hash
+        assert report["passed"] and any(PureWindowsPath(row["path"]).name.upper() == "FDPS.EXE" and row["sha256"] == exe_hash
                                         for row in report["sources"])
         state = report["states"]["event-after"]
         assert state["stage"] == stage and state["count"] == total
@@ -1210,7 +1215,7 @@ def check_stage22_events(image, reference):
     assert (gate, event) == (0x3b2e0, 0x38950)
     for name in ("stage21-handoff", "stage21-handoff-no-reward"):
         directory = reference / name
-        sums = {n: h for h, n in (line.split("  ", 1) for line in (directory / "SHA256SUMS").read_text().splitlines())}
+        sums = read_sha256sums(directory)
         receipt = (directory / "report.json").read_bytes()
         save = directory / "stage22.SAV"
         assert sha256(receipt).hexdigest() == sums["report.json"]

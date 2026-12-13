@@ -2,8 +2,7 @@
 
 from hashlib import sha256
 
-from fd2_save_checks import decode_save
-from run_original_load import META, STRIDE, UNITS, check_active_load_measurement
+from fd2_save_checks import META, STRIDE, UNITS, check_active_load_measurement, decode_save
 
 
 def validate_save_chain(seed, first, second):
@@ -16,7 +15,7 @@ def validate_save_chain(seed, first, second):
     if any(not actor[5] & 1 and tuple(actor[:2]) in ((5, 14), (4, 14)) for actor in actors):
         raise ValueError("the two measurement cells must be empty")
     chain = []
-    for x, path in zip((6, 5, 4), paths, strict=True):
+    for x, path in zip((6, 5, 4), paths):
         if x != 6:
             measured = decode_save(path)
             check_active_load_measurement(source, measured, [("LEFT", (4 + x*24, 28))])

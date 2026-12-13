@@ -12,6 +12,10 @@ try:
     import PIL
 except ModuleNotFoundError:
     PIL = None
+try:
+    import numpy as np
+except ModuleNotFoundError:
+    np = None
 
 
 @unittest.skipUnless(PIL, "教会原资源判据依赖 Pillow")
@@ -53,8 +57,8 @@ class ServiceEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             restored_state(plain, "unknown", classes)
 
+    @unittest.skipUnless(np is not None, "图块分析测试需要 NumPy")
     def test_lookup_analysis_requires_a_whole_tile_per_side(self):
-        import numpy as np
         from analyze_fd2_item_frames import ground_change
         ground = np.zeros((24, 48), dtype=np.uint8)
         palette = np.array([[0, 0, 0], [1, 2, 3], [4, 5, 6]], dtype=np.uint8)
@@ -198,3 +202,13 @@ class ServiceEvidence(unittest.TestCase):
             frame.unlink()
             with self.assertRaises(ValueError):
                 check_archive(directory)
+
+    def test_church_retry_validates_against_active_subset(self):
+        from verify_fd2_services import CANCEL_CASES, CASES, church_folders
+        ref, sdl = Path("ref"), Path("sdl")
+        cancel_name = next(iter(CANCEL_CASES))
+        normal_name = next(iter(CASES))
+        _, chosen = church_folders(ref, sdl, cancel_name, [f"{cancel_name}-02"], CANCEL_CASES)
+        self.assertEqual(chosen, sdl / f"{cancel_name}-02")
+        with self.assertRaises(ValueError):
+            church_folders(ref, sdl, cancel_name, [f"{normal_name}-02"], CANCEL_CASES)

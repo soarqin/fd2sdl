@@ -33,7 +33,6 @@ sys.path.insert(0,str(ROOT/"tools"))
 import fd2_battle_animation_oracle as oracle
 import run_original_reward as reward
 import fd2_battle_animation_frames as frame_oracle
-import fd2_sfx_oracle as sfx_oracle
 import fd2_battle_animation_sfx as sfx_declaration
 import fd2_core_sfx_gate as core_sfx
 import original_reference
@@ -45,7 +44,7 @@ from run_original_comparison import Capture, archive_entry, normalize, running, 
 from run_original_battle_menu import wait_state, wait_title
 from run_original_end_turn import META, STRIDE, UNITS, RoundOracle, round_assets, round_two_template, check_round_phase_log
 from run_original_load import focused_actor, require_source_unchanged
-from run_original_player import PlayerOracle, exact_tile, screen, sheet_frame
+from run_original_player import exact_tile, screen, sheet_frame
 from run_original_result import selection_probe, selection_state
 from run_original_magic_list import actor_focus_resources
 from run_original_item_list import use_range_probe, measure_inventory_save

@@ -312,7 +312,7 @@ def run(app, driver, artifacts, install, cd1, cd2, fixture, recording, resume_te
             compare_frames(work / (batch + "-series"), report["captures"][batch]["frames"], marks, phases, phase_root, report)
         compare_save(actual, expected, decode_save(fixture), install, report)
         restored = work / "roundtrip.sav"
-        subprocess.run([resume_test, "--copy-active", install, cd1, cd2, reference_save, reference_save, restored], check=True)
+        subprocess.run([resume_test, "--copy-active", install, cd1, cd2, reference_save, reference_save, restored], check=True, timeout=30)
         assert restored.read_bytes() == reference_save.read_bytes()
         report["roundtrip"] = fact(restored)
         restored.unlink()

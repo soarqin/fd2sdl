@@ -9,6 +9,10 @@ try:
     from PIL import Image
 except ModuleNotFoundError:
     Image = None
+try:
+    import numpy as np
+except ModuleNotFoundError:
+    np = None
 
 
 def checksum(data):
@@ -45,8 +49,8 @@ class TurnEvidenceTest(unittest.TestCase):
                 run(None)
         self.assertEqual(released, ["mount"])
 
+    @unittest.skipUnless(np is not None, "音效序列测试需要 NumPy")
     def test_battle_audio_counts_all_prefix_peaks_in_order(self):
-        import numpy as np
         from verify_fd2_battle_recordings import cue_sequence
         rng = np.random.default_rng(9)
         a, b = rng.normal(size=(2, 256))
@@ -68,8 +72,8 @@ class TurnEvidenceTest(unittest.TestCase):
         self.assertFalse(observe(expected[::-1])["complete"])
         self.assertFalse(cue_sequence(np.zeros(2000), samples, expected, 48000)["matches"])
 
+    @unittest.skipUnless(np is not None, "音效序列测试需要 NumPy")
     def test_battle_audio_keeps_ambiguous_nearby_candidates(self):
-        import numpy as np
         from verify_fd2_battle_recordings import cue_sequence
         a, b = np.random.default_rng(29).normal(size=(2, 256))
         result = cue_sequence(a, {"a": a, "b": a + .02 * b}, ["a"], 48000)

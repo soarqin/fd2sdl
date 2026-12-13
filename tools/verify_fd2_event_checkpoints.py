@@ -11,8 +11,7 @@ import subprocess
 import sys
 
 from audit_fd2_checkpoints import ROOT, inventory, load_json, sha
-from fd2_save_checks import decode_save
-from run_original_end_turn import META, STRIDE, UNITS
+from fd2_save_checks import META, STRIDE, UNITS, decode_save
 
 
 def acknowledgements(report):

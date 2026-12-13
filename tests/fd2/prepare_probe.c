@@ -438,5 +438,5 @@ int main(int argc,char **argv) {
     fd2_field_page_destroy(screen->field_page);
     free(screen);
     free(assets);
-    return !count || failed || ferror(stdout);
+    return !count || failed || fflush(stdout) || ferror(stdout);
 }

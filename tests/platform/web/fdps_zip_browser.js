@@ -161,6 +161,7 @@ async page => {
         if (fixtureHash !== activeSave.fixtureSHA256) throw Error("Save fixture SHA-256 mismatch");
 
         activeSaveSHA256 = [];
+        let prior = fixtureHash;
         for (const expected of activeSave.savedSHA256) {
             await start.click();
             await reachTitle();
@@ -176,6 +177,7 @@ async page => {
             await canvas.focus();
             for (const key of [activeSave.cursorKey, "Enter", "Enter", "ArrowLeft", "Enter"]) await press(key);
             await canvas.screenshot({path: `${activeSave.output}/active-save-confirm-${attempt}.png`});
+            if (await persistedFile("FDE.SAV") !== prior) throw Error(`Battle save ${attempt} changed before confirmation`);
             await press("Enter");
             let actual;
             const deadline = Date.now() + 8000;
@@ -189,7 +191,8 @@ async page => {
                 throw Error(`Battle save ${attempt} SHA-256 ${actual}, expected ${expected}`);
             }
             activeSaveSHA256.push(actual);
-            if (activeSaveSHA256.length === 1) await restoreLauncher();
+            prior = actual;
+            if (activeSaveSHA256.length < activeSave.savedSHA256.length) await restoreLauncher();
         }
         if (errors.length) throw Error(errors.join("\n"));
     }

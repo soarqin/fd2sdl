@@ -121,6 +121,8 @@ def launch(game, source, template, save, chain, attempt, work, record):
                 frame(process, wid).save(work / (label + ".png"))
             deadline = time.monotonic() + 6
             while time.monotonic() < deadline and save.stat().st_mtime_ns == stamp:
+                if process.poll() is not None:
+                    raise AssertionError(f"game exited before writing FD2.SAV (rc={process.returncode})")
                 time.sleep(.1)
             record["output_sha256"] = sha(save)
             if record["output_sha256"] != chain[attempt]["sha256"]:

@@ -96,7 +96,7 @@ def main():
     python = [sys.executable, "-B"]
     audit = [*python, ROOT/"tools/fd2_settlement_evidence.py", *route, "--recording", reference]
     # 采集之前先验原版身份、逐页资源、输入、全档与清理记录。旧记录无效时不启动窗口。
-    subprocess.run(audit, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(audit, cwd=ROOT, check=True, stdout=subprocess.DEVNULL, timeout=120)
     root = checked_runs_root(ROOT)
     if args.output:
         work = args.output.resolve()
@@ -115,8 +115,8 @@ def main():
         env["FD2SDL_WGC_TRACE_DUPLICATES"] = "1"
     subprocess.run([*python, Path(__file__).with_name("fd2_settlement_window.py"),
                     "--driver", args.driver.resolve(strict=True), "--game", game, *route,
-                    "--output", work], cwd=ROOT, check=True, env=env)
-    result = subprocess.run([*audit, "--candidate", work, "--game", game], cwd=ROOT, capture_output=True)
+                    "--output", work], cwd=ROOT, check=True, env=env, timeout=1020)
+    result = subprocess.run([*audit, "--candidate", work, "--game", game], cwd=ROOT, capture_output=True, timeout=180)
     if result.returncode not in (0, 1) or result.stderr or not result.stdout:
         raise RuntimeError(result.stderr.decode(errors="replace") or "missing stage comparison")
     pair = json.loads(result.stdout)

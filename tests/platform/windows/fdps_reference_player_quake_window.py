@@ -183,7 +183,8 @@ def run(app, driver, artifacts, install, cd1, cd2, recording):
                 if name == "flash" and spell == 11:
                     film = report["matches"]["film"] = match_film(recording, native, folder, after)
                     film_kept = {m["candidate"] for m in film["windows"] + film["blended_ground"]}
-                    match = match_recorded_frame(folder, after, refs, recording)
+                    match = match_recorded_frame(folder, after, refs, recording, finished=True)
+                    assert match, (name, folder)
                 color = None
                 keep = None
                 if trigger is not None:

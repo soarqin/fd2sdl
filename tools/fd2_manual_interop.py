@@ -1,10 +1,8 @@
 """四个手工槽的标题与酒店交叉读回。只在第一步组合有配对回执的准备档。"""
 from pathlib import Path
 
-from fd2_opening_evidence import sha
-from fd2_save_checks import decode_save
-from fd2_stage_settlement import checked_session
-from fd2_transition_oracle import ROSTER_SIZE, SLOT_BASE, SLOT_STRIDE, write_manual_slot
+from audit_fd2_checkpoints import checked_session, sha
+from fd2_save_checks import ROSTER_SIZE, SLOT_BASE, SLOT_STRIDE, decode_save, write_manual_slot
 from original_reference import load_json
 
 
@@ -24,7 +22,9 @@ def seed(pairs, kind):
     """首档使用另一端的实测字节。保留首档活动区、槽 1 和每槽未写尾部。"""
     source = "original" if kind == "sdl" else "sdl"
     identities, files = [], []
-    for path, stage in zip(pairs, (4, 5, 11), strict=True):
+    if len(pairs) != 3:
+        raise ValueError("need three paired hotel saves for stages 4, 5 and 11")
+    for path, stage in zip(pairs, (4, 5, 11)):
         pair = load_json(path)
         if not pair["same_result"] or pair["original"]["save_sha256"] != pair["sdl"]["save_sha256"]:
             raise ValueError("need two identical hotel saves")

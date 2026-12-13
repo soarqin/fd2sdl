@@ -44,7 +44,7 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def source_paths(root):
+def source_paths(root, binaries=()):
     files = set()
     for p in (root / "src").rglob("*"):
         parts = p.relative_to(root / "src").parts
@@ -52,7 +52,15 @@ def source_paths(root):
                 not any(part == "tests" or part.startswith("build") or part in ("Debug", "Release", "_deps", "CMakeFiles") for part in parts)):
             files.add(p.resolve())
     files.update(p.resolve() for p in (root / "data/static/fd2").rglob("*.json"))
-    files.update(p.resolve() for p in (root / "build/windows/generated/fd2/static_data").glob("*.inc"))
+    inc_dirs = {root / "build/windows/generated/fd2/static_data"}
+    for binary in binaries:
+        for parent in Path(binary).resolve().parents:
+            candidate = parent / "generated/fd2/static_data"
+            if candidate.is_dir():
+                inc_dirs.add(candidate)
+                break
+    for inc_dir in inc_dirs:
+        files.update(p.resolve() for p in inc_dir.glob("*.inc"))
     return files
 
 
@@ -63,7 +71,7 @@ def fingerprint(original):
 
 def freeze(root, original, binaries):
     files = set(binaries)
-    sources = source_paths(root)
+    sources = source_paths(root, binaries)
     files.update(sources)
     # 本轮真实import闭包；延迟用到的wait_log也在顶层加载，随后不另import新测试模块。
     for module in tuple(sys.modules.values()):

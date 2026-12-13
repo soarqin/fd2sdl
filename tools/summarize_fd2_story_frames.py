@@ -5,8 +5,7 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 
-from fd2_opening_evidence import sha
-from fd2_stage_settlement import checked_session
+from audit_fd2_checkpoints import checked_session, sha
 from original_reference import load_json
 
 
@@ -62,8 +61,11 @@ def summarize(pairs, reports):
         diff = [r for r in frames["different"] if r["name"].startswith(("story-", "entry-wait-"))]
         if not diff:
             continue
-        entry = diff[0]["name"].startswith("entry-wait-")
-        prefix = "entry-wait-" if entry else "story-"
+        prefixes = {"entry-wait-" if r["name"].startswith("entry-wait-") else "story-" for r in diff}
+        if len(prefixes) != 1:
+            raise ValueError("mixed story and entry-wait prefixes in one pair")
+        prefix = next(iter(prefixes))
+        entry = prefix == "entry-wait-"
         pts = [p for p in session["checkpoints"] if p["name"].startswith(prefix) and "-wgc-retry-" not in p["name"]]
         lookup = {p["name"]: p for p in pts}
         raw = {r["name"]: (r["pixels"], lookup[r["name"]]["stage"], lookup[r["name"]]["fragment"]) for r in diff}

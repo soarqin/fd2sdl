@@ -63,6 +63,7 @@ def capture_series(controls, name, record, *, size, interval_ms=16, max_ms=8000,
     helper = OwnedHelper(controls.driver,
                          [controls.driver, "capture-series", controls.process.pid, series, max_ms, interval_ms, frame_limit],
                          controls.artifacts, name + "-capture", record, max_ms=max_ms)
+    body_failed = False
     try:
         child = helper.start()
         ready = wait_ready(series / "ready.json", child, controls.process)
@@ -70,12 +71,21 @@ def capture_series(controls, name, record, *, size, interval_ms=16, max_ms=8000,
         assert ready["pid"] == controls.process.pid and ready["hwnd"]
         assert (ready["client_width"], ready["client_height"]) == size
         yield series
+    except BaseException:
+        body_failed = True
+        raise
     finally:
         try:
             if series.is_dir():
                 (series / "stop").write_text("stop\n", encoding="utf-8")
         finally:
-            summary = helper.finish()
+            try:
+                summary = helper.finish()
+            except Exception as exc:
+                if body_failed:
+                    record["cleanup_error"] = repr(exc)
+                else:
+                    raise
 
     assert summary["ok"] and summary["stop_reason"] == "stop" and summary["backend"] == "WGC-HWND-session", summary
     assert summary["pid"] == ready["pid"] and summary["hwnd"] == ready["hwnd"]
@@ -135,6 +145,7 @@ def wait_for_strike_palette(folder, reference, samples, input_trace, *, next_col
     clock_offset = ticks() - round(time.monotonic() * 1000)
     posted = [entry["delivery"]["down_tick_ms"] - round(entry["time"] * 1000) - clock_offset
               for entry in input_trace[-8:] if "delivery" in entry]
+    assert posted, "No delivered keys in recent input trace"
     dispatch_ms = max(0, median(posted))
     deadline = time.monotonic() + 7
     previous = None

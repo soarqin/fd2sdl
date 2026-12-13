@@ -7,13 +7,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/"tools"))
-try:
-    import PIL
-except ModuleNotFoundError:
-    PIL = None
 
 
-@unittest.skipUnless(PIL, "原版回执解析需要 Pillow")
 class Checkpoints(unittest.TestCase):
     def folder(self):
         out = ROOT/"build/test-artifacts/runs"

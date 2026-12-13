@@ -8,14 +8,13 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
-from fd2_g2_battle_oracle import crypt
+from fd2_save_checks import crypt
 try:
     import PIL
 except ModuleNotFoundError:
     PIL = None
 
 
-@unittest.skipUnless(PIL, "实窗读回判据依赖 Pillow")
 class PlatformSave(unittest.TestCase):
     def setUp(self):
         from fd2_platform_save import validate_save_chain
@@ -76,6 +75,7 @@ class PlatformSave(unittest.TestCase):
               patch.object(runner, "launch", side_effect=launch)):
             return runner.run(self.files[0], self.files[1], self.files, work)
 
+    @unittest.skipUnless(PIL is not None, "Windows 窗口存档脚本依赖 Pillow")
     def test_windows_same_file_across_launches(self):
         work = self.files[0].parent.resolve() / "run"
         calls = []
@@ -99,6 +99,7 @@ class PlatformSave(unittest.TestCase):
             self.run_windows_sequence(launch, work)
         self.assertEqual(calls, [6, 5])
 
+    @unittest.skipUnless(PIL is not None, "Windows 窗口存档脚本依赖 Pillow")
     def test_windows_missing_write_stops_before_next_launch(self):
         work = self.files[0].parent.resolve() / "run"
         # 回执声称成功，实际没有写盘。
@@ -110,3 +111,14 @@ class PlatformSave(unittest.TestCase):
         report = json.loads((work / "active-save.json").read_bytes())
         self.assertFalse(report["passed"])
         self.assertEqual(len(report["attempts"]), 1)
+
+    def test_pure_logic_tools_import_without_pillow(self):
+        import subprocess
+        code = (
+            "import sys; sys.modules['PIL'] = None; "
+            "sys.path.insert(0, 'tools'); "
+            "import audit_fd2_checkpoints, audit_fd2_event_series, audit_fd2_flow_trace, "
+            "fd2_manual_interop, fd2_platform_save, summarize_fd2_story_frames"
+        )
+        subprocess.run([sys.executable, "-B", "-c", code],
+                       cwd=Path(__file__).resolve().parents[2], check=True)

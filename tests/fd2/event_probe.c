@@ -889,7 +889,7 @@ int main(int argc, char **argv) {
         int status = entry_branches(&other);
         if (status) fprintf(stderr, "Entry branch check failed\n");
         fd2_archive_close(&other);
-        return status || ferror(stdout);
+        return status || fflush(stdout) || ferror(stdout);
     }
     int scan = argc == 2 && !strcmp(argv[1], "--cells");
     int schedule = argc == 2 && !strcmp(argv[1], "--turns");

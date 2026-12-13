@@ -715,12 +715,13 @@ def run(case, app, driver, artifacts, install, cd1, cd2, recording):
         finished = True
     finally:
         try:
-            for name, folder, record, after, match, expected, phases in captured:
-                paths = [folder / match["file"]] if match else [
-                    folder / row["file"] for row in record["frames"] if row["arrival_tick_ms"] >= after]
-                compare_checkpoint(name, frames[name], expected, work / f"{name}.png", paths, report)
-                if phases:
-                    report["checkpoints"][-1]["phase"] = phases
+            if finished:
+                for name, folder, record, after, match, expected, phases in captured:
+                    paths = [folder / match["file"]] if match else [
+                        folder / row["file"] for row in record["frames"] if row["arrival_tick_ms"] >= after]
+                    compare_checkpoint(name, frames[name], expected, work / f"{name}.png", paths, report)
+                    if phases:
+                        report["checkpoints"][-1]["phase"] = phases
         finally:
             for name, record in report["series"].items():
                 folder = work / f"{name}-series"

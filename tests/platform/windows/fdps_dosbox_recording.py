@@ -228,13 +228,17 @@ exit
         duplicate = True
         raise
     finally:
+        cleanup_errors = []
         for scratch in (game, media):
-            assert scratch.resolve(strict=True).parent == work
-            for path in scratch.iterdir():
-                assert path.resolve(strict=True).parent == scratch and path.is_file()
-                path.unlink()
-            scratch.rmdir()
-        if duplicate or (report["passed"] and output.is_dir()):
+            try:
+                if scratch.exists():
+                    assert scratch.resolve(strict=True).parent == work
+                    shutil.rmtree(scratch)
+            except Exception as exc:
+                cleanup_errors.append(f"{scratch.name}: {exc!r}")
+        if cleanup_errors:
+            report["cleanup_errors"] = cleanup_errors
+        if duplicate or (report["passed"] and output.is_dir() and not cleanup_errors):
             assert work.resolve(strict=True).parent == runs
             shutil.rmtree(work)
         else:

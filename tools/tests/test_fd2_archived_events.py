@@ -12,6 +12,10 @@ try:
     import PIL
 except ModuleNotFoundError:
     PIL = None
+try:
+    import numpy as np
+except ModuleNotFoundError:
+    np = None
 
 
 @unittest.skipUnless(PIL, "原版回执解析需要 Pillow")
@@ -26,8 +30,8 @@ class ArchivedEvents(unittest.TestCase):
             with self.assertRaises(ValueError):
                 excerpt_steps(damaged, "credits")
 
+    @unittest.skipUnless(np is not None, "音频相关度测试需要 NumPy")
     def test_music_ranking_preserves_order_and_rejects_truncated_windows(self):
-        import numpy as np
         from verify_fd2_settlement_music import rank
         target = np.eye(12, dtype=np.float32)
         alternate = target[::-1]

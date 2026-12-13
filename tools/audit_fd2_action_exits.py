@@ -7,8 +7,7 @@ from pathlib import Path
 
 from audit_fd2_checkpoints import ROOT, load_json, sha
 from audit_fd2_flow_trace import inventory
-from fd2_save_checks import decode_save
-from run_original_end_turn import META, STRIDE, UNITS
+from fd2_save_checks import META, STRIDE, UNITS, decode_save
 
 EVENTS = 0x30a3
 

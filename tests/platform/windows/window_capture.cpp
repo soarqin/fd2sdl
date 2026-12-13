@@ -252,7 +252,7 @@ void series_check(bool condition, const char *message) {
 }
 void series_limits(unsigned long max_ms, unsigned long interval_ms) {
     series_check(max_ms>=1 && max_ms<=120000 && interval_ms>=1 && interval_ms<=120000,
-                 "MAX_MS and INTERVAL_MS must be1..120000");
+                 "MAX_MS and INTERVAL_MS must be 1..120000");
 }
 std::wstring series_lower(std::wstring value) {
     for (auto &c:value) c=static_cast<wchar_t>(towlower(c));

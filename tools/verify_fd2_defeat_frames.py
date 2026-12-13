@@ -58,7 +58,7 @@ def live_defeat_sample(series, lines, index, predicate):
         if base["index"] != index - 1:
             continue
         path = folder / row["file"]
-        if path.resolve(strict=True) != path:
+        if path.resolve(strict=True) != folder.resolve(strict=True) / row["file"]:
             raise ValueError("unexpected sample path")
         frame, size = logical_frame(path)
         if size != [row["client_width"], row["client_height"]]:
@@ -79,7 +79,7 @@ def verified_defeat_sample(series, frames, summary, source):
         raise ValueError("unknown sample")
     base, row = pairs[index]
     path = folder / row["file"]
-    if (base["index"] + 1 >= len(frames) or path.resolve(strict=True) != path or
+    if (base["index"] + 1 >= len(frames) or path.resolve(strict=True) != folder.resolve(strict=True) / row["file"] or
             source != dict(row, path=str(path), sha256=sha(path))):
         raise ValueError("unconfirmed defeat sample")
     _, size = logical_frame(path)

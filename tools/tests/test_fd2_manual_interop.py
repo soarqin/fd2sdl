@@ -3,12 +3,14 @@ from pathlib import Path
 import sys
 import unittest
 
-from PIL import Image
+try:
+    from PIL import Image
+except ModuleNotFoundError:
+    Image = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]/"tools"))
 from fd2_manual_interop import project, read_slot, route
-from fd2_transition_oracle import FILE_SIZE, ROSTER_SIZE, SLOT_BASE, SLOT_STRIDE, write_manual_slot
-from verify_fd2_manual_interop import blink_frames
+from fd2_save_checks import FILE_SIZE, ROSTER_SIZE, SLOT_BASE, SLOT_STRIDE, write_manual_slot
 
 
 class ManualInteropTest(unittest.TestCase):
@@ -53,7 +55,9 @@ class ManualInteropTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             project(bytes(changed), 0)
 
+    @unittest.skipUnless(Image is not None, "眨眼画面比对需要 Pillow")
     def test_blink_needs_both_exact_faces_and_unchanged_surroundings(self):
+        from verify_fd2_manual_interop import blink_frames
         a, b = (Image.new("RGB", (80, 80), color) for color in ("black", "white"))
         template = dict(portrait_position=(10, 10), portraits=(a, b))
         left = Image.new("RGB", (320, 200))

@@ -91,7 +91,7 @@ static int counter_gates(void) {
     if (sizeof(units[0]) != 80) return 1;
     for (;;) {
         size_t size = fread(units, 1, sizeof(units), stdin);
-        if (!size) return !count || ferror(stdin) || !feof(stdin);
+        if (!size) return !count || ferror(stdin) || !feof(stdin) || fflush(stdout) || ferror(stdout);
         if (size != sizeof(units)) return 1;
         int available = fd2_field_attack_counterattack_is_available(&units[1], &units[0]);
         if ((available != 0 && available != 1) || putchar(available) == EOF) return 1;

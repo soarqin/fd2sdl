@@ -23,15 +23,11 @@ import time
 from fd2_windows_job import wait_log
 from PIL import Image
 
-from fd2_save_checks import check_roster_count, decode_save
+from fd2_save_checks import META, STRIDE, UNITS, check_roster_count, decode_save
 from run_original_comparison import Capture, archive_entry, decode_image, hashes, running, title_templates
 from run_original_battle_menu import (MENU_OFFSETS, Oracle, match_indexed,
                                       resource_templates,
                                       wait_state, wait_title)
-
-META = 0x30c3
-UNITS = 0x12a3
-STRIDE = 0x50
 
 
 def decode_lmi(data):
@@ -346,12 +342,12 @@ def exercise(capture, kind, assets, initial_focus, titles, banner, save, log, re
     capture.key("ENTER")
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
-        if save.read_bytes() != previous:
-            try:
+        try:
+            if save.read_bytes() != previous:
                 saved = decode_save(save)
                 break
-            except AssertionError:
-                pass  # 原版fopen(wb)至fclose期间可能暂时读到未写完的文件。
+        except (AssertionError, OSError):
+            pass  # 原版fopen(wb)至fclose期间可能暂时读到未写完或加锁的文件。
         time.sleep(0.05)
     else:
         raise TimeoutError("Save did not produce a new complete checksum-valid snapshot")

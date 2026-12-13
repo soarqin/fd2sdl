@@ -1,5 +1,4 @@
 """同一份原版手工槽依次在武器店、隐藏商店换装，再到酒馆写盘。"""
-from pathlib import Path
 from struct import pack_into, unpack_from
 
 from fd2_save_checks import decode_save

@@ -279,7 +279,10 @@ def compare_endpoints(cases, output, prepared):
     for name, first in records[0].items():
         second = records[1][name]
         if first["kind"] != second["kind"]: raise AssertionError("B5检查点资源类别不同：" + name)
-        frames = [Image.open(output / case["kind"] / (name + ".png")).convert("RGB") for case in cases]
+        frames = []
+        for case in cases:
+            with Image.open(output / case["kind"] / (name + ".png")) as image:
+                frames.append(image.convert("RGB"))
         kind, areas = first["kind"], []
         if kind == "manual_slot_picker": areas = [((5,112),(310,86),None)]
         elif kind == "town_selector":

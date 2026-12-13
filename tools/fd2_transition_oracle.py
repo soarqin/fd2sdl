@@ -23,13 +23,8 @@ from run_original_comparison import archive_entry, decode_image
 from run_original_end_turn import META, STRIDE, decode_lmi
 from run_original_player import sheet_frame, exact_tile
 from run_original_battle_menu import match_indexed
-from fd2_save_checks import decode_save
-
-FILE_SIZE = 0x59cb
-SLOT_BASE, SLOT_STRIDE, ROSTER_SIZE = 0x312b, 0xa28, 0xa00
-NO_TOWN = frozenset((22, 23, 24, 27, 28, 29))
-TOWN_CITIES = {1: 0, 2: 2, 3: 0, 4: 0, 5: 2, 6: 2, 7: 0, 8: 0, 9: 2, 10: 2,
-               11: 1, 12: 1, 13: 1, 14: 1, 15: 1, 16: 1, 17: 1, 18: 2, 19: 1, 20: 1, 21: 1, 25: 0, 26: 0}
+from fd2_save_checks import (FILE_SIZE, NO_TOWN, ROSTER_SIZE, SLOT_BASE, SLOT_STRIDE,
+                             TOWN_CITIES, decode_save, write_manual_slot)
 
 
 class EntrySpec(NamedTuple):
@@ -99,23 +94,6 @@ def _checksum(data):
     result = bytearray(data)
     result[-4:] = sum(result[:-4]).to_bytes(4, "little")
     return bytes(result)
-
-
-def write_manual_slot(source, state, index):
-    """2968d只写整0xa00和meta0..9；slot3的checksum交叠另统一计算。"""
-    if (len(source) != FILE_SIZE or
-            sum(source[:-4]) != int.from_bytes(source[-4:], "little") or
-            not 0 <= index < 4 or state["stage"] not in (*TOWN_CITIES, *NO_TOWN) or
-            not 0 < state["count"] <= 32 or len(state["roster"]) != ROSTER_SIZE or
-            len(state["options"]) != 4 or not 0 <= state["resource"] <= 0xffffffff):
-        raise ValueError("B5手工slot模型参数非法或尚未支持该stage")
-    changed = bytearray(source)
-    start = SLOT_BASE + SLOT_STRIDE * index
-    changed[start:start + ROSTER_SIZE] = state["roster"]
-    changed[start + ROSTER_SIZE:start + ROSTER_SIZE + 10] = (
-        bytes((state["stage"], state["count"])) +
-        struct.pack("<I", state["resource"]) + bytes(state["options"]))
-    return _checksum(changed)
 
 
 def derive_prepare_fixture(original):

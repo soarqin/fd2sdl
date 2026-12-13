@@ -18,7 +18,7 @@ from run_g2_battle_check import series
 from run_g4_detail_check import series_checkpoint
 from run_original_battle_menu import save_checkpoint, wait_state
 from run_original_comparison import hashes
-from run_original_end_turn import META, RoundOracle
+from run_original_end_turn import META
 from run_original_load import check_active_load_measurement, require_source_unchanged, wait_measured_save
 from run_original_opening import save_at_cursor
 from run_original_result import result_templates

@@ -2,7 +2,6 @@
 from hashlib import sha256
 from pathlib import Path
 import shutil
-import sys
 import tempfile
 import time
 

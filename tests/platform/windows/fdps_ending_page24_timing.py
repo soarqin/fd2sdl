@@ -119,6 +119,7 @@ def turn_at_page24_phase(controls, log, page):
     origin = stamp - tick * FIELD_TICK_NS
     epoch = counter * 10**9 // frequency - stamp
     while True:
+        assert controls.process.poll() is None, f"fdpssdl exited before page {page} turn (rc={controls.process.returncode})"
         def earliest():
             return time.perf_counter_ns() - epoch + 60_000_000
         plan = plan_page24(origin, page, draws[-1], len(draws), earliest)

@@ -6,8 +6,7 @@ from pathlib import Path
 import re
 from statistics import median
 
-from fd2_opening_evidence import sha
-from fd2_stage_settlement import checked_session
+from audit_fd2_checkpoints import checked_session, sha
 from original_reference import load_json
 
 

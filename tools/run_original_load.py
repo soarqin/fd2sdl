@@ -22,11 +22,13 @@ import sys
 import time
 from types import SimpleNamespace
 
-from fd2_save_checks import check_roster_count, decode_save
+from fd2_save_checks import (META, STRIDE, UNITS, active_load_cache_classes,
+                             check_active_load_measurement, check_load_measurement,
+                             check_roster_count, decode_save, measuring_focus)
 from fd2_windows_job import wait_log
 from run_original_comparison import Capture, archive_entry, hashes, running, title_templates
 from run_original_battle_menu import match_indexed, wait_state, wait_title
-from run_original_end_turn import (META, STRIDE, UNITS, RoundOracle, browse_anywhere,
+from run_original_end_turn import (RoundOracle, browse_anywhere,
                                    check_round_phase_log, empty_focus_navigation,
                                    round_assets, round_two_template, validate_initial)
 
@@ -36,75 +38,6 @@ def require_source_unchanged(save, source, source_mtime):
         raise AssertionError(f"END/cancel/Load unexpectedly changed source save before measurement: {save}")
     if save.stat().st_mtime_ns != source_mtime:
         raise AssertionError(f"END/cancel/Load rewrote source save mtime before measurement: {save}")
-
-
-def measuring_focus(source, steps):
-    if not steps:
-        return source[META + 5:META + 9]
-    sx, sy = steps[-1][1]
-    if (sx - 4) % 24 or (sy - 4) % 24:
-        raise ValueError("measurement navigation is not aligned to the viewport cells")
-    rx, ry = (sx - 4) // 24, (sy - 4) // 24
-    return bytes((source[META + 3] + rx, source[META + 4] + ry, rx, ry))
-
-
-def check_load_measurement(source, measured, steps):
-    """历史共用finite-Save门；活动Load须再用check_active_load_measurement。"""
-    for data in (source, measured):
-        if len(data) != 0x59cb or sum(data[:-4]) != int.from_bytes(data[-4:], "little"):
-            raise AssertionError("Load measurement save size/checksum invalid")
-    count = source[META + 1]
-    roster_count = check_roster_count(source)
-    expected = bytearray(source)
-    expected[META + 5:META + 9] = measuring_focus(source, steps)
-    cache_changes = []
-    for index in range(count):
-        position = UNITS + index * STRIDE + 2
-        expected[position] = measured[position]
-        if source[position] != measured[position]:
-            cache_changes.append({"actor": index, "source": source[position], "measured": measured[position]})
-    mismatches = [position for position in range(len(source) - 4) if expected[position] != measured[position]]
-    if mismatches:
-        first = ", ".join(f"{position:#x}" for position in mismatches[:12])
-        raise AssertionError(f"Load did not restore source A outside the declared cache/navigation fields: {first}")
-    return {"turn": measured[META], "stage": measured[META + 2],
-            "active_count": count, "roster_count": roster_count,
-            "resource_and_options": list(measured[META + 10:META + 18]),
-            "source_camera_focus": list(source[META + 3:META + 9]),
-            "measurement_camera_focus": list(measured[META + 3:META + 9]),
-            "cell_state": list(measured[0x30a3:META]),
-            "raw_roster_sha256": hashlib.sha256(measured[0x8a3:UNITS]).hexdigest(),
-            "cache_class_changes_excluded": cache_changes,
-            "source_equal_except_declared_cache_and_measuring_focus": True}
-
-
-def active_load_cache_classes(source):
-    """原10010清cache后按raw次序调用11019；只读来源+7身份。"""
-    if len(source) != 0x59cb or source[META + 1] > 0x1e00 // STRIDE:
-        raise AssertionError("active Load source exceeds the 96-record disk area")
-    ids, classes = [], []
-    for raw in range(source[META + 1]):
-        identity = source[UNITS + raw * STRIDE + 7]
-        if identity not in ids:
-            ids.append(identity)
-        classes.append(ids.index(identity))
-    return tuple(classes)
-
-
-def check_active_load_measurement(source, measured, steps):
-    """原10010@1035c/1037c/10391：清cache后遍历全部raw，以+7身份重建+2。
-
-    11019按首次ID返回class，hidden也参与。期望仅从来源A和原算法生成，
-    不接受measured值作为expected，不把source中旧class强制保留。
-    """
-    classes = active_load_cache_classes(source)
-    report = check_load_measurement(source, measured, steps)
-    for raw, expected in enumerate(classes):
-        if measured[UNITS + raw * STRIDE + 2] != expected:
-            raise AssertionError(f"active Load raw{raw} cache class differs from original10010: expected {expected}")
-    report["cache_class_rewrites_verified"] = report.pop("cache_class_changes_excluded")
-    report["cache_classes_original_10010_verified"] = True
-    return report
 
 
 def restored_source(frame, oracle):
@@ -176,11 +109,11 @@ def wait_measured_save(save, previous, previous_mtime, timeout=15):
         if previous is None and not save.exists():
             time.sleep(0.05)
             continue
-        if save.read_bytes() != previous or save.stat().st_mtime_ns != previous_mtime:
-            try:
+        try:
+            if save.read_bytes() != previous or save.stat().st_mtime_ns != previous_mtime:
                 return decode_save(save)
-            except AssertionError:
-                pass  # 原版writer关闭文件前可能短暂不完整。
+        except (AssertionError, OSError):
+            pass  # 原版writer关闭文件前可能短暂不完整或加锁。
         time.sleep(0.05)
     raise TimeoutError("explicit measurement Save did not finish with a valid checksum")
 

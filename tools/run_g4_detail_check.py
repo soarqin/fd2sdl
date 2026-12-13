@@ -31,7 +31,7 @@ from run_g4_runtime_check import encode
 from fd2_save_checks import decode_save
 from run_original_battle_animation import OwnedHelper, owned_job_required, wait_ready, series_index, latest_series_frame
 from run_original_battle_menu import wait_state, wait_title
-from run_original_comparison import Capture, archive_entry, normalize, running, title_templates
+from run_original_comparison import Capture, normalize, running, title_templates
 from run_original_end_turn import META, UNITS, STRIDE, RoundOracle, round_assets, decode_lmi
 from run_original_load import focused_actor, check_load_measurement, require_source_unchanged, wait_measured_save
 from run_original_magic_list import actor_focus_resources, detail_close_terrain

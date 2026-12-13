@@ -1,5 +1,7 @@
 /* 仅对执行中的关卡、事件、准备分支记一次所选出口。排除预检枚举。 */
+#include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include "static_data.h"
 #undef fd2_static_flow_edge
 

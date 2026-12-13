@@ -12,12 +12,11 @@ import struct
 import subprocess
 
 from audit_fd2_checkpoints import ROOT, sha
-from fd2_original_cpu import checked_image, with_stack_check_stub
+from fd2_original_cpu import STACK, STOP, checked_image, with_stack_check_stub
 from run_original_comparison import archive_entry
 
 PENDING = 0x51a8f
 SENTINEL = 0x12345678
-STACK, STOP = 0x88000, 0x81000
 
 
 def load_map(cpu, grid, meta, attrs):

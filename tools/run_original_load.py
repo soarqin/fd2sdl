@@ -173,6 +173,9 @@ def focused_actor(frame, assets, actor):
 def wait_measured_save(save, previous, previous_mtime, timeout=15):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        if previous is None and not save.exists():
+            time.sleep(0.05)
+            continue
         if save.read_bytes() != previous or save.stat().st_mtime_ns != previous_mtime:
             try:
                 return decode_save(save)

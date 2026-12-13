@@ -25,6 +25,16 @@ from run_original_end_turn import META, UNITS, STRIDE, RoundOracle, browse_anywh
 from run_original_load import require_source_unchanged
 from fd2_movement_oracle import movement_profile
 
+def sprite_cursor(assets, sprite, *, below):
+    """选择框先画，原格或下格角色精灵随后叠加。"""
+    height, cursor_y, sprite_y = (42, 0, 18) if below else (30, 6, 0)
+    image = Image.new("P", (24, height), 0)
+    image.putpalette(assets["palette"])
+    for part, y in ((assets["cursor"], cursor_y), (sprite, sprite_y)):
+        image.paste(part, (0, y), part.point(lambda value: 255 if value else 0, mode="L"))
+    return image
+
+
 def cursor_assets(icon_path, source, assets, *, raw_actor=None):
     """仅当前源actor身份的真实FDICON帧；未知/遮挡不猜测，找不到就失败。"""
     data = icon_path.read_bytes()
@@ -49,12 +59,8 @@ def cursor_assets(icon_path, source, assets, *, raw_actor=None):
             sprite.putpalette(assets["palette"])
             sprites.append(sprite)
             # 当前格actor上移6px；下一格actor可能遮住空格cursor底缘。
-            for height, cursor_y, sprite_y, offset in ((30, 6, 0, -6), (42, 0, 18, 0)):
-                image = Image.new("P", (24, height), 0)
-                image.putpalette(assets["palette"])
-                for part, y in ((assets["cursor"], cursor_y), (sprite, sprite_y)):
-                    image.paste(part, (0, y), part.point(lambda value: 255 if value else 0, mode="L"))
-                composites.append((image, offset))
+            composites.append((sprite_cursor(assets, sprite, below=False), -6))
+            composites.append((sprite_cursor(assets, sprite, below=True), 0))
     return sprites, composites
 
 
@@ -97,8 +103,10 @@ def visual_focus(frame, assets, composites):
 DIRECTIONS = (("LEFT", -1, 0), ("RIGHT", 1, 0), ("UP", 0, -1), ("DOWN", 0, 1))
 
 
-def sheet_frame(sheet, index, *, lmi=False):
+def sheet_frame(sheet, index, *, lmi=False, alternating_gaps=None):
     if lmi:
+        if alternating_gaps is not None:
+            raise ValueError("地形间隔记录只适用于 24×24 图块")
         if sheet[:4] != b"LMI1":
             raise ValueError("LMI目录无效")
         count, base = struct.unpack_from("<H", sheet, 4)[0], 6
@@ -113,7 +121,8 @@ def sheet_frame(sheet, index, *, lmi=False):
     end = struct.unpack_from("<I", sheet, base + (index + 1) * 4)[0] if index + 1 < count else len(sheet)
     if not base + count * 4 <= start < end <= len(sheet):
         raise ValueError("资源帧长度无效")
-    return decode_lmi(sheet[start:end]) if lmi else decode_image(struct.pack("<HH", 24, 24) + sheet[start:end])
+    return decode_lmi(sheet[start:end]) if lmi else decode_image(
+        struct.pack("<HH", 24, 24) + sheet[start:end], alternating_gaps=alternating_gaps)
 
 
 def screen(source, world):

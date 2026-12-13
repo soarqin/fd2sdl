@@ -1167,6 +1167,52 @@ static int test_import_preserves_result_latch_and_original_query(void) {
     return 0;
 }
 
+/* 查询时记录不足属于 SDL 的防御路径，不把空表或缺槽的构造档交给原版。
+ * 下限是对应关卡访问的最大槽号加一。第 18 关从第 7 回合起才检查槽 64。 */
+static int test_result_count_guards(void) {
+    static const struct { unsigned stage, turn, minimum; } cases[] = {
+        {1,7,11}, {9,7,52}, {11,7,15}, {14,7,65}, {15,7,66}, {17,7,53},
+        {18,6,1}, {18,7,65}, {20,7,18}, {21,7,2}, {22,7,19}, {24,7,17},
+        {25,7,3}, {26,7,2}, {27,7,2}
+    };
+    static fd2_field_game game, before;
+    memset(&game, 0, sizeof(game));
+    game.ready = 1;
+    game.battle_result = FD2_FIELD_BATTLE_ONGOING;
+    game.units.items[0].side = 2;
+    for (size_t i = 0; i < sizeof(cases)/sizeof(cases[0]); i++) {
+        game.stage = cases[i].stage;
+        game.turn_number = cases[i].turn;
+        for (unsigned shortfall = 0; shortfall <= 1; shortfall++) {
+            game.units.count = cases[i].minimum - shortfall;
+            memcpy(&before, &game, sizeof(game));
+            fd2_field_battle_result result = (fd2_field_battle_result)99;
+            int status = fd2_field_game_battle_result_query(&game, &result);
+            CHECK(!memcmp(&game, &before, sizeof(game)));
+            if (!shortfall) {
+                CHECK(status == 0 && result >= FD2_FIELD_BATTLE_ONGOING && result <= FD2_FIELD_BATTLE_DEFEAT);
+            } else if (game.stage == 1) {
+                CHECK(status == 0 && result == FD2_FIELD_BATTLE_DEFEAT);
+            } else {
+                CHECK(status == -1 && result == (fd2_field_battle_result)99);
+            }
+        }
+    }
+    /* 内部备用图按存活阵营判定，不占用正式的三十个关卡编号。 */
+    game.units.count = 2;
+    for (unsigned mask = 0; mask < 4; mask++) {
+        game.units.items[0].hp = mask & 1;
+        game.units.items[1].hp = (mask >> 1) & 1;
+        memcpy(&before, &game, sizeof(game));
+        fd2_field_battle_result result = (fd2_field_battle_result)99;
+        CHECK(fd2_field_game_result_query_flow(&game, "stage.result.default", &result) == 0);
+        CHECK(result == (!(mask & 1) ? FD2_FIELD_BATTLE_DEFEAT :
+                         (mask & 2) ? FD2_FIELD_BATTLE_ONGOING : FD2_FIELD_BATTLE_VICTORY));
+        CHECK(!memcmp(&game, &before, sizeof(game)));
+    }
+    return 0;
+}
+
 static int test_original_start_roster_and_recruit_transaction(void) {
     fd2_archive fdother = {0};
     CHECK(fd2_archive_open(&fdother, "original_game/FDOTHER.DAT") == 0);
@@ -1729,7 +1775,157 @@ static int test_detail_busy_preserves_outputs_and_files(void) {
     return 0;
 }
 
-int main(void) {
+/* 0x10010 恢复活动档。对活跃战场同时核预检、正式读档和失败后的可变地图。
+ * 伪造字段在独立 0x4df09/0x4df28 校验和及加密之前修改，不能靠校验失败挡住语义反例。 */
+static int test_active_rejection(void) {
+    enum { SHORT_SAVE, LONG_SAVE, BAD_CHECKSUM, STAGE_30, STAGE_FF, TOO_MANY_UNITS, CASES };
+    char path[FD2_TEST_PATH_MAX];
+    fd2_save_file source = {0};
+    fd2_archive other = {0};
+    fd2_field_game *game = calloc(1, sizeof(*game)), *before = malloc(sizeof(*before));
+    fd2_field_rng rng;
+    CHECK(game && before && fd2_test_temp_path(path) == 0);
+    CHECK(fd2_archive_open(&other, "original_game/FDOTHER.DAT") == 0);
+    CHECK(fd2_field_game_open_resources(game, &other, 0) == 0);
+    CHECK(fd2_save_file_open(&source, "original_game/START.SAV") == 0);
+    CHECK(fd2_field_game_load_active(game, "original_game/START.SAV") == 0);
+    fd2_field_rng_seed(&rng, 0x3141);
+    game->attack_rng = count_load_rng;
+    game->attack_rng_userdata = &rng;
+    load_rng_calls = 0;
+    size_t bytes = (size_t)game->map.width * (size_t)game->map.height * sizeof(*game->map.cells);
+    uint32_t *cells = malloc(bytes);
+    CHECK(cells && bytes > sizeof(*cells));
+    game->map.cells[1] &= UINT32_C(0x00ffffff);
+    memcpy(cells, game->map.cells, bytes);
+    game->focus_cycle_unit = 3;
+    ++game->resource_value;
+    memcpy(before, game, sizeof(*game));
+    uint8_t plain[FD2_SAVE_FILE_SIZE], expected[FD2_SAVE_FILE_SIZE + 1], actual[sizeof(expected)];
+    uint64_t stamp[2], after[2];
+    for (int kind = 0; kind < CASES; ++kind) {
+        memcpy(plain, source.data, sizeof(plain));
+        uint8_t *meta = plain + FD2_SAVE_BATTLE_META_BASE;
+        if (kind == STAGE_30) meta[FD2_SAVE_BATTLE_META_STAGE] = 30;
+        if (kind == STAGE_FF) meta[FD2_SAVE_BATTLE_META_STAGE] = 255;
+        if (kind == TOO_MANY_UNITS) meta[FD2_SAVE_BATTLE_META_UNIT_COUNT] = FD2_SAVE_BATTLE_MAX_UNITS + 1;
+        original_save_encrypted(plain, expected);
+        size_t length = FD2_SAVE_FILE_SIZE;
+        if (kind == SHORT_SAVE) --length;
+        if (kind == LONG_SAVE) expected[length++] = 0x41;
+        if (kind == BAD_CHECKSUM) expected[length - 1] ^= 1;
+        FILE *file = fopen(path, "wb");
+        CHECK(file && fwrite(expected, 1, length, file) == length && fclose(file) == 0);
+        CHECK(file_write_identity(path, stamp) == 0);
+        CHECK(fd2_field_game_save_resource_available(game, path) == 0);
+        CHECK(!memcmp(game, before, sizeof(*game)) && !memcmp(game->map.cells, cells, bytes));
+        CHECK(fd2_field_game_load_active(game, path) == -1);
+        CHECK(!memcmp(game, before, sizeof(*game)) && !memcmp(game->map.cells, cells, bytes));
+        CHECK(!load_rng_calls && rng.state == 0x3141);
+        CHECK(file_write_identity(path, after) == 0 && !memcmp(stamp, after, sizeof(stamp)));
+        file = fopen(path, "rb");
+        CHECK(file && fread(actual, 1, sizeof(actual), file) == length && fgetc(file) == EOF);
+        CHECK(!ferror(file) && fclose(file) == 0 && !memcmp(expected, actual, length));
+    }
+    CHECK(remove(path) == 0);
+    fd2_save_file_close(&source);
+    fd2_field_game_close(game);
+    fd2_archive_close(&other);
+    free(cells); free(before); free(game);
+    puts("active load rejection (6 cases) passed");
+    return 0;
+}
+
+#if defined(_WIN32)
+/* Windows 在写完而最终替换失败时保留恢复文件。只检查本进程为独占路径新建的一个文件。 */
+static int check_recovery_file(fd2_field_game *game, const char *path,
+        const fd2_save_file *source, int manual) {
+    char pattern[FD2_TEST_PATH_MAX], recovery[FD2_TEST_PATH_MAX];
+    int length = snprintf(pattern, sizeof(pattern), "%s.tmp.%lu.*", path, (unsigned long)GetCurrentProcessId());
+    CHECK(length > 0 && (size_t)length < sizeof(pattern));
+    WIN32_FIND_DATAA info;
+    HANDLE search = FindFirstFileA(pattern, &info);
+    CHECK(search == INVALID_HANDLE_VALUE && GetLastError() == ERROR_FILE_NOT_FOUND);
+    HANDLE held = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    CHECK(held != INVALID_HANDLE_VALUE);
+    int result = manual ? fd2_field_game_save_manual_slot(game, path, 1) : fd2_field_game_save_active(game, path);
+    CHECK(CloseHandle(held) && result == -1);
+    search = FindFirstFileA(pattern, &info);
+    CHECK(search != INVALID_HANDLE_VALUE && !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)));
+    const char *slash = strrchr(path, '\\');
+    CHECK(slash);
+    length = snprintf(recovery, sizeof(recovery), "%.*s%s", (int)(slash - path + 1), path, info.cFileName);
+    CHECK(length > 0 && (size_t)length < sizeof(recovery));
+    CHECK(!FindNextFileA(search, &info) && GetLastError() == ERROR_NO_MORE_FILES);
+    CHECK(FindClose(search));
+    /* 按原档布局构造完整写集，含手工槽摄像机、效果的原始顺序和校验和。 */
+    uint8_t plain[FD2_SAVE_FILE_SIZE], expected[FD2_SAVE_FILE_SIZE], actual[FD2_SAVE_FILE_SIZE];
+    memcpy(plain, source->data, sizeof(plain));
+    uint8_t *meta = plain + FD2_SAVE_BATTLE_META_BASE;
+    if (manual) {
+        uint8_t *slot = plain + FD2_SAVE_SLOT_BASE + FD2_SAVE_SLOT_SIZE;
+        memcpy(slot, plain + FD2_SAVE_BATTLE_ROSTER_BASE, FD2_SAVE_UNIT_TABLE_SIZE);
+        uint8_t *header = slot + FD2_SAVE_UNIT_TABLE_SIZE;
+        header[0] = meta[FD2_SAVE_BATTLE_META_STAGE];
+        header[1] = meta[FD2_SAVE_BATTLE_META_ROSTER_COUNT];
+        put_u32le(header + 2, game->resource_value);
+        header[6] = meta[FD2_SAVE_BATTLE_META_OPTION_CAMERA];
+        header[7] = meta[FD2_SAVE_BATTLE_META_OPTION_EFFECT];
+        header[8] = meta[FD2_SAVE_BATTLE_META_OPTION_MUSIC];
+        header[9] = meta[FD2_SAVE_BATTLE_META_OPTION_SFX];
+    } else {
+        put_u32le(meta + FD2_SAVE_BATTLE_META_RESOURCE_VALUE, game->resource_value);
+    }
+    original_save_encrypted(plain, expected);
+    CHECK(read_save_bytes(recovery, actual) == 0 && !memcmp(actual, expected, sizeof(expected)));
+    CHECK(remove(recovery) == 0);
+    return 0;
+}
+
+static int test_locked_recovery(void) {
+    char path[FD2_TEST_PATH_MAX];
+    fd2_save_file source = {0};
+    fd2_archive other = {0};
+    fd2_field_game *game = calloc(1, sizeof(*game)), *before = malloc(sizeof(*before));
+    CHECK(game && before && fd2_test_temp_path(path) == 0);
+    CHECK(fd2_archive_open(&other, "original_game/FDOTHER.DAT") == 0);
+    CHECK(fd2_field_game_open_resources(game, &other, 0) == 0);
+    CHECK(fd2_save_file_open(&source, "original_game/START.SAV") == 0);
+    CHECK(fd2_field_game_load_active(game, "original_game/START.SAV") == 0);
+    fd2_field_rng rng;
+    fd2_field_rng_seed(&rng, 0x3141);
+    game->attack_rng = count_load_rng;
+    game->attack_rng_userdata = &rng;
+    load_rng_calls = 0;
+    game->resource_value = 0x12345678u;
+    memcpy(before, game, sizeof(*game));
+    uint8_t expected[FD2_SAVE_FILE_SIZE], actual[FD2_SAVE_FILE_SIZE];
+    uint64_t stamp[2], after[2];
+    CHECK(write_original_plain(path, source.data) == 0 && read_save_bytes(path, expected) == 0);
+    CHECK(file_write_identity(path, stamp) == 0 && fd2_field_game_save_resource_available(game, path) == 1);
+    for (int manual = 0; manual <= 1; ++manual) {
+        CHECK(check_recovery_file(game, path, &source, manual) == 0);
+        CHECK(!memcmp(game, before, sizeof(*game)) && !load_rng_calls && rng.state == 0x3141);
+        CHECK(file_write_identity(path, after) == 0 && !memcmp(stamp, after, sizeof(stamp)));
+        CHECK(read_save_bytes(path, actual) == 0 && !memcmp(expected, actual, sizeof(expected)));
+    }
+    CHECK(remove(path) == 0);
+    fd2_save_file_close(&source);
+    fd2_field_game_close(game);
+    fd2_archive_close(&other);
+    free(before); free(game);
+    puts("locked target preserved, both complete recovery files verified and cleaned");
+    return 0;
+}
+#endif
+
+int main(int argc, char **argv) {
+#if defined(_WIN32)
+    if (argc == 2 && !strcmp(argv[1], "--locked-recovery")) return test_locked_recovery();
+#endif
+    if (argc == 2 && !strcmp(argv[1], "--active-rejection")) return test_active_rejection();
+    if (argc == 2 && !strcmp(argv[1], "--result-guards")) return test_result_count_guards();
+    CHECK(argc == 1);
     if (test_batch_stage_snapshot_capability_and_growth() != 0) return 1;
     if(test_detail_busy_preserves_outputs_and_files()!=0)return 1;
     if (test_stage1_manual_owner_preflight() != 0 ||
@@ -1754,6 +1950,7 @@ int main(void) {
         test_stage0_metadata_matches_resource_and_preserves_tail() != 0 ||
         test_original_start_load_focus_and_sprite_bounds() != 0 ||
         test_import_preserves_result_latch_and_original_query() != 0 ||
+        test_result_count_guards() != 0 ||
         test_original_start_roster_and_recruit_transaction() != 0)
         return 1;
     puts("field_save_test: ok");

@@ -26,6 +26,10 @@ ctest --test-dir build/linux-test --output-on-failure --no-tests=error
 
 FD2 的 Linux 窗口烟测需要 X11 和 XTest 开发库及 `xvfb-run`、`xauth`。Windows WGC 工具需要 MSVC、Windows SDK 和 C++/WinRT。用 `ctest --test-dir build/linux-test -N` 或 `ctest --test-dir build/windows-test -C Debug -N` 核对清单。需要将图形依赖缺失视为配置错误时，加 `-DFD2SDL_REQUIRE_GUI_TESTS=ON`。[原生窗口测试](gui-testing.md)
 
+### FD2 逐关回放
+
+Windows 通过 `FD2SDL_STAGE_REFERENCES` 指定本机 DOSBox-X 的胜利、入场、重启、战败或[第 25 关五箱](gui-testing.md#fd2-第-25-关五箱联动)记录。用 `ctest --test-dir build/windows-test -C Release -N -L '^fd2-stage$' --no-tests=error` [核对逐关回放清单](gui-testing.md#fd2-按关卡和分支回放)。用 `--item-chain` [追踪两条路线的物品持有人](gui-testing.md#fd2-第-25-至-29-关交接与两种结局)。
+
 ### FDPS 原版资源回归
 
 启用 `FDPSSDL_TEST_ORIGINAL` 后，CTest 注册 `fdps_original_resources`。该用例按参照身份核对安装文件与两盘的 `PACK.VFS`，检查 VFS 目录、安装版 MAP/COD 和存档头，并校验两份 LE 程序。CEL 帧及 SAF 图块比对独立解码校验值。用例按介质读取归档 WAV，并检查安装版及两盘 `FIGHT.VFS` 中由 SAF 帧引用的音效。两类音效的 48 kHz 双声道离线输出均逐帧比对。文件缺失、盘序错误或 SHA-256 不符会使测试失败。[参照身份清单](../fdps/reference-identity.json)
@@ -60,8 +64,16 @@ ctest --test-dir build/wasm --output-on-failure --no-tests=error
 单独复测浏览器启动器需要 Playwright CLI 和 Chromium。以下命令在本机回环地址打开独立浏览器，静音执行上述检查。ZIP 和截图保留在本机。
 
 ```bash
-python tests/platform/web/launcher_browser.py build/wasm/web /path/to/game-data.zip build/browser-launcher
+python tests/platform/web/launcher_browser.py build/wasm/web /path/to/game-data.zip build/test-artifacts/runs/fd2-web
 ```
+
+FD2SDL 可用 `--fd2-active-save` 加测战场存档。这项检查还需要 Pillow 和[首存双向互读](gui-testing.md#首存双向互读)留下的三份活动档。按第 0 关第 1 回合光标位置依次提供 (6,14)、(5,14)、(4,14) 的存档。每次读档后向左移一格，在空地菜单保存，三份档须来自同一条路径。脚本先核对校验和、角色缓存和其余字节，只把第一份写入独立浏览器。
+
+```bash
+python tests/platform/web/launcher_browser.py build/wasm/web /path/to/game-data.zip build/test-artifacts/runs/fd2-web --fd2-active-save /path/to/initial.SAV /path/to/first.SAV /path/to/second.SAV
+```
+
+浏览器用标题画面、战场日志和截图确认读档。第一次进入战场时，另一标签页须无法取得同一存档锁。两次保存都检查确认前的原档和确认后 IndexedDB 内整份 `FD2.SAV` 的 SHA-256。两次之间刷新页面，重新取得存档锁，读回第一次的结果。检查通过后可在本次的 `run-*/active-save.json` 核对存档、ZIP、Wasm 和脚本的摘要。
 
 FDPSSDL 使用自备双盘 ZIP。用例检查导入、损坏 ZIP 替换失败后保留上次导入、刷新和新开标签页恢复，以及从设置返回标题。一个标签页运行时，另一个同源标签页无法同时挂载存档。刷新后可重新取得存档锁。用例在设置中将主音量从 100 降至 99，保存并刷新，再降至 98。两次保存均核对 IndexedDB 中 FDPSSDL 专用数据库的配置内容。加上 `--fdps-prologue` 后，用例在标题选择「新游戏」，将第一段对白的完整 640×400 浏览器画面与本机 DOSBox-X 录制逐像素核对。成功时保留标题、匹配的对白画面及摘要。[序章录制方法](gui-testing.md#原版空档开局)
 

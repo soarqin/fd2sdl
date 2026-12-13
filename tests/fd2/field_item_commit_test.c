@@ -1,4 +1,4 @@
-/* sub_20C6F @0x20c6f（原登记同名）仅草药192/code5分支、
+/* field_item_use_effect_execute @0x20c6f（原 sub_20C6F）的物品使用分支、
  * sub_211A4 @0x211a4与field_unit_inventory_slot_remove @0x1b8e7
  * （原sub_1B8E7）。仅逻辑提交/预检/首错冻结；不替代原版音画验收。 */
 #include <stdio.h>
@@ -541,6 +541,89 @@ static int test_all_twenty_use_codes_keep_distinct_cost_and_tail(void) {
     return 0;
 }
 
+/* field_item_use_effect_execute @0x20c6f（原 sub_20C6F）。按原物品表逐件确认。
+ * 无使用效果的物品允许查看，确认时留在列表，不进入选格。 */
+static int test_item_list_all_ids(void) {
+    static const uint8_t usable[] = {
+        11,29,38,40,51,56,57,58,60,61,79,94,95,96,99,101,102,
+        192,193,194,195,196,197,198,199,200,206,207,210,211,212,213,214
+    };
+    size_t next = 0;
+    for (unsigned id = 0; id < FD2_FIELD_ITEM_COUNT; id++) {
+        fixture f;
+        init(&f);
+        fd2_field_game *g = &f.game;
+        ((uint8_t *)&g->units.items[0])[0x0f] = (uint8_t)id;
+        CHECK(fd2_field_game_begin_item_menu(g) == 0 && !g->command_disabled[0]);
+        CHECK(fd2_field_game_confirm_item_menu(g) == 0);
+        g->item_list_selected = 2;
+        fd2_field_game before = *g;
+        int allowed = next < sizeof(usable) && usable[next] == id;
+        CHECK(fd2_field_game_item_list_step(g, FD2_FIELD_ITEM_LIST_KEY_CONFIRM) == allowed);
+        CHECK(!memcmp(g, &before, sizeof(before)) && !f.calls);
+        if (allowed) next++;
+        close_fixture(&f);
+    }
+    CHECK(next == 33 && FD2_FIELD_ITEM_COUNT == 215);
+    return 0;
+}
+
+/* 除每种效果的首例外，再查 13 件同类物品。固定随机数为 0，
+ * 攻击的移动档 5 取七成威力，伤害和恢复再取九成，两次都向下取整。 */
+static int test_other_item_parameters_and_targets(void) {
+    static const struct {
+        uint8_t id, code, range, radius;
+        uint16_t power, amount;
+    } cases[] = {
+        {11,20,3,1,2,157}, {29,21,3,2,6,138}, {40,13,2,1,100,90},
+        {51,21,2,1,7,283}, {58,13,2,0,300,270}, {60,20,2,0,2,157},
+        {61,13,3,2,500,450}, {99,21,3,1,6,138}, {102,5,4,2,500,450},
+        {193,5,1,0,120,108}, {194,5,1,0,300,270}, {195,5,1,0,999,899},
+        {207,11,1,0,200,180}
+    };
+    for (size_t i = 0; i < sizeof(cases)/sizeof(cases[0]); ++i) {
+        fixture f;
+        init(&f);
+        fd2_field_game *g = &f.game;
+        g->units.count = 2;
+        fd2_field_unit *actor = &g->units.items[0], *other = &g->units.items[1];
+        actor->experience = 99;
+        actor->hp_max = actor->mp_max = 2000;
+        actor->mp = 3;
+        other->side = 0;
+        other->hp = other->hp_max = 2000;
+        unsigned code = cases[i].code;
+        int attack = code == 20 || code == 21;
+        int consume = code == 5 || code == 11;
+        const uint8_t *record = fd2_field_item_record_get(cases[i].id);
+        CHECK(record && record[0x0d] == code && fd2_field_item_i16(record, 0x0e) == cases[i].power);
+        CHECK(record[0x10] == cases[i].range && record[0x12] == cases[i].radius && record[0x15] == !attack);
+        CHECK(fd2_field_unit_inventory_item_append(actor, 201) == 1);
+        CHECK(start_item(&f, cases[i].id) == 0);
+        CHECK(fd2_field_path_is_destination(&g->move_range, 6 + cases[i].range, 6));
+        CHECK(!fd2_field_path_is_destination(&g->move_range, 7 + cases[i].range, 6));
+        g->cursor_cell_x = attack ? actor->x : other->x;
+        g->cursor_cell_y = 6;
+        CHECK(fd2_field_game_item_target_is_legal(g) == (cases[i].radius > 0));
+        g->cursor_cell_x = attack ? other->x : actor->x;
+        CHECK(fd2_field_game_item_target_is_legal(g) == 1 && !f.calls);
+        item_observer seen;
+        attach_item_observer(&f, cases[i].id, &seen);
+        CHECK(fd2_field_game_resolve_player_item(g) == 0);
+        CHECK(seen.prepared == 1 && seen.finished == 1 && seen.cast == 1 && seen.popup == 1 &&
+              seen.targets == 1 && f.calls == (attack ? 2u : 1u));
+        CHECK(other->hp == 2000 - (attack ? cases[i].amount : 0));
+        CHECK(actor->hp == 20 + (code == 5 || code == 13 ? cases[i].amount : 0));
+        CHECK(actor->mp == 3 + (code == 11 ? cases[i].amount : 0));
+        CHECK(g->selected_unit == -1 && fd2_field_unit_has_acted(actor) && actor->experience == 99);
+        CHECK(fd2_field_unit_inventory_count(actor) == (consume ? 3u : 4u));
+        const uint8_t *raw = (const uint8_t *)actor;
+        CHECK(raw[0x0f] == (consume ? 201 : cases[i].id) && (consume || raw[0x11] == 201));
+        close_fixture(&f);
+    }
+    return 0;
+}
+
 static int test_item_presentation_preflight_and_popup_failure(void) {
     for (int prepare = 0; prepare < 2; prepare++) {
         fixture f; init(&f); CHECK(start_item(&f, 192) == 0);
@@ -675,6 +758,8 @@ static int test_general_use_preflight_and_permanent_word_wrap(void) {
 }
 
 int main(void) {
+    CHECK(test_item_list_all_ids() == 0);
+    CHECK(test_other_item_parameters_and_targets() == 0);
     CHECK(test_item_presentation_preflight_and_popup_failure() == 0);
     CHECK(test_cure_heal_revive_prediction_and_no_status_consumption() == 0);
     CHECK(test_general_use_preflight_and_permanent_word_wrap() == 0);

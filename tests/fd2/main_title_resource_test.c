@@ -71,6 +71,7 @@ static int fade_calls, fade_fail_call, fade_fail_result, fade_directions[32];
 static int white_calls, white_error;
 static int menu_deferred, menu_idle_polls, menu_bad_delay, menu_flash_delays;
 static int menu_selected, read_count, read_frames[4], read_selections[4];
+static int menu_wrap;
 static int title_test_quit(fd2_input *input);
 
 static void title_queue_key(fd2_vga *vga,SDL_Scancode key) {
@@ -313,7 +314,12 @@ static int title_test_menu(int count, int selected, int highlighted,
     menu_selected=selected;
     if(input_contract && menu_frames==1) {
         menu_queue_empty=!fd2_input_has_any_key(&input_vga->input);
-        if (!menu_deferred) {
+        if (menu_wrap) {
+            title_queue_key(input_vga,SDL_SCANCODE_UP);
+            title_queue_key(input_vga,SDL_SCANCODE_ESCAPE);
+            if (menu_wrap == 2) title_queue_key(input_vga,SDL_SCANCODE_DOWN);
+            title_queue_key(input_vga,SDL_SCANCODE_RETURN);
+        } else if (!menu_deferred) {
             title_queue_key(input_vga,SDL_SCANCODE_DOWN);
             title_queue_key(input_vga,SDL_SCANCODE_RETURN);
         }
@@ -419,6 +425,7 @@ static void reset_test(void) {
     fade_calls=fade_fail_call=fade_fail_result=0;memset(fade_directions,0,sizeof(fade_directions));
     white_calls=white_error=0;
     menu_deferred=menu_idle_polls=menu_bad_delay=menu_flash_delays=0;
+    menu_wrap=0;
     menu_selected=read_count=0;
     memset(read_frames,0,sizeof(read_frames));memset(read_selections,0,sizeof(read_selections));
     memset(clear_had_pending,0,sizeof(clear_had_pending));
@@ -568,7 +575,9 @@ static int test_app_chain(void) {
     CHECK(chain_loaded[0] && !chain_loaded[1] && !chain_handoffs[0] && !chain_handoffs[1]);
     CHECK(context.rng.state==0x1236 && context.experience_value==11 && context.message_number==105);
     chain_reset(&context);chain_results[0]=FD2_FIELD_PLAY_RETURN_DEFEAT;
-    CHECK(run_field_chain(&vga,NULL,NULL,"unused",&context,FD2_APP_FLOW_BATTLE,1,NULL,1)==FD2_APP_FLOW_TITLE);
+    fd2_app_flow defeat=run_field_chain(&vga,NULL,NULL,"unused",&context,FD2_APP_FLOW_BATTLE,1,NULL,1);
+    int play_intro=0;
+    CHECK(defeat==FD2_APP_FLOW_BATTLE_DEFEAT && return_to_title(defeat,&play_intro) && play_intro);
     CHECK(!vga.info_panel_suppressed);
     CHECK(chain_battles==1 && !chain_preparations && chain_stages[0]==1 && chain_loaded[0] && !chain_handoffs[0]);
     /* 仅返回VICTORY而没有提交准备owner仍必须报错，与B7开放stage1结算无关。 */
@@ -582,7 +591,10 @@ static int test_app_chain(void) {
         chain_reset(&context);context.has_preparation=1;context.preparation.stage_id=(uint8_t)stage;
         vga.info_panel_suppressed=1;
         fd2_field_play_context before=context;chain_prepare_result=endings[i];
-        CHECK(run_field_chain(&vga,NULL,NULL,"unused",&context,FD2_APP_FLOW_PREPARE,0,NULL,0)==flows[i]);
+        fd2_app_flow flow=run_field_chain(&vga,NULL,NULL,"unused",&context,FD2_APP_FLOW_PREPARE,0,NULL,0);
+        CHECK(flow==flows[i]);
+        play_intro=1;
+        CHECK(return_to_title(flow,&play_intro)==(i==0) && play_intro==(i!=0));
         CHECK(vga.info_panel_suppressed==(i==0 || i==2 ? 0:1));
         CHECK(!chain_battles && chain_preparations==1 && !memcmp(&context,&before,sizeof(context)));
     }
@@ -614,6 +626,65 @@ static int test_app_chain(void) {
     CHECK(run_field_chain(&vga,NULL,NULL,"unused",&context,FD2_APP_FLOW_PREPARE,0,NULL,0)==FD2_APP_FLOW_ERROR);
     CHECK(vga.info_panel_suppressed==1);
     CHECK(!chain_battles && chain_preparations==1 && !memcmp(&context,&before,sizeof(context)));
+    return 0;
+}
+
+/* title_action_menu @0x1f894。从文件获得选项数。向上回绕后按 Esc 留在原项，
+ * 继续向下则回到 START。仅验证菜单判定，不把空白战场快照当成有效实战档。 */
+static int test_title_save_combinations(void) {
+    for (int manual = 0; manual <= 1; ++manual) {
+        for (int active = 0; active <= 1; ++active) {
+            char path[FD2_TEST_PATH_MAX];
+            CHECK(fd2_test_temp_path(path) == 0 && remove(path) == 0);
+            if (manual) {
+                fd2_save_manual_state state = {0};
+                state.stage_id = state.unit_count = 1;
+                CHECK(fd2_save_manual_state_save(path, 3, &state) == 0);
+            }
+            if (active) {
+                fd2_save_file save = {0};
+                fd2_save_battle_snapshot snapshot;
+                CHECK(fd2_save_file_open_for_update(&save, path) == 0);
+                CHECK(fd2_save_file_get_battle_snapshot(&save, &snapshot) == 0);
+                snapshot.meta[FD2_SAVE_BATTLE_META_STAGE] = 1;
+                CHECK(fd2_save_file_update_battle_snapshot(&save, &snapshot) == 0);
+                CHECK(fd2_save_file_write(&save, path) == 0);
+                fd2_save_file_close(&save);
+            }
+            fd2_save_file before = {0}, after = {0};
+            if (active || manual) {
+                CHECK(fd2_save_file_open(&before, path) == 0);
+                for (size_t i = 0; i < FD2_SAVE_SLOT_COUNT; ++i)
+                    CHECK(fd2_save_file_slot_valid(&before, i) == (manual && i == 3));
+            }
+            int last = active ? 2 : manual ? 1 : 0;
+            CHECK(title_menu_count(path) == last + 1);
+            for (int down = 0; down < 2; ++down) {
+                reset_test();
+                fd2_vga vga = {0};
+                input_vga = &vga;
+                input_contract = 1;
+                menu_wrap = 1 + down;
+                fd2_input_init(&vga.input);
+                fd2_title_action expected = !down && active ? FD2_TITLE_ACTION_CONTINUE :
+                    !down && manual ? FD2_TITLE_ACTION_LOAD : FD2_TITLE_ACTION_NEW_GAME;
+                CHECK(boot_intro_title(&vga, NULL, NULL, 0, last + 1) == expected);
+                CHECK(menu_queue_empty && read_count == 3 + down && read_selections[0] == 0);
+                CHECK(read_selections[1] == last && read_selections[2] == last);
+                CHECK(!down || read_selections[3] == 0);
+                CHECK(!unexpected && !menu_idle_polls && !menu_bad_delay && menu_flash_delays == 8);
+                CHECK(!image_live && archive_opens == archive_closes);
+            }
+            if (active || manual) {
+                CHECK(fd2_save_file_open(&after, path) == 0);
+                CHECK(before.size == after.size && !memcmp(before.data, after.data, before.size));
+                fd2_save_file_close(&before);
+                fd2_save_file_close(&after);
+                CHECK(remove(path) == 0);
+            } else CHECK(!SDL_GetPathInfo(path, NULL));
+        }
+    }
+    puts("title save combinations, wrap and Esc (8 cases) passed");
     return 0;
 }
 
@@ -806,6 +877,7 @@ static int test_title_audio_return_errors(void){
 #include "title_animation_fixture.h"
 
 int main(int argc, char **argv) {
+    if(argc==2&&!strcmp(argv[1],"--save-menu"))return test_title_save_combinations();
     if(argc==2&&!strcmp(argv[1],"--audio-return"))return test_title_audio_return_errors();
     if(argc==2&&!strcmp(argv[1],"--animation-owner"))return test_title_animation_palette_owner();
     if(argc==2&&!strcmp(argv[1],"--f5-source-errors"))return test_title_source_errors();

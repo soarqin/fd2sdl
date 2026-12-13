@@ -133,6 +133,18 @@ add_dependencies(fd2sdl_core fd2_static_data)
 target_link_libraries(fd2sdl_core PUBLIC ${FD2SDL_SDL3_TARGET})
 target_include_directories(fd2sdl_core PRIVATE ${FD2_SRC})
 
+option(FD2SDL_TEST_FLOW_TRACE "Log FD2 stage, event and preparation branch choices in test processes" OFF)
+if(FD2SDL_TEST_FLOW_TRACE)
+    if(NOT BUILD_TESTING)
+        message(FATAL_ERROR "FD2SDL_TEST_FLOW_TRACE requires BUILD_TESTING=ON")
+    endif()
+    target_compile_definitions(fd2sdl_core PRIVATE FD2SDL_TEST_FLOW_TRACE)
+    target_sources(fd2sdl_core PRIVATE tests/fd2/flow_trace.c)
+    # 实窗和独立测试都在 core 对象之外编译 prepare_service_execute。
+    set_property(SOURCE src/fd2/field_prepare_play.c tests/fd2/field_prepare_play_test.c
+        APPEND PROPERTY COMPILE_DEFINITIONS FD2SDL_TEST_FLOW_TRACE)
+endif()
+
 # Xcode 用 C 驱动链接下方的应用和测试；core 的 bgm.cpp 对象依赖 libc++。
 if(CMAKE_GENERATOR STREQUAL "Xcode")
     link_libraries("$<$<LINK_LANGUAGE:CXX>:c++>")

@@ -329,6 +329,21 @@ bool series_timestamp(int64_t timestamp,int64_t &last_seen) {
     if (timestamp==last_seen) return false;
     last_seen=timestamp;return true;
 }
+/* 时间戳相同无法证明呈现了两帧。诊断时另存同一时间戳的后续图像，
+ * 只关联正常序列中确实保存的帧，不重置采样间隔、就绪状态或轮询计数。 */
+enum class SeriesSample { Frame, Interval, Duplicate, Diagnostic };
+constexpr unsigned series_diagnostic_limit=32;
+SeriesSample series_sample(int64_t timestamp,int64_t &last_seen,int64_t last_saved,
+                           unsigned long interval_ms,bool inspect,unsigned recorded) {
+    if (!series_timestamp(timestamp,last_seen)) {
+        if (inspect && timestamp==last_saved && recorded<series_diagnostic_limit)
+            return SeriesSample::Diagnostic;
+        return SeriesSample::Duplicate;
+    }
+    if (last_saved>=0 && timestamp-last_saved<static_cast<int64_t>(interval_ms)*10000)
+        return SeriesSample::Interval;
+    return SeriesSample::Frame;
+}
 /* 仅已保存帧的观测：不改变WGC/像素/采样选择，不把空poll或PNG耗时当成丢帧数。 */
 struct SeriesFrameMetrics {
     int64_t poll_started_qpc,poll_finished_qpc,arrival_qpc,copy_finished_qpc,png_finished_qpc;
@@ -380,7 +395,9 @@ extern "C" int fd2_capture_window_series(HWND window,DWORD pid,const wchar_t *ou
                                           unsigned long max_ms,unsigned long interval_ms,unsigned long frame_limit) {
     fs::path directory;
     bool created=false,started=false,ready=false;
-    unsigned frames=0,duplicates=0,interval_skips=0;
+    unsigned frames=0,duplicates=0,interval_skips=0,diagnostics=0;
+    wchar_t option[2]{};
+    const bool inspect=GetEnvironmentVariableW(L"FD2SDL_WGC_TRACE_DUPLICATES",option,2)==1 && option[0]==L'1';
     unsigned long long empty_polls=0,empty_polls_before_frame=0;
     int64_t last_seen=-1,last_saved=-1,first_saved=-1;
     ULONGLONG begin=GetTickCount64();
@@ -419,6 +436,14 @@ extern "C" int fd2_capture_window_series(HWND window,DWORD pid,const wchar_t *ou
             L"Windows.Graphics.Capture.GraphicsCaptureSession",L"IsCursorCaptureEnabled")) capture.session.IsCursorCaptureEnabled(false);
         SeriesHandle index{CreateFileW((directory/L"frames.jsonl").c_str(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr)};
         if (index.value==INVALID_HANDLE_VALUE) winrt::throw_last_error();
+        SeriesHandle diagnostic_index;
+        fs::path diagnostic_dir=directory/L"same-time";
+        if (inspect) {
+            if (!CreateDirectoryW(diagnostic_dir.c_str(),nullptr)) winrt::throw_last_error();
+            diagnostic_index.value=CreateFileW((diagnostic_dir/L"samples.jsonl").c_str(),GENERIC_WRITE,FILE_SHARE_READ,
+                                               nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if (diagnostic_index.value==INVALID_HANDLE_VALUE) winrt::throw_last_error();
+        }
         winrt::com_ptr<ID3D11Texture2D> staging;
         D3D11_TEXTURE2D_DESC staging_desc{};
         capture.session.StartCapture();started=true;begin=GetTickCount64();
@@ -452,8 +477,11 @@ extern "C" int fd2_capture_window_series(HWND window,DWORD pid,const wchar_t *ou
             series_check(width>0 && height>0 && left>=0 && top>=0 &&
                 left+width<=content.Width && top+height<=content.Height,"client ROI outside WGC content");
             int64_t timestamp=frame.value.SystemRelativeTime().count();
-            if (!series_timestamp(timestamp,last_seen)) {duplicates++;continue;}
-            if (last_saved>=0 && timestamp-last_saved<static_cast<int64_t>(interval_ms)*10000) {interval_skips++;continue;}
+            auto sample=series_sample(timestamp,last_seen,last_saved,interval_ms,inspect,diagnostics);
+            if (sample==SeriesSample::Interval) {interval_skips++;continue;}
+            if (sample!=SeriesSample::Frame) duplicates++;
+            if (sample==SeriesSample::Duplicate) continue;
+            const bool diagnostic=sample==SeriesSample::Diagnostic;
             auto access=frame.value.Surface().as<IDirect3DDxgiInterfaceAccess>();
             winrt::com_ptr<ID3D11Texture2D> texture;
             winrt::check_hresult(access->GetInterface(__uuidof(ID3D11Texture2D),texture.put_void()));
@@ -478,13 +506,15 @@ extern "C" int fd2_capture_window_series(HWND window,DWORD pid,const wchar_t *ou
             frame.close(); /* 先归还WGC缓冲，再做PNG压缩和文件IO。 */
             LARGE_INTEGER copy_finished{},png_finished{};
             QueryPerformanceCounter(&copy_finished);
-            wchar_t name[40];swprintf_s(name,L"frame%05u.png",frames);
-            series_png(codec.get(),directory/name,static_cast<UINT>(width),static_cast<UINT>(height),pixels);
+            const unsigned number=diagnostic ? diagnostics : frames;
+            char name[40];snprintf(name,sizeof(name),"%s%05u.png",diagnostic ? "sample" : "frame",number);
+            series_png(codec.get(),(diagnostic ? diagnostic_dir : directory)/name,
+                       static_cast<UINT>(width),static_cast<UINT>(height),pixels);
             QueryPerformanceCounter(&png_finished);
             std::ostringstream row;
-            row << "{\"index\":" << frames << ",\"file\":\"frame";
-            char number[16];snprintf(number,sizeof(number),"%05u",frames);
-            row << number << ".png\",\"wgc_timestamp_100ns\":" << timestamp
+            row << "{\"index\":" << number;
+            if (diagnostic) row << ",\"same_timestamp_as_frame\":" << frames-1;
+            row << ",\"file\":" << series_quote(name) << ",\"wgc_timestamp_100ns\":" << timestamp
                 << ",\"content_width\":" << content.Width << ",\"content_height\":" << content.Height
                 << ",\"client_width\":" << width << ",\"client_height\":" << height
                 << ",\"crop_x\":" << left << ",\"crop_y\":" << top << ",\"pid\":" << pid
@@ -492,7 +522,9 @@ extern "C" int fd2_capture_window_series(HWND window,DWORD pid,const wchar_t *ou
                 << ",\"arrival_tick_ms\":" << arrival_tick << ",\"arrival_qpc\":" << arrival_qpc.QuadPart
                 << series_metrics_json({poll_started.QuadPart,poll_finished.QuadPart,arrival_qpc.QuadPart,
                     copy_finished.QuadPart,png_finished.QuadPart,empty_polls_before_frame}) << "}\n";
-            auto line=row.str();series_write(index.value,line.data(),static_cast<DWORD>(line.size()));
+            auto line=row.str();
+            series_write(diagnostic ? diagnostic_index.value : index.value,line.data(),static_cast<DWORD>(line.size()));
+            if (diagnostic) {diagnostics++;continue;}
             last_saved=timestamp;if (first_saved<0) first_saved=timestamp;frames++;
             empty_polls_before_frame=0; /* 只有确实写入一条rawrow才重置；跳重/interval不重置。 */
             if (!ready) {
@@ -507,6 +539,7 @@ extern "C" int fd2_capture_window_series(HWND window,DWORD pid,const wchar_t *ou
         if (frames==frame_limit) reason="frame_limit";
         series_check(frames || std::string(reason)=="stop","capture-series ended without a valid frame");
         if (!FlushFileBuffers(index.value)) winrt::throw_last_error();
+        if (inspect && !FlushFileBuffers(diagnostic_index.value)) winrt::throw_last_error();
     } catch (const winrt::hresult_error &e) {status=e.code().value;error=winrt::to_string(e.message());}
       catch (const std::exception &e) {status=E_FAIL;error=e.what();}
     auto summary_text=[&]() {
@@ -516,7 +549,9 @@ extern "C" int fd2_capture_window_series(HWND window,DWORD pid,const wchar_t *ou
         << ",\"session_started\":" << (started?"true":"false") << ",\"ready_published\":" << (ready?"true":"false")
         << ",\"frames\":" << frames << ",\"frame_limit\":" << frame_limit
         << ",\"max_ms\":" << max_ms << ",\"interval_ms\":" << interval_ms
-        << ",\"duplicate_timestamps_skipped\":" << duplicates << ",\"interval_frames_skipped\":" << interval_skips
+        << ",\"duplicate_timestamps_skipped\":" << duplicates << ",\"interval_frames_skipped\":" << interval_skips;
+    if (inspect) summary << ",\"duplicate_samples_saved\":" << diagnostics;
+    summary
         << ",\"empty_polls\":" << empty_polls << ",\"empty_polls_after_last_saved_frame\":" << empty_polls_before_frame
         << ",\"first_wgc_timestamp_100ns\":" << first_saved << ",\"last_wgc_timestamp_100ns\":" << last_saved
         << ",\"elapsed_ms\":" << GetTickCount64()-begin << ",\"stop_reason\":" << series_quote(reason)

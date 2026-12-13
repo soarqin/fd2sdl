@@ -16,7 +16,7 @@ import struct
 import subprocess
 import sys
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from fd2_save_checks import decode_save, terminal_save_fixture
 from run_original_comparison import (Capture, TOLERANCE, archive_entry, compare, decode_image,
@@ -204,7 +204,16 @@ def selection_state(frame, assets, actor, probe):
     focused = focused_actor(frame, assets, actor)
     if not focused or tuple(focused["focus_screen"]) != probe["actor_position"]:
         return None
+    # 第 25 关有 16 个水面相位和多种角色姿态，先用整格 RGB 差值排除明显不符的组合。
+    sample = None
     for phase, template in probe["ranges"]:
+        if isinstance(phase, list):
+            if sample is None:
+                x, y = probe["position"]
+                sample = frame.crop((x, y, x+24, y+24)).convert("RGB")
+            delta = ImageChops.difference(sample, template.convert("RGB"))
+            if any(channel[1] > TOLERANCE for channel in delta.getextrema()):
+                continue
         found = exact_tile(frame, template, probe["position"])
         if found:
             return {"kind": "controller_unit_selected", "actor": focused, "range_lut": phase,

@@ -41,6 +41,32 @@ static void check_asset_probe(void) {
     assert(fd2_check_asset_directory("", &missing) == 0 && !strcmp(missing, "ANI.DAT"));
 }
 
+/* 目录按宿主文件系统查找，ZIP 的大小写规则单独测试。 */
+static void check_asset_filename_case(void) {
+    char path[96];
+    const char *missing = NULL;
+    assert(SDL_CreateDirectory("asset-case"));
+    assert(SDL_SaveFile("asset-case/probe", "x", 1));
+    bool sensitive = !SDL_GetPathInfo("asset-case/PROBE", NULL);
+    for (int i = 0; i < FD2_ASSET_COUNT; ++i) {
+        SDL_snprintf(path, sizeof(path), "asset-case/%s", fd2_asset_names[i]);
+        SDL_strlwr(path);
+        assert(SDL_SaveFile(path, "x", 1));
+    }
+    int count = fd2_check_asset_directory("asset-case", &missing);
+    assert(count == (sensitive ? 0 : FD2_ASSET_COUNT));
+    SDL_Log("FD2 directory case sensitive=%d lowercase matches=%d", (int)sensitive, count);
+    if (sensitive) {
+        for (int i = 0; i < FD2_ASSET_COUNT; ++i) {
+            assert(missing && !strcmp(missing, fd2_asset_names[i]));
+            SDL_snprintf(path, sizeof(path), "asset-case/%s", fd2_asset_names[i]);
+            assert(SDL_SaveFile(path, "y", 1));
+            assert(fd2_check_asset_directory("asset-case", &missing) == i+1);
+        }
+    }
+    assert(!missing && fd2_check_asset_directory("asset-case", NULL) == FD2_ASSET_COUNT);
+}
+
 static void check_config_snapshot(void) {
     const fd_game_profile profile = {
         .config_filename = "core.cfg", .config_environment = "FD2SDL_TEST_CONFIG", .portable_config = true
@@ -234,6 +260,7 @@ int main(void) {
     assert(unicode && fgetc(unicode) == 's' && fclose(unicode) == 0);
 
     check_asset_probe();
+    check_asset_filename_case();
     check_config_snapshot();
     check_config_size_limit();
 #ifndef _WIN32

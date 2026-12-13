@@ -3,6 +3,7 @@
 - [项目首页](../README.md)介绍两款游戏及启动方法。[从源码构建](build.md)列出各平台命令。
 - [使用指南](user-guide.md)：启动设置、配置文件、键盘和手柄、资源、存档和兼容范围。
 - [测试与工具](tools/README.md)：跨平台回归、原版对照和数据工具。
+- [FD2SDL 补充测试计划](plans/fd2sdl-supplemental-tests.md)列出 Windows 回归基线、30 关原版对照、跨关存档链和六个平台的验收要求。
 - [C 阶段计划](plans/c-config-input-launcher.md)：运行时配置、键位、手柄和启动引导。
 - [跨平台启动器实施计划](plans/cross-platform-launcher.md)覆盖 Linux、macOS、Android、iOS 和 WebAssembly 的启动方式、源码布局与验收分工。
 - [风之纹章启动和介质设置](fdps/data-formats.md#桌面启动设置) · [原版战场存读档](fdps/data-formats.md#原版战场存读档)。

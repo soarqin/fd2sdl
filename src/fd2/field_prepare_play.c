@@ -291,14 +291,17 @@ static int finish_frame(fd2_vga *vga, fd2_vga *frame, int result) {
     free(frame); return result;
 }
 
-int fd2_field_prepare_draw_town(fd2_vga *vga, const fd2_field_prepare_assets *a,
-        const fd2_save_manual_state *state, int selected, unsigned phase) {
+/* 26152 在进城时一次性装入底图。酒店跨关 Load 后，265ec 仍复制该底图，
+ * 只按当前关号重新查标记坐标。下一次进入准备流程才换底图。 */
+static int draw_town_on_entry_background(fd2_vga *vga, const fd2_field_prepare_assets *a,
+        const fd2_save_manual_state *state, int selected, unsigned phase, size_t entry_stage) {
     if (!vga || !a || !a->ready || !state ||
         state->unit_count > FD2_SAVE_MAX_UNITS || selected < 0 || selected > 5 || phase > 3 ||
         !image_size(&a->town_panel, 62, 26)) return -1;
     int type = town_type(state->stage_id);
-    if (type < 0 || type > 2) return -1;
-    const fd2_image *town = type == 0 ? &a->town : type==1 ? &a->town_type1:&a->town_stage2;
+    int background = town_type(entry_stage);
+    if (type < 0 || type > 2 || background < 0 || background > 2) return -1;
+    const fd2_image *town = background == 0 ? &a->town : background == 1 ? &a->town_type1 : &a->town_stage2;
     const uint8_t *x=k_prepare_town_x[type],*y=k_prepare_town_y[type];
     if (!image_size(town, 320, 200)) return -1;
     if (state->unit_count && (size_t)state->unit_area[7] >= a->sprites.frame_count / 12u) return -1;
@@ -322,6 +325,12 @@ int fd2_field_prepare_draw_town(fd2_vga *vga, const fd2_field_prepare_assets *a,
         free(frame);return result;
     }
     return finish_frame(vga, frame, result);
+}
+
+int fd2_field_prepare_draw_town(fd2_vga *vga, const fd2_field_prepare_assets *a,
+        const fd2_save_manual_state *state, int selected, unsigned phase) {
+    if (!state) return -1;
+    return draw_town_on_entry_background(vga, a, state, selected, phase, state->stage_id);
 }
 
 int fd2_field_prepare_draw_hotel(fd2_vga *vga, const fd2_field_prepare_assets *a,
@@ -1215,7 +1224,8 @@ fd2_field_prepare_result fd2_field_prepare_run(fd2_vga *vga, const fd2_archive *
     fd2_field_prepare_assets *assets = calloc(1, sizeof(*assets));
     if (!assets) return FD2_FIELD_PREPARE_ERROR;
     if (fd2_field_prepare_assets_open(assets, fdother) != 0) { free(assets); return FD2_FIELD_PREPARE_ERROR; }
-    if (prepare_town(assets, fdother, context->preparation.stage_id) != 0 ||
+    const size_t entry_stage = context->preparation.stage_id;
+    if (prepare_town(assets, fdother, entry_stage) != 0 ||
         fd2_field_prepare_assets_bind_roster(assets,&context->preparation)!=0) {
         fd2_field_prepare_assets_close(assets); free(assets); return FD2_FIELD_PREPARE_ERROR;
     }
@@ -1236,8 +1246,8 @@ fd2_field_prepare_result fd2_field_prepare_run(fd2_vga *vga, const fd2_archive *
     if(entered) { result=entered==-2 ? FD2_FIELD_PREPARE_HOST_QUIT:FD2_FIELD_PREPARE_ERROR; goto done; }
     int32_t last;if(prepare_clock_tick(vga,&last)<0)goto done;
     for (;;) {
-        if (fd2_field_prepare_draw_town(vga, assets, &context->preparation,
-                selected, vga->prepare_highlight_phase) != 0) break;
+        if (draw_town_on_entry_background(vga, assets, &context->preparation,
+                selected, vga->prepare_highlight_phase, entry_stage) != 0) break;
         int presented=prepare_host_present(&ui,&host_deadline);if(presented){result=presented<0?FD2_FIELD_PREPARE_ERROR:FD2_FIELD_PREPARE_HOST_QUIT;break;}
         fd2_input_event event;
         if (!fd2_input_take_key(&vga->input, &event)) {

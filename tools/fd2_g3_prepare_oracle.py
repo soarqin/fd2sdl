@@ -15,6 +15,7 @@ import sys
 from fd2_transition_oracle import (derive_prepare_fixture,FILE_SIZE,SLOT_BASE,SLOT_STRIDE,
     ROSTER_SIZE,LATE_SAVE_SHA256)
 from fd2_g2_battle_oracle import crypt,EXE_SHA256
+from original_reference import stage0_executable_sha256
 from fd2_reward_oracle import _stat_scale,GROWTH_SHA256
 from fd2_save_checks import decode_save
 
@@ -56,14 +57,17 @@ def write_slot(source,state,index):
 
 def tables(original):
     raw=(Path(original)/'FD2.EXE').read_bytes()
-    if digest(raw)!=EXE_SHA256:raise ValueError('G3原EXE身份不同')
+    # 只读取准备服务的常量表。历史最大成长补丁和第 23 章招募操作数不在这些范围内。
+    identity=digest(raw)
+    if identity!=EXE_SHA256:
+        stage0_executable_sha256(raw)
     specs={'items':(0x602ad,215*23),'profiles':(0x6188a,29*7),'growth':(0x620a1,68*11),
         'promotion':(0x615fe,36*2),'special':(0x523d5,18),'fees':(0x52397,62),
         'notown':(0x523e7,30),'stage_rows':(0x6238d,26*31)}
     result={key:source_range(raw,va,size) for key,(va,size) in specs.items()}
     if digest(result['growth'])!=GROWTH_SHA256 or digest(result['promotion'])!='980123c50d9cb82dd221ce30dd6981505e52f8b6ff08e71c5a46db65fa8b1870':
         raise ValueError('G3原成长／转职表身份不同')
-    return result,{'exe_sha256':EXE_SHA256,'tables':{key:{'cva':hex(va),'size':size,'sha256':digest(result[key])}
+    return result,{'exe_sha256':identity,'tables':{key:{'cva':hex(va),'size':size,'sha256':digest(result[key])}
         for key,(va,size) in specs.items()}}
 
 
@@ -124,7 +128,7 @@ def _money(state,amount,trace,*,subtract):
         'before':old,'after':state['resource'],'amount':amount,'before_rolling_animation':True})
 
 
-def model_action(before,parameters,t):
+def model_action(before,parameters,t,*,gains=None):
     state=copy.deepcopy(before);trace=[];kind=parameters['kind'];outcome='completed'
     if kind=='buy':
         raw=parameters['raw'];identity=parameters['item'];entry=item(t,identity);price=word(entry,19)
@@ -176,9 +180,15 @@ def model_action(before,parameters,t):
         changed[32]=row[0];changed[7]=target
         _unit_write(state,raw,bytes(changed),trace,'promotion_identity','0x2aa00')
         growth=t['growth'][target*11:(target+1)*11]
+        if gains is not None and len(gains)!=5:
+            raise ValueError('转职成长必须逐项核对')
         for i,offset in enumerate((0x37,0x39,0x3e,0x42,0x46)):
+            low,high=growth[i*2:i*2+2]
+            gain=high if gains is None else gains[i]
+            if type(gain) is not int or not low<=gain<=high:
+                raise ValueError('转职成长超出表内范围')
             if growth[i*2+1]:
-                struct.pack_into('<H',changed,offset,(word(changed,offset)+growth[i*2+1])&65535)
+                struct.pack_into('<H',changed,offset,(word(changed,offset)+gain)&65535)
                 _unit_write(state,raw,bytes(changed),trace,'growth_after_ack','0x1e529')
         if row[1]:
             changed[59]=(changed[59]+row[1])&255

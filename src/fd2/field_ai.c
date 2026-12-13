@@ -370,6 +370,10 @@ int fd2_field_ai_magic_targets_score(
         for (size_t i = 0; i < targets->target_count; i++) {
             const fd2_field_unit *target =
                 &targets->units->items[targets->target_indices[i]];
+            /* field_ai_magic_targets_score @0x15b77（原登记同名）：
+             * 10..12 逐个跳过 0x1f183 判定免疫的目标，保留同组其他目标的分数。 */
+            if (magic_id >= 10u && fd2_field_attack_unit_ignores_terrain_modifier(target))
+                continue;
             int32_t add = target->hp >= value ? 8 : 24;
             /* corrected code0 0x2add3 的 DS qword fixup 指向 bound
              * payload code0 0x64358，常量为 1.5；0x4cd08 以 x87

@@ -95,6 +95,35 @@ static int command_at(fixture *f, int x, int y) {
     return 0;
 }
 
+/* field_player_command_execute @0x18d8c：空物品栏、没有法术或状态封锁都在展开后检查。 */
+static int test_command_opening(void) {
+    static const uint8_t ids[] = { 17, 18, 19, 20, 33, 34, 35 };
+    for (size_t i = 0; i < sizeof(ids); ++i) {
+        for (int moved = 0; moved <= 1; ++moved) {
+            fixture f; init(&f);
+            fd2_field_game *g = &f.game;
+            fd2_field_unit *actor = &g->units.items[0];
+            actor->unit_id = ids[i];
+            actor->detail_status[2] = 1;
+            for (size_t j = 10; j < 26; j += 2) ((uint8_t *)actor)[j] = 0x80;
+            CHECK(command_at(&f, 1 + moved, 1) == 0);
+            int blocked = moved && ids[i] != 18 && ids[i] != 19 && ids[i] != 34;
+            CHECK(g->command_open_disabled[FD2_FIELD_COMMAND_ATTACK] == 1);
+            CHECK(g->command_open_disabled[FD2_FIELD_COMMAND_MAGIC] == blocked);
+            CHECK(!g->command_open_disabled[FD2_FIELD_COMMAND_ITEM]);
+            CHECK(!g->command_open_disabled[FD2_FIELD_COMMAND_WAIT]);
+            CHECK(g->command_disabled[FD2_FIELD_COMMAND_MAGIC] &&
+                  g->command_disabled[FD2_FIELD_COMMAND_ITEM] &&
+                  g->command_selected == FD2_FIELD_COMMAND_WAIT);
+            CHECK(fd2_field_game_select_command_direction(g, FD2_FIELD_COMMAND_DIRECTION_LEFT) == 0);
+            CHECK(fd2_field_game_select_command_direction(g, FD2_FIELD_COMMAND_DIRECTION_RIGHT) == 0);
+            CHECK(!f.rng_calls && g->command_selected == FD2_FIELD_COMMAND_WAIT);
+            close_fixture(&f);
+        }
+    }
+    return 0;
+}
+
 static int test_zero_movement_command_and_cancel(void) {
     fixture f; init(&f);
     fd2_field_game *g = &f.game;
@@ -139,6 +168,39 @@ static int frozen(fixture *f) {
     CHECK(automatic_and_ack(g) == -1);
     CHECK(fd2_field_game_resume_player_controller(g) == -1);
     CHECK(!memcmp(g, &before, sizeof(before)) && calls == f->rng_calls);
+    return 0;
+}
+
+static int test_cancel_refocus_after_scroll(void) {
+    for (int command = 0; command <= 1; ++command) {
+        fixture f; init(&f);
+        fd2_field_game *g = &f.game;
+        uint32_t cells[24 * 24];
+        for (size_t i = 0; i < 24 * 24; ++i) cells[i] = UINT32_C(0xff000000);
+        g->map.cells = cells;
+        g->map.width = g->map.height = 24;
+        g->cursor_cell_x = g->units.items[0].x = 7;
+        g->cursor_cell_y = g->units.items[0].y = 14;
+        g->camera_cell_y = 13;
+        CHECK(fd2_field_game_confirm_cursor(g) == 0);
+        CHECK(fd2_field_game_move_cursor(g, 0, -1) == 1);
+        CHECK(fd2_field_game_move_cursor(g, 0, -1) == 1);
+        CHECK(g->camera_cell_y == 11 && g->cursor_cell_y == 12);
+        if (command) {
+            CHECK(fd2_field_game_confirm_cursor(g) == 0);
+            CHECK(fd2_field_game_execute_move(g, NULL, 0) == 0);
+            CHECK(g->interaction == FD2_FIELD_INTERACTION_COMMAND);
+            CHECK(g->units.items[0].y == 12 && g->camera_cell_y == 11);
+        }
+        CHECK(fd2_field_game_cancel_selection(g) == 1);
+        CHECK(g->interaction == (command ? FD2_FIELD_INTERACTION_UNIT_SELECTED : FD2_FIELD_INTERACTION_BROWSE));
+        CHECK(g->cursor_cell_x == 7 && g->cursor_cell_y == 14);
+        CHECK(g->units.items[0].x == 7 && g->units.items[0].y == 14);
+        CHECK(g->camera_cell_x == 0 && g->camera_cell_y == 11);
+        CHECK(!fd2_field_unit_has_acted(&g->units.items[0]) && f.rng_calls == 0);
+        CHECK(!g->pending_cell_event.valid && !g->player_post_waiting_phase);
+        close_fixture(&f);
+    }
     return 0;
 }
 
@@ -650,13 +712,19 @@ static int test_level_up_growth_rules(void) {
     return 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (test_command_opening()) return 1;
+    if (argc == 2 && !strcmp(argv[1], "--command-opening")) {
+        puts("command opening: 14 movement and disabled input cases passed");
+        return 0;
+    }
     if (test_level_30_experience_rule() ||
         test_level_up_growth_rules() ||
         test_source_profile28_and_map_mark_lifecycle() ||
         test_source_player_path_failure_keeps_reset_prefix() ||
         test_source_player_path_other_byte_moves_right() ||
         test_zero_movement_command_and_cancel() ||
+        test_cancel_refocus_after_scroll() ||
         test_full_path_last_match_and_cancel() ||
         test_final_lookup_after_acted_and_no_retry() ||
         test_wait_recovery_and_special_cell_gate() ||

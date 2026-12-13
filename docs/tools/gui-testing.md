@@ -22,6 +22,14 @@ ctest --test-dir build/linux-test -R '^native_window$' --output-on-failure --no-
 
 提供[原版资源](../user-guide.md#游戏资源和启动模式)及 `START.SAV` 后，配置时加 `-DFD2SDL_TEST_ORIGINAL=ON`，用 `ctest --test-dir build/linux-test -R '^field_play_input$' --output-on-failure --no-tests=error` 验证正式 SDL 战场的待机、攻击及收尾。该入口不运行 DOSBox，也不执行 WGC。
 
+验收 Linux 交付包时，还要从解包目录运行两次首战存档检查。准备与 [Web 战场存档检查](README.md#web-资源与存档回归)相同的三份活动档，在有 `original_game/` 的目录执行。下例还需要 `xdotool`、Pillow 和 NumPy。
+
+```bash
+xvfb-run -a -s "-noreset -screen 0 1024x768x24" python3 -B tests/platform/linux/active_save.py /path/to/unpacked/fd2sdl . build/test-artifacts/runs/fd2-linux /path/to/initial.SAV /path/to/first.SAV /path/to/second.SAV
+```
+
+[检查脚本](../../tests/platform/linux/active_save.py)只在私有 Xvfb 窗口操作。每次先比对三项标题，读档后核实回合和坐标，再从空地菜单保存。第一次进程退出后，第二次从同一输出路径读档。两次都要求确认前存档内容和时间戳不变，退出后整档与参照一致。检查 `active-*/active-save.json` 中的进程退出状态、截图和音频摘要。SDL 磁盘设备录到的 48 kHz 立体声须两个声道都有信号，实体扬声器另验。
+
 ## Windows：WGC 和后台输入
 
 使用 MSVC、Windows SDK、C++/WinRT 和可交互桌面。启用 `BUILD_TESTING` 后可构建 `fd2_field_play_input_driver`。`graphics_job` 检查 Job 对本轮进程树的正常、失败和超时清理。`field_play_input` 还要求 `FD2SDL_TEST_ORIGINAL=ON` 及本地资源。用与构建一致的 `-C Debug` 或 `-C Release` 执行 CTest。
@@ -32,6 +40,24 @@ ctest --test-dir build/linux-test -R '^native_window$' --output-on-failure --no-
 - 静态页用首尾离散帧判断。动态过渡须先确认采集就绪，再发唯一触发键。未采到必要阶段就记录缺证，不放宽像素门或补发按键。
 
 Windows 的 `launcher_window` 还核对 GLSL 滤镜的实际输出。2026-12-03 本机两份候选的 GLSL 窗口连续 WGC 均得到全黑帧，补采结束后两路显示通知均为关闭。按[显示需求与恢复](#显示需求与恢复)临时恢复显示后，当前候选通过滤镜像素、配置写回和无效滤镜回退检查。遇到同类现象时保留失败证据，恢复显示后定向复跑 `launcher_window`。
+
+### FD2 战败画面缺帧诊断
+
+战败后第一幅图应渐亮，随后切换到第二幅。若已有连续采集在等待第一幅图时超时，先检查进程、输入和原版参照。仅对缺证路线，在独立输出目录用下列方式补采。先设置当前构建的 `$driver` 和 `$game`，将 `$recording` 指向该路线已核验的原版目录，`$out` 指向 `build/test-artifacts/runs/` 下不存在的目录。
+
+```powershell
+& $driver run-job 420000 python -B tests/platform/windows/fd2_stage_replay.py --driver $driver --game $game --recording $recording --output $out
+$replayStatus = $LASTEXITCODE
+if (Test-Path -LiteralPath "$out/finish-series/same-time/samples.jsonl") {
+    python -B tools/verify_fd2_defeat_frames.py --game $game --driver $driver $out
+    if ($LASTEXITCODE) { throw '战败诊断回执不完整' }
+}
+if ($replayStatus) { throw "回放仍未通过，查看 $out" }
+```
+
+回放器在战败路线的子进程中设置 `FD2SDL_WGC_TRACE_DUPLICATES=1`。窗口驱动把与上一张已保存图像时间戳相同的后续样本另存到 `finish-series/same-time/`，上限 32 张。它们不进入 `frames.jsonl`，也不计入采集就绪和正式帧数。主序列仍要求时间戳严格递增。
+
+仅 SDL 第一幅战败图可在实时采集时使用同时间戳样本。等下一张主帧公布后，按 PID、HWND、客户区和性能计数器核对前后顺序，整张图符合原版要求才继续。回执用 `same_timestamp_as_frame` 指向前一张主帧，另存样本的文件名、序号和摘要。第二幅图仍须在后续主帧出现。采集结束后按完整索引和驱动摘要重新核对。[诊断工具](../../tools/verify_fd2_defeat_frames.py)的 `additional_full_brightness` 列出主帧未达到全亮、同时间戳的样本已达到全亮的记录。离线查到图像不改写原来的超时或差异结果。
 
 ### FDPS 原版窗口
 
@@ -1328,6 +1354,31 @@ MAP02 的取证先由原版从手工槽进入战场并写出活动存档，再�
 
 FULL 战斗动画工具 `run_original_battle_animation.py` 默认保持显示现状。只有需要临时保持显示时才传入 `--hold-display`。DOSBox-X 的 WAV 按当前原版参照使用 48 kHz。SDL 应用混音与 Windows 进程回环分别按各自的 WAV 格式核验。
 
+### FD2 战斗音效录音与回放
+
+[实窗工具](../../tools/run_original_battle_animation.py)对物理命中、法术 0、治疗 13 各用一份受控活动档。用已核验的 Windows 测试构建、窗口驱动、DOSBox-X 和版本化配置。以下命令在仓库根目录执行。每次选择一个仍待验的场景，已有原版记录时只启动 SDL。目录名中的序号用于标识本机记录，换候选时只改 `$out`。需要 Pillow、NumPy 和 SciPy。
+
+```powershell
+$game = 'build/fd2-supplement-stage16-msvc/Release/fd2sdl.exe'
+$driver = 'build/fd2-supplement-chest-msvc/Release/fd2_field_play_input_driver.exe'
+$dos = 'build/test-artifacts/tools/dosbox-x-2026.10.01/bin/x64/Release SDL2/dosbox-x.exe'
+$bootstrap = "$env:LOCALAPPDATA/DOSBox-X/dosbox-x-2026.10.01.conf"
+$scenario = 'physical-full-hit' # 另两项为 player-magic0、player-heal13
+$reference = "build/test-artifacts/dosbox-reference/fd2/core-animation/$scenario-01"
+$out = "build/test-artifacts/runs/fd2-interactions/$scenario-02"
+$mode = if (Test-Path -LiteralPath $reference) { '--recording' } else { '--reference-output' }
+& $driver run-job 600000 python -B tools/run_original_battle_animation.py --root . --driver $driver `
+    --dosbox $dos --bootstrap $bootstrap --sdl $game --scenario $scenario --artifacts $out `
+    $mode $reference --sdl-audio-source app-mix --verify-core
+if ($LASTEXITCODE) { throw "检查本次回执 $out" }
+python -B tools/verify_fd2_battle_recordings.py --game $game "$out/comparison.json"
+```
+
+- 首次使用 `--reference-output` 时，按[原版身份检查](../formats/original-reference.md)核对 20 份资源、版本化配置和实际命令，仅将已核资源复制至临时挂载。保留测量档、原始 WGC、录音和回执。失败后检查现有文件，不覆盖原报告。
+- `--recording` 核对场景、输入档、按键、窗口进程、连续帧、录音及实测存档。标题前的 ESC 次数可以不同，选续关至保存的按键必须相符。复用时新分析结果留在本次运行目录。
+- `--verify-core` 只检查每类动作规定的关键帧和每组音效的代表峰。[录音复核工具](../../tools/verify_fd2_battle_recordings.py)再查已配对画面的完整整数缩放和精确 RGB 值、最终存档、每个预期声音的峰数和顺序。可一次传入多个不同场景的 `comparison.json`。退出 1 时分别看 `exact_pairs`、`same_save` 和 `expected_peaks`。
+- 录音比较沿用原始 11,025 Hz 样本的前 661 点，重采样至 48 kHz，逐段找归一化相关峰。相邻起点至少隔半个模板，最低相关系数 0.8，与同一窗口次优候选至少相差 0.05。同字节样本保留所有别名。只报告每份 WAV 内的峰间隔，不能推断运行中的音库指针、按键生效时刻、设备输出或整段演出的时序一致性。
+
 ### 标题与自然开场对照
 
 以下是当前目录结构的示例，不是新执行记录。需要匹配的 DOSBox-X、原版资源、MSVC 测试构建和 Python 的 Pillow。确认实际 DOSBox-X EXE 路径；使用新产物目录。以 owned Job 包裹 Python 和子进程树：
@@ -1342,3 +1393,1681 @@ $dosbox = 'C:/Tools/DOSBox-X/dosbox-x.exe'
 `run_original_comparison.py` 核标题菜单方向键和取消，不覆盖新游戏。`run_original_opening.py` 以相同参数执行自然开场，需单独的目录和足够的 Job 时限。`run_original_end_turn.py`、`run_original_load.py` 分别检查回合和活动存取档，使用有正确前置状态的原版 `START.SAV` 或显式只读夹具。先阅读对应脚本的场景与判据，不能把受控夹具换成任意外来存档。历史原版截图和来源资格见[历史证据索引](../history.md)。
 
 对还原了随机成长的参照，`run_original_reward.py --scenario learn` 用原资源逐项核对升级成长与学法术提示。两端分别核对成长范围，各自保留抽取值。此场景的验收止于学法术提示。
+
+### FD2 服务与片尾录音
+
+以下命令用于 Windows。沿用[逐关实窗回放](#fd2-按关卡和分支回放)已核对的构建树和输入。先准备好 `$driver`、`$game`、`$dos`、`$bootstrap` 和 `$build`。示例中的编译配置为 Release。开窗前关闭上一例的进程，按原版、SDL 的顺序串行操作。只在没有同条件参照时采集原版，每次重采另选新目录。遇到采集失败先保留原始回执。
+
+```powershell
+$ref = 'build/test-artifacts/dosbox-reference/fd2'
+$runs = 'build/test-artifacts/runs'
+$run = "$runs/fd2-interactions"
+$musicRef = "$ref/settlement-audio"
+$musicRun = "$run/settlement-audio"
+$window = 'tests/platform/windows/fd2_settlement_window.py'
+$replay = 'tests/platform/windows/fd2_stage_replay.py'
+$hotel = @('--source',"$runs/fd2-stages-15-19/entry-stage17-entry-02",
+    '--archive-case','stage18-entry','--reinforcement',"$ref/stage-opcodes/opcode46-chapter19",
+    '--audio-excerpt','hotel')
+$credits = @('--source',"$runs/fd2-stages-25-29/entry-stage25-five-01",
+    '--archive-case','stage26-five','--audio-excerpt','credits')
+foreach ($name in 'settle-stage18-entry-01','settle-stage26-five-01') {
+    $route = if ($name -like '*stage18*') { $hotel } else { $credits }
+    if (-not (Test-Path -LiteralPath "$musicRef/$name")) {
+        & $driver run-job 420000 python -B $window --driver $driver @route --dosbox $dos `
+            --bootstrap $bootstrap --output "$musicRef/$name"
+        if ($LASTEXITCODE) { throw "原版采集失败 $name" }
+    }
+    & $driver run-job 420000 python -B $replay --driver $driver --game $game `
+        --recording "$musicRef/$name" --output "$musicRun/$name"
+    $code = $LASTEXITCODE
+    if ($code -notin (0,1) -or -not (Test-Path -LiteralPath "$musicRun/$name/pair.json")) {
+        throw "配对未完成 $name"
+    }
+    $pair = Get-Content "$musicRun/$name/pair.json" -Encoding utf8 -Raw | ConvertFrom-Json
+    if (-not $pair.same_result -or $pair.frames.original_only -or $pair.frames.sdl_only) {
+        throw "画面顺序或状态不同 $name"
+    }
+    Write-Output "$name 逐像素对照退出码 $code"
+}
+```
+
+`hotel` 覆盖第 18 关结算、14 页对白和第 19 关酒店保存。`credits` 从短结局最后一页对白附近开始录音，到第二段字幕结束采集。录音截段有独立的结果名，不能代替完整结局。原版 HOST_W 启停必须绑定到已核实的窗口，SDL 取测试静音前的应用混音。实窗逐像素对照退出 1 时保留失败，只要顺序、状态、录音和回执均完整，仍能单独核对音乐。
+
+教会场景从标题载入同一受控档，经服务菜单回到酒店，保存至首槽。复活成功和两种转职都在确认前等持续 WGC 就绪，核实最后提示进入等待状态，确认退出并返回服务菜单后才停止录音。复活不足一元仅验提示、取消及存档。转职从原表指定范围内逐一重画候选数值，以实际提示确定增量，再按每端的结果推演保存内容。任何一项不唯一、缺失或顺序错误都不能通过。
+
+单查拒绝和取消时，将下方循环的场景换成 `'p3-revive-cancel','p4-promote-cancel'`。先选「否」，重新确认时按 Esc，再从名单返回、出店、进店。复活需保留金钱和退场状态，特殊转职需保留原职业和物品 90。要求酒店写盘时间发生变化、整档仍与输入档相同。两条路线不进入成功演出。复核时显式指定对应的 SDL 候选和已保存的两端回执。
+
+```powershell
+$services = @('--reference',$ref,'--runs',$runs,'--dosbox',$dos,'--bootstrap',$bootstrap)
+python -B tools/verify_fd2_services.py @services --game $game --church "$run/church" `
+    --cancel-only --output "$run/church-cancel-01.json"
+if ($LASTEXITCODE) { throw '教会取消复核未完成' }
+python -B tools/analyze_fd2_prepare_frames.py --church-cancel "$run/church-cancel-01.json"
+```
+
+```powershell
+$service = 'tests/platform/windows/fd2_service_window.py'
+foreach ($name in 'p3-revive-insufficient','p3-revive','p4-promote-normal','p4-promote-special90') {
+    $job = @('run-job',300000,'python','-B',$service,'--driver',$driver,'--scenario',$name)
+    if (-not (Test-Path -LiteralPath "$ref/church/$name-01")) {
+        & $driver @job --dosbox $dos --bootstrap $bootstrap --output "$ref/church/$name-01"
+        if ($LASTEXITCODE) { throw "原版教会采集失败 $name" }
+    }
+    & $driver @job --game $game --output "$run/church/$name-01"
+    if ($LASTEXITCODE) { throw "SDL 教会采集失败 $name" }
+}
+```
+
+[存档和画面复核](../../tools/verify_fd2_services.py)默认读取各端的 `-01` 目录。重采 SDL 后用 `--sdl-retry p4-promote-normal-02` 这样的参数逐项指明，不自动跳过首轮失败。省略 `--church` 时单独复核 2026-12-08 商店归档，区分原始帧、仅有逻辑图和非整数色块，旧程序按回执中的摘要计。命令退出 0 只表示所列输入、回执和状态检查完成，逐像素差异见 `different`。只有具备相应本地归档时才执行商店命令。
+
+```powershell
+$services = @('--reference',$ref,'--runs',$runs,'--dosbox',$dos,'--bootstrap',$bootstrap)
+python -B tools/verify_fd2_services.py @services --output "$run/shops-01.json"
+python -B tools/verify_fd2_services.py @services --game $game --church "$run/church" `
+    --output "$run/church-01.json"
+if ($LASTEXITCODE) { throw '教会复核未完成' }
+cmake --build $build --config Release --target fd2_bgm_probe
+if ($LASTEXITCODE) { throw '音乐探针构建失败' }
+$probe = "$build/Release/fd2_bgm_probe.exe"
+python -B tools/verify_fd2_settlement_music.py --probe $probe --game $game `
+    "$musicRun/settle-stage18-entry-01/pair.json" "$musicRun/settle-stage26-five-01/pair.json"
+python -B tools/verify_fd2_settlement_music.py --probe $probe --game $game `
+    --church-report "$run/church-01.json"
+```
+
+[音乐复核](../../tools/verify_fd2_settlement_music.py)用实际音频后端分别渲染 15 首可用曲目的前 36 秒。酒店与片尾取预定检查点附近的窗口。教会取录音开始后 0.70–2.30 秒和停止前 1.45–0.45 秒。工具比较主要频率随时间的变化，输出所有候选及得分。只有每个窗口的指定曲目都独占首位才退出 0。此项不判断播放时钟、音色、响度、整段波形或扬声器输出。
+
+### FD2 战场道具归档复核
+
+[道具复核工具](../../tools/verify_fd2_item_records.py)只读本地 2026-12-08 的归档。由 `runs/fd2-early-and-items-20261208/verification-summary.json` 定位 35 组配对，核对归档清单、输入投递、原始窗口、夹具和退出后的保存状态。单端的 `probe_cases_passed` 只表示该端完成。工具另用原表重算道具效果，与各端详情页、测量位置和整档核对，最后比较两份存档。只读路线要求退出后旧档未变。原版与历史 SDL 有整帧差异或原图不合格时退出 1，检查 JSON 中每组的 `frames` 和 `missing`。缺任一来源时不得补零或改用其他候选。
+
+```powershell
+python -B tools/verify_fd2_item_records.py --artifacts build/test-artifacts --dosbox $dos `
+    --output build/test-artifacts/runs/fd2-interactions/items-01.json
+python -B tools/analyze_fd2_item_frames.py --items build/test-artifacts/runs/fd2-interactions/items-01.json `
+    --output build/test-artifacts/runs/fd2-interactions/items-phases-02.json
+```
+
+[画面定位](../../tools/analyze_fd2_item_frames.py)只读已完成的复核报告，保留原始整帧差异和未配对数。两端镜头必须能由地形独立定位到同一位置。范围查色表取各自回执中的编号，各需至少一整格地形支持。角色按原图合成上移六行的站姿、光标、上方菜单和地形板小图。屏幕下缘只见一行时保留全部可能站姿。旧 SDL 撤销命令后缺失的状态板单独列出，不从剩余差异扣除。工具不签核时钟或当前候选。
+
+### FD2 掉落与法术旧档
+
+[旧档复核工具](../../tools/verify_fd2_loot_records.py)核对本地 `battle-magic-and-loot/` 的十组战利品和宝箱以及三组法术列表、伤害和治疗。只读检查原版输入、图像和存档。历史 SDL 侧只剩回执、终值和文件摘要，不能比对整帧。当前 `fd2_event_probe` 走正式活动档读取入口，输出单位记录及绘制侧的图像缓存编号。对照原版 `0x10010` 检查隐藏单位、首次出现顺序和重复编号。两次保存要分别核对整档，旧版差异重算校验和后还必须命中整份密文摘要。
+
+```powershell
+cmake --build $build --config Release --target fd2_event_probe
+if ($LASTEXITCODE) { throw '事件探针构建失败' }
+$probe = "$build/Release/fd2_event_probe.exe"
+python -B tools/verify_fd2_loot_records.py --reference $ref --dosbox $dos --probe $probe `
+    --output "$run/loot-01.json"
+```
+
+### FD2 四槽跨关互读
+
+[四槽窗口](../../tests/platform/windows/fd2_manual_interop_window.py)使用第 4、5、11 关的三份酒店档。先核对原版和 SDL 的结算回执及两个整档的摘要。首轮用对端的槽 0 组合出关号分别为 4、1、5、11 的四个槽。保留第 4 关来源的活动区、槽 1 和各槽未写尾部。这一步是受控组合。后面三轮直接读取对端上轮的末档。
+
+每轮从标题读槽 `i`，进酒店另存到 `(i+1)%4`。取消选槽后从酒店读 `(i+2)%4`，存回 `i`。两次读取时选中关号都只出现一次。两次保存都要重开选槽画面，取消和读档不应改写文件。每次写盘依据 [0x2968d 的写入范围](../../tools/fd2_transition_oracle.py)核对 22,987 字节。四轮覆盖标题和酒店各四个读取位置。
+
+`$game`、`$driver`、`$dos` 和 `$bootstrap` 分别指向待测程序、实窗驱动、DOSBox-X 及其配置。`$replays` 指向已核对的结算配对目录。`$out` 用本轮新目录。只在对应原版参照缺失时采集。如果同名记录失败，保留原件，另设后缀并明确替换数组中那一项。
+
+```powershell
+$script = 'tests/platform/windows/fd2_manual_interop_window.py'
+$storage = 'build/test-artifacts/dosbox-reference/fd2/manual-interop'
+$out = "build/test-artifacts/runs/manual-$([guid]::NewGuid().ToString('N'))"
+$dosCases = 0..3 | ForEach-Object { "$storage/slot-$_-1" }
+$gameCases = 0..3 | ForEach-Object { "$out/slot-$_-1" }
+$pairs = @('--pairs', "$replays/settle-opcode11-chapter4-01/pair.json",
+    "$replays/settle-opcode17-chapter5-01/pair.json", "$replays/settle-stage10-entry-01/pair.json")
+for ($i=0; $i -lt 4; $i++) {
+    $job = @('run-job',170000,'python','-B',$script,'--driver',$driver,'--slot',$i)
+    if (-not (Test-Path -LiteralPath $dosCases[$i])) {
+        $from = if ($i) { @('--previous',$gameCases[$i-1]) } else { $pairs }
+        & $driver @job --dosbox $dos --bootstrap $bootstrap --output $dosCases[$i] @from
+        if ($LASTEXITCODE) { throw '原版读回失败' }
+    }
+    $from = if ($i) { @('--previous',$dosCases[$i-1]) } else { $pairs }
+    & $driver @job --game $game --output $gameCases[$i] @from
+    if ($LASTEXITCODE) { throw 'SDL 读回失败' }
+}
+python -B tools/verify_fd2_manual_interop.py --driver $driver --game $game --dosbox $dos @pairs --original @dosCases --sdl @gameCases
+if ($LASTEXITCODE) { throw '四槽证据不完整或整帧有未解释的差异' }
+```
+
+[独立复核](../../tools/verify_fd2_manual_interop.py)核验对端交接、输入送达、游戏响应、每次读写及原始帧。重放已有原版记录时，复核命令另加 `--recorded-sdl` 和原先第 0、1、2 轮的三个 SDL 目录，使用当时的三份结算配对和原版目录。复核会先确认新旧 SDL 交接档逐字节相同，再核对当时提供给原版的回执。城镇整帧依据进城底图、当前关号及人物步态复原。酒店选槽时若眨眼，先核验两端完整的 80×80 头像，再将对应资源换入原画面核对整帧。原始像素差保留在 `differences` 中。
+
+单独检查退店底图时，在仓库根目录运行 `& "$b/Release/fd2_field_prepare_play_test.exe" --town-background`。它用真实资源核对五个菜单位置、无效关号和重新入城。涉及存档读写或服务循环变动时再按上面的实窗流程核对。
+
+### FD2 标题长按与四槽菜单
+
+[采集器](../../tests/platform/windows/fd2_title_input_window.py)使用 Windows WGC 和同一轮的 PID、HWND。沿用上述 `$ref`、`$run`、`$driver`、`$dos`、`$bootstrap` 和 `$game`。仅活动档取自然首存。仅手工档由本地 `START.SAV` 在内存把活动关号置为 FF 并重新计算校验和，保留两个有效手工槽。两个类型都有时直接取 `START.SAV`。两端都要求启动后默认选中 START，打开 LOAD 后核整张 310×86 选槽面板。原件、隔离档内容和修改时间保持不变。
+
+```powershell
+$first = "$ref/early-stages/empty-start-v2/natural-stage0-measured.SAV"
+$title = 'tests/platform/windows/fd2_title_input_window.py'
+foreach ($mode in 'mixed','active','manual') {
+    $job = @('run-job',180000,'python','-B',$title,'--driver',$driver,'--mode',$mode,'--first-save',$first)
+    if (-not (Test-Path -LiteralPath "$ref/title-input/$mode-01")) {
+        & $driver @job --dosbox $dos --bootstrap $bootstrap --output "$ref/title-input/$mode-01"
+        if ($LASTEXITCODE) { throw "原版标题采集失败 $mode" }
+    }
+    & $driver @job --game $game --output "$run/title-input/$mode-01"
+    if ($LASTEXITCODE) { throw "SDL 标题采集失败 $mode" }
+}
+python -B tools/verify_fd2_title_input.py --reference "$ref/title-input" --sdl "$run/title-input" `
+    --game $game --first-save $first --output "$run/title-01.json"
+```
+
+[复核工具](../../tools/verify_fd2_title_input.py)分开检查按键投递、松键后至少 600 毫秒的选择保持和游戏画面。要求长按时长由 QPC 回执证实且远离重复阈值，短按在 80–150 毫秒内释放，不含 150 毫秒。重复次数仅供预测最终选项。所有检查点都核实整数放大色块，再逐像素比较 320×200 逻辑整帧。
+
+#### FD2 片头跳过与标题音乐
+
+[采集器](../../tests/platform/windows/fd2_intro_skip_window.py)沿用上面的窗口驱动、原始 `START.SAV` 和版本锁定。两次运行须串行。按真实滚动位置等待闪电和下一处检查点，各端只按一次 Esc。不允许启动时自动跳过或按固定秒数猜测画面。已有匹配原版记录时直接复用，SDL 输出选新的空路径。
+
+```powershell
+$skip = 'tests/platform/windows/fd2_intro_skip_window.py'
+$job = @('run-job',180000,'python','-B',$skip,'--driver',$driver)
+$o = "$ref/title-input/skip-01"
+$s = "$run/title-input/skip-01"
+if (-not (Test-Path -LiteralPath $o)) {
+    & $driver @job --dosbox $dos --bootstrap $bootstrap --output $o
+    if ($LASTEXITCODE) { throw '片头原版采集失败' }
+}
+if (-not (Test-Path -LiteralPath $s)) {
+    & $driver @job --game $game --output $s
+    if ($LASTEXITCODE) { throw '片头 SDL 采集失败' }
+}
+$probe = 'build/fd2-supplement-stage16-msvc/Release/fd2_bgm_probe.exe'
+python -B tools/verify_fd2_intro_skip.py --original $o --sdl $s --driver $driver --game $game --probe $probe
+```
+
+[复核工具](../../tools/verify_fd2_intro_skip.py)核实投递回执、画面顺序和前后存档，另列按键到红屏、标题的时间及红屏到标题间的共同画面。标题静置录音按程序混音的第 0.5 至 5.5 秒与本地曲库比对。曲目排名、整帧相同和时钟是否一致分别报告。
+
+#### FD2 法术选择与事件出口
+
+Windows 测试树 `$b` 启用 `BUILD_TESTING` 和 `FD2SDL_TEST_ORIGINAL`。需要记录分支时在配置阶段追加 `-DFD2SDL_TEST_FLOW_TRACE=ON`。默认关闭，发行构建保持关闭。`$image` 指向已验证的原版 LE 重定位镜像。Python 需要本地 Unicorn 和 Pillow。原版指令在受控参数下执行，游戏进程不读取该镜像。
+
+```powershell
+cmake --build $b --config Release --parallel --target fd2_field_magic_commit_test fd2_strike_probe fd2_result_probe
+$pattern = '^field_ai_magic_(matrix|immunity)$'
+ctest --test-dir $b -C Release -N -R $pattern
+ctest --test-dir $b -C Release -R $pattern --no-tests=error --output-on-failure
+$probe = "$b/Release/fd2_strike_probe.exe"
+python -B tools/verify_fd2_ai_scores.py --image $image --probe $probe
+python -B tools/verify_fd2_counter_gates.py --image $image --probe $probe
+python -B tools/verify_fd2_results.py --image $image --probe "$b/Release/fd2_result_probe.exe" `
+    --roster-interior 1> "$run/roster.json" 2> "$run/roster.log"
+python -B tools/audit_fd2_flow_trace.py --log "$run/roster.log"
+python -B tools/audit_fd2_action_exits.py --runs $runs --reference $ref
+python -B tools/verify_fd2_equipment_records.py --reference "$ref/battle-and-equipment" --dosbox $dos
+```
+
+- [AI 评分](../../tools/verify_fd2_ai_scores.py)按目标组分别检查法术和物品。修复后追加 `--failed <首次报告.json>` 只重放同一镜像、同一输入集的差异。法术选择测试可按 `--ai-matrix 9:0 30:0 30:1` 限定法术编号与演出开关。
+- [反击资格](../../tools/verify_fd2_counter_gates.py)对照原版 `0x1f0dc` 和生产函数。每组传入原版顺序的两条活动记录。核对 215 个编号、8 个槽、空栏、优先级、坐标和状态，不执行战斗演出。
+- [动作出口](../../tools/audit_fd2_action_exits.py)要求保留前三批回调报告、各阶段专项探针和五箱配对。按关号区分同号动作，逐条检查输入摘要、条件、对白和关键提交。报告区分旧档推导、局部探针、配对实窗及前置条件排除的失败出口。核对库存门时也要检查是否存在绕开它的路径或后续写入。该报告不计为实测流程日志。
+- [出口清单](../../tools/audit_fd2_flow_trace.py)只接收关卡、公共事件和准备服务中实际执行的分支。预检遍历不计，错误出口另列。`--log` 可多次指定，用于非图形 CTest 的 `-V --output-log` 日志。窗口脚本将游戏输出单独写入 `game.log`。共用实窗逐个传入 `--window <含 report.json 的目录>`，逐关回放传入 `--replays <本轮回放根目录>`。两者均需 `--game <本轮候选>`，先核对候选摘要、配置和正常退出，再按日志归并。不要对同一目录同时指定两种来源。缺记录需查实际触发条件。
+- [装备和战斗旧档](../../tools/verify_fd2_equipment_records.py)按实际输入、画面与状态识别场景。保留旧 SDL 身份及截图缺失项，不作当前版本验收。
+
+#### FD2 入场和胜负对白差异汇总
+
+[逐页诊断](../../tools/analyze_fd2_story_frames.py)从实窗配对回溯到触发档。入场先验证前次结算和酒店档，再按实际出阵名单生成对白。传入该次采集的 SDL 程序。可重复传入 `--prior` 指定同一配对的早期报告，每次只复核尚有残差的页。保留首次原始差异。下面以本机第 22 关交接为例。
+
+```powershell
+$runs = 'build/test-artifacts/runs'
+$run = "$runs/fd2-interactions"
+$batch = "$runs/fd2-stages-25-29"
+$folder = "$runs/fd2-stages-20-24/settle-stage22-five-01"
+$session = Get-Content "$folder/report.json" -Encoding utf8 -Raw | ConvertFrom-Json
+$candidate = $session.processes[0].command[0]
+if ((Get-FileHash $candidate).Hash -ne $session.exe_sha256) { throw '该版本的程序已变化' }
+python -B tools/analyze_fd2_story_frames.py --game $candidate --image $image "$folder/pair.json"
+```
+
+[汇总工具](../../tools/summarize_fd2_story_frames.py)读取各批 `pair.json` 和已经取得的诊断报告。早期整批报告在末五关目录，随后按 `story` 和 `entry` 各自的复核顺序合并。拒绝候选不符、先前报告缺失、错页、漏页和重复计入已证实的页。未覆盖的其他帧单列。下列命令只读文件，不启动游戏。
+
+```powershell
+$reports = @((Get-ChildItem "$batch/story-frames-*.json" | Sort-Object Name).FullName)
+foreach ($group in 'story','entry') {
+    foreach ($d in (Get-ChildItem $run -Directory -Filter "$group*" | Sort-Object Name)) {
+        if ($d.Name -match "^$group(-[0-9]+)?$") { $reports += (Get-ChildItem $d.FullName -Filter '*.json' | Sort-Object Name).FullName }
+    }
+}
+$summary = python -B tools/summarize_fd2_story_frames.py --runs $runs @reports
+if ($LASTEXITCODE -ne 0) { throw '有未解释的对白差异或证据链断裂' }
+$summary | ConvertFrom-Json | Select-Object -ExpandProperty sections
+```
+
+#### FD2 城镇和战场画面归类
+
+[准备画面检查](../../tools/analyze_fd2_prepare_frames.py)回溯酒店档和手工槽名册。城镇选项要求 312×192 完整图层匹配，酒店和出阵提示的头像要匹配整个 80×80 区域。出阵选人核实图标形态、变更像素和形态变化范围。已保存的 `handoffs.json` 有出阵记录时直接沿用，单独的胜利档仍需检查双方原件和写档。
+
+[战场定位](../../tools/analyze_fd2_field_frames.py)核对存档、镜头、移动范围查色表、地形、角色和焦点小图。初查用 `--output` 指定新的空目录。后续按顺序追加 `--prior`，每次只算尚未解释的帧。配对结果和原始截图保持只读。两个早期目录记录了中止前完整写出的配对。其余进度从下一份报告继续。汇总时 `unresolved` 仍保留旧版差异。`pending` 排除已有新版本证据的结果页。只要还有待查帧，返回值为 1。
+
+- 原版同帧有不同地形相位时，以每行完整的 24 像素区段求交。只接受一次相邻切换，记录可行的分界行。范围颜色按原版 `0x51a97` 的 20 步序列检查。SDL 仍须整幅画面相位一致。
+- 原版 `shape_blit_palette_lut_24x24 @0x4e016` 对跳过的目标像素查表。交替写入时，每对中的第一个像素保留底色。若查表引入水色，整帧须有共同的水色相位。第 28 关单格可能同时匹配数张表，保留原始编号，另求完整地形格共同支持的唯一解。
+- 421 对话的头像须在两端分别匹配完整 80×80 资源。命令图标的普通和高亮帧分别记录。资源对应只说明像素差异的来源，默认选择、动画时序和原始整帧仍需独立验收。
+- [界面图层](../../tools/fd2_field_overlays.py)逐像素核实人物状态、地形板与存档问题。只在证据完整的一端扣除对应图层，另一端仍须核对未遮挡的地图。退框要求整行完整且位置有序，角色切换共用一个分界行。焦点交接也要核对完整图块，保留所有未解释像素。
+- 单查退框可运行 `& "$b/Release/fd2_field_play_result_test.exe" --choice-slide`，若确认已通过，只查拒绝与取消用 `--choice-slide-cancel`。检查退出询问的五个滑出位置、问题文字与阴影、按钮和答复残影。常规 `field_play_result` 已包含这三条路径。
+
+```powershell
+$run = "$runs/fd2-interactions"
+$story = "$run/story-summary-01.json"
+$prep = "$run/prepare-frames-01.json"
+python -B tools/analyze_fd2_prepare_frames.py --runs $runs --story $story
+$mapArgs = @('--image',$image,'--story',$story,'--prepare',$prep)
+$priorMap = foreach ($i in 1..8) { '--prior'; "$run/maps-0$i" }
+$repairs = @('--menu-repair',"$run/notice/menu-01.json","$run/notice/result-frames-01.json",
+             '--menu-repair',"$run/notice-02/menu-02.json","$run/notice-02/result-frames-01.json")
+python -B tools/analyze_fd2_field_frames.py @mapArgs @priorMap @repairs --summary-only
+```
+
+**检查第 25 关开箱时的菜单。** [实窗检查](../../tools/fd2_chest58_evidence.py)按待机前的行动菜单资源及坐标核对 421 询问、答复前和结果页。避开上方图标被角色盖住的最后六行和下方对白框。SDL 从确认可以答复的连续帧开始，至录像结束，每一帧都要能恢复整数倍率的 320×200 画面，行动菜单不得重新出现。
+
+[默认命令检查](../../tools/verify_fd2_chest_commands.py)只取已有实窗的命令页和下移后的待机页。原版 `0x18d8c` 跳过栈检查与图标展开，在进入 `0x177fc` 前读取禁用表与首选项。用同一张表再进一次模拟下级取消。SDL 探针从原地移动执行到物品菜单，再取消返回。若只检查移动禁法例外与空栏，运行 `& "$b/Release/fd2_field_player_controller_test.exe" --command-opening`。
+
+```powershell
+cmake --build $b --config Release --target fd2_event_probe
+python -B tools/verify_fd2_chest_commands.py --image $image --probe "$b/Release/fd2_event_probe.exe" `
+    --pairs "$runs/fd2-stages-20-24/linked-chests" --source "$ref/stage-opcodes/stage25-58/fixture.sav"
+```
+
+[菜单复查工具](../../tools/verify_fd2_chest_menu.py)保留原版及旧版的逐帧结论，另查新版本的配对。先用[联动宝箱采集器](../../tests/platform/windows/fd2_linked_chests_window.py)串行采集本次失败的箱子，输出目录名沿用原版目录名，上层换为本轮目录。两份 `--game` 必须与各自的候选回执一致。以下示例对应本机两次修复。复查报告写入新路径，已存在时直接读原报告。结果页的水面和角色形态另行定位。
+
+```powershell
+$old = "$runs/fd2-stages-20-24/linked-chests"
+$one = "$run/notice"
+$two = "$run/notice-02"
+$firstGame = 'build/fd2-supplement-notice-msvc/Release/fd2sdl.exe'
+$secondGame = 'build/fd2-supplement-chest-close-msvc/Release/fd2sdl.exe'
+python -B tools/verify_fd2_chest_menu.py --before $old --after $one --game $firstGame
+python -B tools/verify_fd2_chest_menu.py --before $one --after $two --game $secondGame --failed "$one/menu-01.json"
+python -B tools/analyze_fd2_field_frames.py --image $image --menu "$two/menu-02.json"
+```
+
+### FD2 空档 START 到首战首次保存
+
+[实窗脚本](../../tests/platform/windows/fd2_opening_window.py)从没有 `FD2.SAV` 的目录启动。两端都允许用 ESC 跳过片头，只能从单项标题选择 START。按原始文本顺序识别 32 → 31 → 0 的 117 次等待，每次只发一次确认。首战聚焦 (7,14)，向左移至 (6,14) 空格，经菜单确认保存。确认前不应出现存档。首次写盘后核对 12 个活动单位、4 名队员、镜头、焦点和四个空槽标记。关闭后检查文件未再变化。
+
+先按[原版身份](../formats/original-reference.md)准备本地 DOSBox-X 和版本化配置。以下假定已有 Windows Release 测试构建，开启了 `BUILD_TESTING`、`FD_BUILD_FD2`、`FD2SDL_TEST_ORIGINAL` 和 `FD2SDL_REQUIRE_GUI_TESTS`。按本机安装调整路径。已有匹配参照时直接核验，首次采集用空路径，保留失败回执。
+
+```powershell
+$b = 'build/fd2-supplement-msvc'
+$driver = "$b/Release/fd2_field_play_input_driver.exe"
+$game = "$b/Release/fd2sdl.exe"
+$dosbox = 'build/test-artifacts/tools/dosbox-x-2026.10.01/bin/x64/Release SDL2/dosbox-x.exe'
+$bootstrap = "$env:LOCALAPPDATA/DOSBox-X/dosbox-x-2026.10.01.conf"
+$ref = 'build/test-artifacts/dosbox-reference/fd2/early-stages/empty-start-v3'
+if (-not (Test-Path -LiteralPath $ref)) {
+    & $driver run-job 900000 python -B tests/platform/windows/fd2_opening_window.py --driver $driver --dosbox $dosbox --bootstrap $bootstrap --output $ref
+    if ($LASTEXITCODE) { throw 'DOSBox-X recording failed' }
+}
+python -B tools/fd2_opening_evidence.py --reference $ref
+if ($LASTEXITCODE) { throw 'Invalid recording' }
+cmake -S . -B $b "-DFD2SDL_OPENING_REFERENCE=$((Resolve-Path $ref).Path)"
+cmake --build $b --config Release --target fd2sdl fd2_field_play_input_driver
+ctest --test-dir $b -C Release -N -R '^fd2_empty_start_window$'
+ctest --test-dir $b -C Release -j 1 -R '^fd2_empty_start_window$' --no-tests=error --output-on-failure -V
+```
+
+未设置 `FD2SDL_OPENING_REFERENCE` 时不注册此项。测试在 `build/test-artifacts/runs/fd2-opening/` 新建独立目录，控制台打印路径。将该次目录赋给 `$candidate`，可用下列命令重算，无需再启动窗口。
+
+```powershell
+python -B tools/fd2_opening_evidence.py --reference $ref --candidate $candidate --game $game
+```
+
+`report.json` 的 `collected` 只表示完成采集。复核时读取原始 BMP 和按键回执，剔除过渡期 WGC 诊断记录后须有标题、117 页、首个可操作画面和 7 次操作响应，共 126 个有序检查点。放大块不均匀时保留原帧，仍在同一等待点重采，不额外按键。每帧须无裁切、整数放大，复原后比较全部 320×200 像素。资源匹配只用来识别当前页面。角色步态或箭头相位造成的画面差异同样报错。
+
+`comparison.json` 记录首存分区、明文差异和画面差异。分别复算整档校验和。短地图资源之后的未写尾部、未用活动区、未写 meta 和空槽按 SDL 新容器的 `ff` 验证，未用名册按首次启动上下文的零值验证。原版来源不完整的字节保留实测值，详见[存档格式](../formats/data-formats.md)。对白之间的连续动作、时钟、随机数及声音仍须单独验收。
+
+#### 独立核对首次构造
+
+在装有 Unicorn 和 Pillow 的 Python 环境中，沿用上节的变量。用当前介质单独生成 [LE 镜像](../reverse-engineering/le-validation.md)，防止混用早期版本。若只改了判据，可给离线复核命令加 `--json`，把标准输出另存为新报告，保留首跑原件和返回码。
+
+```powershell
+$le = "build/test-artifacts/runs/opening-le-$(Get-Date -Format yyyyMMdd-HHmmss)"
+python -B tools/rebuild_fd2_analysis.py --exe original_game/FD2.EXE --tools-dir $le --docs-dir "$le/docs"
+python -B tools/validate_le_fixups.py --exe original_game/FD2.EXE
+python -B tools/verify_fd2_opening_records.py --image "$le/fd2_le_relocated_relbase.bin" --reference $ref --candidate $candidate --game $game
+```
+
+[局部指令检查](../../tools/verify_fd2_opening_records.py)以 `a5` 和 `5a` 预填目标，运行 `0x112a5` 的四名玩家构造和 `0x10c50` 的八个敌人模板，核对写入偏移、值和未写字节。栈检查、内存函数、地图标记和图像缓存使用替身。另从首见 ID 顺序、开场移动脚本和隐藏事件校验实存的单位头。只在空档启动的首存中，原版未写字节可保留堆中原值，SDL 对应位置须为零。玩家部署后前 5 字节另核，其余 75 字节须来自本端名册。重读活动档后不再适用新建规则。
+
+#### 首存双向互读
+
+[双向互读脚本](../../tests/platform/windows/fd2_opening_reload.py)复核两端各自的开场采集和首存身份。分别走原版 → SDL → 原版、SDL → 原版 → SDL。每次启动新进程，从标题 CONTINUE 读回，将光标向左移一格，确认前检查旧档内容和修改时间，保存后比对全部 22,987 字节。仅允许光标、按当前 ID 重建的图像缓存编号和独立复算的校验和发生变化。每次有 10 个窗口检查点。此项只验读写与菜单响应，开场整帧差异仍由上一项报告。
+
+```powershell
+$reload = 'build/test-artifacts/dosbox-reference/fd2/early-stages/empty-start-reload-v1'
+& $driver run-job 480000 python -B tests/platform/windows/fd2_opening_reload.py --game $game --driver $driver --dosbox $dosbox --bootstrap $bootstrap --reference $ref --candidate $candidate --recordings $reload --runs build/test-artifacts/runs/fd2-reload
+if ($LASTEXITCODE) { throw 'First-save exchange failed' }
+cmake -S . -B $b "-DFD2SDL_OPENING_CANDIDATE=$((Resolve-Path $candidate).Path)" "-DFD2SDL_RELOAD_REFERENCE=$((Resolve-Path $reload).Path)"
+ctest --test-dir $b -C Release -N -L '^fd2-reference$'
+ctest --test-dir $b -C Release -j 1 -R '^fd2_first_save_interop_window$' --no-tests=error --output-on-failure
+```
+
+首次执行为两个原版步骤分别取证。已有目录时只复用匹配的原件，任一输入摘要、原版配置、按键回执或帧不符都会报错。CTest 只重跑 SDL，`interop.json` 的每一步均注明是否回放。更换 SDL 候选后须提供该程序自己的开场采集目录。若新首存不同，需另存这份输入对应的原版记录。
+
+#### Windows 交付程序两次保存
+
+沿用[三份首战活动档](README.md#web-资源与存档回归)。第一次在 (6,14) 读档，左移保存到 (5,14)，完全退出进程。第二次直接从同一个 `FD2.SAV` 读回，再左移保存到 (4,14)。初始档只复制一次。两轮各有 10 个 WGC 检查点。原包和重建版各用独立输出目录，在仓库根目录传入实际的 `$game`、`$driver` 和三份存档路径。
+
+```powershell
+$out = "build/test-artifacts/runs/package-save-$([guid]::NewGuid().ToString('N'))"
+& $driver run-job 240000 python -B tests/platform/windows/fd2_active_save.py --game $game --driver $driver --output $out --saves $seed $first $second
+if ($LASTEXITCODE) { throw "检查交付程序存档回执 $out" }
+Get-Content -LiteralPath "$out/active-save.json" -Raw -Encoding utf8
+```
+
+[交付程序检查](../../tests/platform/windows/fd2_active_save.py)使用默认配置。确认前校验源档内容与时间戳，进程退出后再次核对落盘文件。每次从存档明文独立检查角色缓存和坐标，同时核对整份密文摘要。
+
+#### 开场整帧差异定位
+
+[逐帧诊断](../../tools/analyze_fd2_opening_frames.py)用原版地图的完整地形格独立定位两端镜头。只有两端都得到同一个唯一位置，才按角色朝向、站姿、光标、地形面板和水色重建变化部分。对白另查头像和续页箭头。用重建结果与 SDL 整幅 320×200 帧再比一次。原版左移到空格时，另验 ID 4 的精灵是否恰好由两个站姿沿唯一行界拼成。若菜单遮住下半身，只能识别出同一头部的多个相位，报告保留全部可能编号。
+
+```powershell
+python -B tools/audit_fd2_water.py
+python -B tools/analyze_fd2_opening_frames.py --reference $ref --candidate $candidate --game $game
+```
+
+`raw_pixels` 为原始不同像素数，`remaining_pixels` 为资源重建后仍有差异的像素数。两项都保留。即使第二项为零，也须另证两端的绘制顺序、触发时刻和持续时间。`fd2_empty_start_window` 继续比较未调整的原帧。
+
+#### 首次 END 与第 2 回合档
+
+[首回合脚本](../../tests/platform/windows/fd2_end_turn_window.py)从同一份原版空档开局首存启动两端。用 CONTINUE 恢复，分别以 ESC 和 NO 取消 END，核对旧档内容与修改时间。第三次选择 END，连续 WGC 已在 YES 页就绪后只确认一次。按序检查敌军和玩家阶段标题、三位数 002 横幅、主角光标和左侧空格保存。横幅只接受原版 `FDOTHER[5]` 的 90 或 91 号图块加对应三位数字。
+
+```powershell
+$early = 'build/test-artifacts/dosbox-reference/fd2/early-stages'
+$end = "$early/end-turn-001-v2"
+if (-not (Test-Path -LiteralPath $end)) {
+    & $driver run-job 480000 python -B tests/platform/windows/fd2_end_turn_window.py --reference $ref --recording $end --runs build/test-artifacts/runs/fd2-end-turn --driver $driver --game $game --dosbox $dosbox --bootstrap $bootstrap
+    if ($LASTEXITCODE) { throw 'First END recording failed' }
+}
+cmake -S . -B $b "-DFD2SDL_FIRST_END_REFERENCE=$((Resolve-Path $end).Path)"
+ctest --test-dir $b -C Release -N -L '^fd2-reference$'
+ctest --test-dir $b -C Release -j 1 -R '^fd2_turn2_save_window$' --no-tests=error --output-on-failure
+```
+
+注册需同时指定 `FD2SDL_OPENING_REFERENCE` 和 `FD2SDL_FIRST_END_REFERENCE`。CTest 重读原版连续帧，另起 SDL 实窗。对照 7 个可见敌人的移动及整份存档，检查回合数和校验和，要求其他字节不变。SDL 日志另核 AI 处理次序与曲目请求。报告单列画面差异。此项的通过范围限于响应顺序和完整存档，声音与动画另验。
+
+#### 连续 END 和增援
+
+[连续回合脚本](../../tests/platform/windows/fd2_reinforcement_window.py)从上节的 `measured.SAV` 出发，用正常菜单结束第 2 至 6 回合。同一回合的各次等待共用一个 WGC 会话，核对帧到达与按键送达的先后。按原版字形、人物和箭头确认升级、成长增量、药草和 1,000 元掉落，以及片段 7 的退场对白。收到下一回合横幅并确认主角可操作后，找一格整块地形可见的相邻空格存档。检查增援顺序、名册、焦点、成长、资金、物品、未用区和手工槽。发生战败时核对两张结果图，等游戏自动回标题，确认旧档及修改时间不变。无法识别的提示停止采集，保留原始帧和已写出的存档。
+
+片段 7 对应 `field_stage0_ally_side1_event @0x34738`。槽 12 退场时，原程序先把槽 13 的阵营字节（偏移 6）改成 1，再播放片段 7。逐次核对人物和文本偏移 (1,15)、(3,45)、(1,61)、(3,94)，并与前后档中的阵营变化配对。槽 13 的隐藏位与阵营分开检查。
+
+```powershell
+$turns = "$early/turns-002-007-v1"
+if (-not (Test-Path -LiteralPath $turns)) {
+    & $driver run-job 1080000 python -B tests/platform/windows/fd2_reinforcement_window.py --reference $ref --first-end $end --driver $driver --dosbox $dosbox --bootstrap $bootstrap --output $turns
+    if ($LASTEXITCODE) { throw 'DOSBox-X turn recording failed' }
+}
+python -B tools/verify_fd2_reinforcements.py --first-end $end --recording $turns
+if ($LASTEXITCODE) { throw 'Invalid DOSBox-X recording' }
+$turnRun = "build/test-artifacts/runs/fd2-turns-$(Get-Date -Format yyyyMMdd-HHmmss)"
+& $driver run-job 1080000 python -B tests/platform/windows/fd2_reinforcement_window.py --reference $ref --first-end $end --driver $driver --game $game --output $turnRun
+if ($LASTEXITCODE) { throw 'SDL turn recording failed' }
+python -B tools/verify_fd2_reinforcements.py --first-end $end --recording $turns --candidate $turnRun --game $game
+```
+
+[离线复核](../../tools/verify_fd2_reinforcements.py)重读按键与进程回执、原始 WGC、存档和资源，核验每个回合的输入来源。仅配对含义相同的检查点，另列单端出现的提示和后续回合。存档、帧、检查点或结果有差异时，双端复核打印详情并返回非零。该路线未固定随机数，暂不注册为 CTest。两端同档开局仍可能在反击和升级时分支，不能将较长一端的单端流程记为双端通过。
+
+若 SDL 在后续回合中断，可单独复核中断前已保存并返回浏览的回合，再从最后一份已验证的菜单存档重启。以下 `$turnRun` 指中断目录。失败采集没有正常退出后的单帧摘要，复核会重读 BMP 与同期另存的无损 PNG，核对资源和完整连续帧索引。最后一次中断所在回合不纳入已完成部分。重启另记进程及输入档，不能据此推定原进程中的下一次随机结果。
+
+```powershell
+python -B tools/verify_fd2_reinforcements.py --first-end $end --recording $turns --candidate $turnRun --game $game --saved-prefix
+$restart = "build/test-artifacts/runs/fd2-restart-$(Get-Date -Format yyyyMMdd-HHmmss)"
+& $driver run-job 1080000 python -B tests/platform/windows/fd2_reinforcement_window.py --reference $ref --first-end $end --driver $driver --game $game --resume-sdl $turnRun --output $restart
+if ($LASTEXITCODE) { throw 'SDL restart failed' }
+python -B tools/verify_fd2_reinforcements.py --first-end $end --recording $turns --candidate $turnRun --game $game --saved-prefix --restart $restart
+```
+
+`--saved-prefix` 的返回码始终为非零。核对报告中的 `interrupted`、最后已保存回合及 `sdl_restart`。若没有生成完整报告，则复核本身也未通过。
+
+#### 首战取消移动与待机
+
+沿用首次 END 的 `$ref`、`$end`、`$driver`、`$game`、`$b`、`$dosbox`、`$bootstrap`。先验证启动、首存和第 2 回合档。原版取证目录必须是新路径。已有相同输入的有效目录时直接复用。
+
+```powershell
+$early = 'build/test-artifacts/dosbox-reference/fd2/early-stages'
+$walk = "$early/wait-turn-002-v4"
+if (-not (Test-Path -LiteralPath $walk)) {
+    & $driver run-job 360000 python -B tests/platform/windows/fd2_reinforcement_window.py --reference $ref --first-end $end --walk --until 3 --driver $driver --dosbox $dosbox --bootstrap $bootstrap --output $walk
+    if ($LASTEXITCODE) { throw 'DOSBox-X walk failed' }
+}
+cmake -S . -B $b "-DFD2SDL_WALK_REFERENCE=$walk" "-DFD2SDL_OPENING_REFERENCE=$ref" "-DFD2SDL_FIRST_END_REFERENCE=$end"
+cmake --build $b --config Release --target fd2sdl fd2_field_play_input_driver
+ctest --test-dir $b -C Release -N -R '^fd2_walk_cancel_window$'
+ctest --test-dir $b -C Release -j 1 -R '^fd2_walk_cancel_window$' --no-tests=error --output-on-failure -V
+```
+
+[原版与 SDL 的移动判据](../../tools/fd2_wait_evidence.py)使用光标、整格地形的范围变色、主角精灵和角色状态板四边。主角从 (7,14) 向上试走两格。从指令页按 Esc 后，主角和焦点回到 (7,14)，镜头仍在 (0,11)。重走、待机、左移至空格，存档图标必须为禁用帧 41。按左键仍不能选中。直到下一回合手动确认保存，源档内容和修改时间都必须不变。新档须保留 (7,12) 且行动位清零。
+
+CTest 核对资源响应、输入、顺序和第 3 回合整档。连续 WGC 中缩放块不完整的扫描仍留在原始序列，不能充当有效检查点。另取实跑输出目录作为 `$walkRun` 检查动态整帧。不同帧或存档差异会令下列命令返回非零，保留输出。
+
+```powershell
+python -B tools/verify_fd2_reinforcements.py --first-end $end --recording $walk --candidate $walkRun --game $game
+```
+
+#### 首战第 3 回合继续移动
+
+先复核上节向北移动并待机的原版档。以这份共同的 `turn-003.SAV` 重启，向右选中主角，从 (7,12) 经过 (8,12) 到 (9,12)。用未被选中光标和状态板遮挡的相邻地形验证范围。待机后左移到空格选 END，检查增援对白、实际战果和下一回合的首次保存。重启后的随机数另计。
+
+```powershell
+$east = "$early/wait-turn-003-east-v1"
+$eastRun = "build/test-artifacts/runs/fd2-east-$(Get-Date -Format yyyyMMdd-HHmmss)"
+$sourceRoute = @('--first-end', $end, '--after-walk', $walk)
+$drive = @('--reference', $ref, '--until', '4', '--driver', $driver)
+if (-not (Test-Path -LiteralPath $east)) {
+    & $driver run-job 420000 python -B tests/platform/windows/fd2_reinforcement_window.py @sourceRoute @drive --dosbox $dosbox --bootstrap $bootstrap --output $east
+    if ($LASTEXITCODE) { throw 'DOSBox-X turn 3 walk stopped' }
+}
+python -B tools/verify_fd2_reinforcements.py @sourceRoute --recording $east
+if ($LASTEXITCODE) { throw 'Invalid turn 3 walk' }
+& $driver run-job 420000 python -B tests/platform/windows/fd2_reinforcement_window.py @sourceRoute @drive --game $game --output $eastRun
+if ($LASTEXITCODE) { throw 'SDL turn 3 walk stopped' }
+python -B tools/verify_fd2_reinforcements.py @sourceRoute --recording $east --candidate $eastRun --game $game
+python -B tools/verify_fd2_opening_records.py @sourceRoute --image "$le/fd2_le_relocated_relbase.bin" --reference $east --candidate $eastRun --game $game
+```
+
+#### 首战第 4 回合续跑
+
+用两次 `--resume-from` 按原顺序复核第 2、3 回合的实跑。每次从上一段的末档和报告摘要查起，只有已经手动存档且正常退出的原版回执才能作为下一段输入。遇到退场或战败时保留分支。未确认状态时停在当前检查点。
+
+```powershell
+$chain = @('--first-end', $end, '--resume-from', $walk, '--resume-from', $east)
+$play = @('--reference', $ref, '--until', '5', '--driver', $driver)
+$fourth = "$early/natural-turns-004-005-v2"
+$fourthRun = "build/test-artifacts/runs/fd2-fourth-$(Get-Date -Format yyyyMMdd-HHmmss)"
+if (-not (Test-Path -LiteralPath $fourth)) {
+    & $driver run-job 660000 python -B tests/platform/windows/fd2_reinforcement_window.py @play @chain --dosbox $dosbox --bootstrap $bootstrap --output $fourth
+    if ($LASTEXITCODE) { throw 'DOSBox-X turn 4 stopped' }
+}
+python -B tools/verify_fd2_reinforcements.py @chain --recording $fourth
+if ($LASTEXITCODE) { throw 'Invalid turn 4 evidence' }
+& $driver run-job 660000 python -B tests/platform/windows/fd2_reinforcement_window.py @play @chain --game $game --output $fourthRun
+if ($LASTEXITCODE) { throw 'SDL turn 4 stopped' }
+python -B tools/verify_fd2_reinforcements.py @chain --recording $fourth --candidate $fourthRun --game $game
+python -B tools/verify_fd2_opening_records.py @chain --image "$le/fd2_le_relocated_relbase.bin" --reference $fourth --candidate $fourthRun --game $game
+```
+
+每次选择邻格手动保存前，优先核整格地形。若下方角色向上伸入六行，则要求原版完整站姿、地形与角色叠加后的全部 576 个像素均匹配，且只有一种角色身份。移入后在 24×42 范围按绘制顺序复核光标和下方角色。保存后反查光标格为空，遮挡者身份和位置与画面一致。边缘卷屏、特殊格和无法确认的图像均不送键。
+
+若两端有不同单位退场，保存时可选的空格也可能不同。报告保留两端实际输入、光标、相机和全部差异。构造对照另用第 4 回合保存前的东移记录确认输入来源，以两种预填值重放组 4 的四个模板。该检查不豁免整档或画面差异。
+
+#### 首战第 5 回合续跑
+
+从上一段原版第 5 回合档直接 END。追加 `--resume-from` 时保留已有录制的顺序。两个程序各自从原版同一份档开始，不写回原目录。先读双端比较输出。仅在两端都已保存第 6 回合时继续核对组 5 的五份新增记录。
+
+```powershell
+$toSix = $chain + @('--resume-from', $fourth)
+$playSix = @('--reference', $ref, '--until', '6', '--driver', $driver)
+$fifth = "$early/natural-turns-005-006-v1"
+$fifthRun = "build/test-artifacts/runs/fd2-fifth-$(Get-Date -Format yyyyMMdd-HHmmss)"
+if (-not (Test-Path -LiteralPath $fifth)) {
+    & $driver run-job 660000 python -B tests/platform/windows/fd2_reinforcement_window.py @playSix @toSix --dosbox $dosbox --bootstrap $bootstrap --output $fifth
+    if ($LASTEXITCODE) { throw 'DOSBox-X turn 5 stopped' }
+}
+python -B tools/verify_fd2_reinforcements.py @toSix --recording $fifth
+if ($LASTEXITCODE) { throw 'Invalid turn 5 evidence' }
+& $driver run-job 660000 python -B tests/platform/windows/fd2_reinforcement_window.py @playSix @toSix --game $game --output $fifthRun
+if ($LASTEXITCODE) { throw 'SDL turn 5 stopped' }
+python -B tools/verify_fd2_reinforcements.py @toSix --recording $fifth --candidate $fifthRun --game $game
+```
+
+```powershell
+python -B tools/verify_fd2_opening_records.py @toSix --image "$le/fd2_le_relocated_relbase.bin" --reference $fifth --candidate $fifthRun --game $game
+```
+
+#### 首战第 6 回合续跑
+
+从第 6 回合原版档继续。按实际出现顺序识别组 6 增援、退场、奖励和 GAME OVER。到达第 7 回合时，另核新增四名友军。原版实跑的槽 23 从构造时 36 HP 变为 0，隐藏位从 0 变为 1。构造报告将这两个字段列在 `after_construction`，其他槽位不沿用该条件。
+
+```powershell
+$toSeven = $toSix + @('--resume-from', $fifth)
+$playSeven = @('--reference', $ref, '--until', '7', '--driver', $driver)
+$sixth = "$early/natural-turns-006-007-v1"
+$sixthRun = "build/test-artifacts/runs/fd2-sixth-$(Get-Date -Format yyyyMMdd-HHmmss)"
+if (-not (Test-Path -LiteralPath $sixth)) {
+    & $driver run-job 660000 python -B tests/platform/windows/fd2_reinforcement_window.py @playSeven @toSeven --dosbox $dosbox --bootstrap $bootstrap --output $sixth
+    if ($LASTEXITCODE) { throw 'DOSBox-X turn 6 stopped' }
+}
+python -B tools/verify_fd2_reinforcements.py @toSeven --recording $sixth
+if ($LASTEXITCODE) { throw 'Invalid turn 6 evidence' }
+& $driver run-job 660000 python -B tests/platform/windows/fd2_reinforcement_window.py @playSeven @toSeven --game $game --output $sixthRun
+if ($LASTEXITCODE) { throw 'SDL turn 6 stopped' }
+python -B tools/verify_fd2_reinforcements.py @toSeven --recording $sixth --candidate $sixthRun --game $game
+if ((Test-Path "$sixth/turn-007.SAV") -and (Test-Path "$sixthRun/turn-007.SAV")) {
+    python -B tools/verify_fd2_opening_records.py @toSeven --image "$le/fd2_le_relocated_relbase.bin" --reference $sixth --candidate $sixthRun --game $game
+}
+```
+
+#### FD2 逐关事件检查点
+
+每关核对入场、每个事件代码的所有可达分支、结束和交接。使用离触发点最近的合法存档，前关交接已覆盖下关入场时沿用同一份证据。先核对本地清单，缺原版回执再按上文的实窗规程取证。相关问题在同关收齐，统一修复后只复测未通过的点。已确认项目留到最终全量复测。
+
+[逐关盘点工具](../../tools/audit_fd2_checkpoints.py)读取地图、调度、事件图及辅助入口。它区分关号相异的同号动作，分别列出选择、错误出口和未连接节点。对旧归档逐份核实清单、原档、资源、模拟器、配置、活动档及前次录像引用。`failures` 记无法解析或校验的归档，`recordings.*.issues` 另列原版失败和身份不全。目录名只供查找。工具退出成功只说明盘点完成。
+
+以下示例用已启用 `FD2SDL_TEST_ORIGINAL` 的 Windows Release 构建目录。首次盘点时执行第一段。已保存清单时直接读取。第二段只适用于尚无该回执的情况，示例选第 25 关动作 61 的两种持钥状态。
+
+```powershell
+$b = "build/fd2-supplement-reward-msvc"
+$cases = "build/test-artifacts/dosbox-reference/fd2/stage-opcodes"
+$batch = "build/test-artifacts/runs/fd2-events-$(Get-Date -Format yyyyMMdd-HHmmss)"
+New-Item -ItemType Directory -Path $batch -ErrorAction Stop | Out-Null
+python -B tools/audit_fd2_checkpoints.py --references $cases | Set-Content -Encoding utf8 "$batch/inventory.json"
+if ($LASTEXITCODE) { throw "请查看清单里的 failures" }
+```
+
+```powershell
+cmake --build $b --config Release --target fd2_event_probe
+if ($LASTEXITCODE) { throw "事件检查工具构建失败" }
+python -B tools/verify_fd2_event_checkpoints.py --references $cases --probe "$b/Release/fd2_event_probe.exe" --case opcode61-no-key --case opcode61-with-key | Set-Content -Encoding utf8 "$batch/events.json"
+if ($LASTEXITCODE) { throw "查看本批 failures、other_formats、notice_mismatch 和 differences" }
+```
+
+[检查脚本](../../tools/verify_fd2_event_checkpoints.py)接受多项 `--case` 或 `--stage`，同时给出时取交集。[检查程序](../../tests/fd2/event_probe.c)从正式读档入口进入事件回调。按原版末击前档的目标、HP、掉落代码和实窗确认信息设置内存前提。只在调度要求的时点推进回合。显示步骤按协议应答，记录对白片段、消息、奖励对象及其顺序。需要随机数时从试验种子 0 开始，记录实际调用次数，不推断原版等待后的随机数。原版和 SDL 的实窗、声音、移动、攻击、落盘以及实际分支条件仍须另核。
+
+有后续存档时逐项比较活动单位、阵营、编号、HP、标志、AI、背包、名册人数、事件位和调度到期回合。回调返回和保存之间可能经过恢复、道具使用和战斗，所有跨时点差异均保留，发生差异以非零码退出。无后续档时只认可明确的保存禁用或胜利检查点，注明缺少同点状态。旧录像的失败记录保留原结论。
+
+合并已有批次只读报告，不启动游戏。比如本机现有三批可直接读取 `inventory-03.json`。取得新证据再用下列命令追加报告路径，并把输出写入新目录。重复用例、错关号或错档会报错，复测同一例时仅选用最新回执并保留旧报告。
+
+```powershell
+$prior = "build/test-artifacts/runs/fd2-checkpoints"
+$parts = 1..3 | ForEach-Object { "$prior/events-0$_.json" }
+python -B tools/audit_fd2_checkpoints.py --references $cases --observations @parts | Set-Content -Encoding utf8 "$batch/combined.json"
+if ($LASTEXITCODE) { throw "检查归档和批次输入" }
+```
+
+`observations.missing_bindings` 给出未核到的关号和代码，`issues` 给出每条差异的输入档、输出档和字段。`reports` 保留各次程序摘要和最早失败，`receipts` 用于查回对应报告。对过的动作总数不能当作分支覆盖率。
+
+#### FD2 实窗事件归档复核
+
+[归档复核工具](../../tools/verify_fd2_archived_events.py)同时读取原版参照和同一触发档的 SDL 实窗目录。只用报告中的程序摘要，不能把历史结果记在当前候选名下。先看已有汇总。以下命令在仓库根目录执行，不会启动游戏。
+
+```powershell
+$runs = 'build/test-artifacts/runs'
+$prior = "$runs/fd2-stages-00-04"
+$summary = Get-Content "$prior/native-combined.json" -Raw -Encoding utf8 | ConvertFrom-Json
+$summary.summary
+$summary.issues | ConvertTo-Json -Depth 6
+```
+
+缺失回执时，先按[独立核对首次构造](#独立核对首次构造)生成当前介质的重定位镜像并验证修正表。Python 需要 Pillow 和 Unicorn。下面演示如何补一组，以第 2 关为例。指定多个 `--stage` 或 `--case` 可同时检查多关。两种筛选同时出现时取交集。一次运行只接受一种归档格式。
+
+```powershell
+$cases = 'build/test-artifacts/dosbox-reference/fd2/stage-opcodes'
+$image = "$le/fd2_le_relocated_relbase.bin"
+$batch = "$runs/fd2-events-$(Get-Date -Format yyyyMMdd-HHmmss)"
+New-Item -ItemType Directory -Path $batch -ErrorAction Stop | Out-Null
+$audit = 'tools/verify_fd2_archived_events.py'
+$base = @('--references', $cases, '--runs', $runs, '--image', $image)
+python -B $audit @base --stage 2 | Set-Content -Encoding utf8 "$batch/events.json"
+$code = $LASTEXITCODE
+$record = Get-Content "$batch/events.json" -Raw -Encoding utf8 | ConvertFrom-Json
+$record.failures
+$record.summary
+if ($code) { Write-Warning '还有未解释的存档差异、画面差异或证据缺口' }
+```
+
+- 默认读取含 `dialogue_pages` 的回执。旧格式另加 `--legacy`，核对独立的启动档和程序表。同一键入序列允许双方使用不同次数的 ESC 跳片头。从标题 UP、ENTER 起，每次按下、抬起、投递对象和响应顺序都必须能核对。对白页、资源消息及后续档分别检查。仅到达胜利首句时不推定结算完成。
+- 候选不唯一时用 `--candidate 用例名=SDL目录`。本机动作 12 选 `opcode12-chapter4=$runs/fd2-chapter4-ai-range-replay-20261208/opcode12/sdl`，动作 84 选 `opcode84=$runs/fd2-opcode84-ai-range-replay-20261208`。工具仍核对启动档和程序身份。
+- 存档先对齐回合与关号。仅对本次追加的单位，按实际追加顺序以两种初值执行原版 `0x10c50`。若归档明确记载受控 AI 改动，逐条核偏移、单位、组号和前后值。跨次存档只延续双方各自原样保留的未写字节。使用 `--save-gaps 上次报告.json` 只补查未能确认模板的档。不同回合的 HP、退场位、物品变化和同一回合的档案差异分开处理。
+- 原始 WGC 帧必须完整且缩放可逆。重名覆盖、缺少原帧、非均匀缩放和单边额外检查点均计入缺口。`normalized_only` 是仍可检查归一化 PNG 的子集。整帧有一个像素不同也保留失败码。
+- `--combine` 按顺序接收初次报告和各自的补查。它拒绝重复用例和不匹配的报告、存档摘要或原始差异。复核本机记录可用 `$parts = 1..5 | ForEach-Object { "$prior/native-0$_.json" }`，再执行 `python -B $audit --combine @parts`。旧报告中如有程序或介质身份不明，回到逐关清单查 `recordings.*.issues`。
+
+#### FD2 第 2 至 4 关结算与入场
+
+[结算夹具](../../tools/fd2_stage_settlement.py)从已核实的原版事件归档派生启动副本。只改敌方退场位、必要的空地光标和校验和，报告逐字节列出差异。玩家按 Z、ENTER，确认领队和相邻格移动范围后按 ESC 触发结算。两端分别检查原版资源、每页对白、酒店菜单及重新打开的槽位，再比较整个存档。
+
+| 归档名 | 启动档 | 结算和交接 |
+|---|---|---|
+| `opcode9-hidden` | 第 2 关 `turn-002.SAV` | 槽 6 隐藏，保留 6 人。第 3 关空槽仍参与脚本 20 的移动 |
+| `opcode9-visible` | 第 2 关 `turn-002.SAV` | 槽 6 在场，成员 2 加入。第 3 关 7 人出阵 |
+| `opcode11-chapter4` | 第 3 关 `fixture.sav` | 第 4 关 7 人出阵，核对 50 个模板和 42 个活动槽 |
+| `opcode17-chapter5` | 第 4 关 `fixture.sav` | 成员 10 加入，第 5 关 8 人出阵 |
+
+以下为复现单段的命令。共用四槽、取消和边界已验证，此处从标题 LOAD 直接读槽 0 出阵。按上一节准备 `$cases`、`$image` 和新的 `$batch`，沿用实窗规程的 `$driver`、`$game`、`$dosbox`、`$bootstrap`。原版和 SDL 必须在本机串行运行。下例读取本机已有的酒店和入场记录。缺记录时按结算、出阵、重启的顺序补齐，失败原件保留，修复后只给失败段换新目录。
+
+```powershell
+$early = 'build/test-artifacts/dosbox-reference/fd2/early-stages'
+$name = 'opcode9-visible'
+$hotel = "$early/settle-$name-01"
+$entry = "$early/entry-$name-02"
+$record = "$early/restart-$name-01"
+$window = 'tests/platform/windows/fd2_settlement_window.py'
+$verify = 'tools/fd2_settlement_evidence.py'
+$route = @('--source', "$cases/$name", '--archive-case', $name)
+if ($record -ne $hotel) { $route += @('--hotel', $hotel, '--image', $image) }
+if ($record -ne $hotel -and $record -ne $entry) { $route += @('--entry', $entry) }
+$out = Join-Path $batch (Split-Path $record -Leaf)
+if (-not (Test-Path -LiteralPath $record)) {
+    & $driver run-job 320000 python -B $window --driver $driver @route --dosbox $dosbox --bootstrap $bootstrap --output $record
+    if ($LASTEXITCODE) { throw '原版采集未完成，保留失败记录' }
+}
+python -B $verify @route --recording $record | Out-Null
+if ($LASTEXITCODE) { throw '原版参照未通过检查' }
+& $driver run-job 320000 python -B $window --driver $driver @route --game $game --output $out
+if ($LASTEXITCODE) { throw 'SDL 采集未完成，保留失败记录' }
+python -B $verify @route --recording $record --candidate $out --game $game | Set-Content -Encoding utf8 "$out/pair.json"
+if ($LASTEXITCODE) { Write-Warning "查看 $out/pair.json 中的原始差异" }
+```
+
+取结算段时设置 `$record = $hotel`，取入场段时设置 `$record = $entry`。第 3 关的两种入场存放在后缀 `02`，第 4、5 关在 `01`。原版活动档作为双方共同的重启输入。第 5 关读档后左侧有人，改在上方空格保存，其他三例向左。逐字节核对光标坐标、图像缓存和其余未变数据。光标下缘被遮挡时，先用原版资源叠加下格角色再匹配，整帧差异仍保留。
+
+三段结果齐全后用下列命令只读汇总。程序核对双方实窗报告、候选和模拟器摘要，逐段校验上一段输出与下一段共同输入。首回合活动档分别列出资源尾部、新单位未写范围、校验和及未解释差异，酒店和重启档保留整档比较。任一画面或字节有差异时退出码为 1，报告仍可查阅。
+
+```powershell
+$pairs = (Get-ChildItem -Path "$prior/*/pair.json").FullName
+python -B tools/fd2_stage_settlement.py @pairs
+```
+
+#### FD2 第 5 至 9 关结算与入场
+
+沿用[第 2 至 4 关的实窗命令](#fd2-第-2-至-4-关结算与入场)，用下表设置 `$name`。这批从第 5 关的两种胜利时点开始，分别验 8 份酒店档、8 份出阵档和 8 次重启。相同画面但上游输入不同的分支各有独立记录。只对缺证、失败或有新回归依据的段落启动实窗。
+
+| `$name` | 原版输入 | 结算条件 |
+|---|---|---|
+| `opcode23-early-chapter6`、`opcode23-late-chapter6` | 各自的 `turn-007.SAV`、`turn-016.SAV` | 动作 23 已发生，槽 8 退场，槽 33 的两种身份和状态分别核对。追加成员 13 |
+| `opcode25-gate-closed-chapter7` | `fixture.sav` | 事件字节 17 为 0，走片段 5 |
+| `opcode26-25-linked-chapter7` | `turn-011.SAV` | 字节 17 为 1，槽 43 存活。走片段 4，成员 12 加入 |
+| `opcode26-25-linked-chapter7-casualty` | 上一行同一份原版档 | 只在启动副本里额外令槽 43 退场并清零 HP，走片段 5 |
+| `opcode29-chapter8` | `turn-009.SAV` | 片段 3、4，成员 5 加入 |
+| `opcode30-31-linked-chapter9` | `turn-005.SAV` | 两次调度已结束。按组 4 补入对话角色，核对片段 4 |
+| `opcode32-chapter10` | `fixture.sav` | 片段 4、5。成员 11、6 依次加入。另测槽 50 和 51 分别退场 |
+
+下例替换上一节的路径和参数，随后从 `$out = Join-Path` 那行继续。已有记录可直接执行最后一行比较命令。首次在另一台机器运行时须按顺序补录所需的原版参照。第 9 关结算的 `01` 保留着第 25 页的失败原件，修正头像覆盖顺序后用了 `02`。入场与重启沿用各自的编号。
+
+```powershell
+$batch = 'build/test-artifacts/runs/fd2-stages-05-09'
+$early = 'build/test-artifacts/dosbox-reference/fd2/early-stages'
+$name = 'opcode32-chapter10'
+$caseName = $name -replace '-casualty$', ''
+$version = if ($name -eq 'opcode32-chapter10') { '02' } else { '01' }
+$hotel = "$early/settle-$name-$version"
+$entry = "$early/entry-$name-01"
+$record = "$early/restart-$name-01"
+$route = @('--source', "$cases/$caseName", '--archive-case', $name)
+if ($record -ne $hotel) { $route += @('--hotel', $hotel, '--image', $image) }
+if ($record -ne $hotel -and $record -ne $entry) { $route += @('--entry', $entry) }
+```
+
+第 9 关战败独立于酒店链。取上例相同的 `$name`，将 `$slot` 分别设为 50、51。保留敌方和另一名保护对象。从选中领队到战败第二画面用连续 WGC。等待标题重新出现后检查存档与输入相同。仅凭首张战败图不能判通过。
+
+```powershell
+$slot = 50
+$record = "$early/defeat-slot$slot-01"
+$route = @('--source', "$cases/$name", '--archive-case', $name, '--defeat-slot', $slot)
+```
+
+#### FD2 事件格与调度核对
+
+使用前文的 [LE 镜像与事件输入](#fd2-逐关事件检查点)。以下命令重建证据，换机或丢失证据时按缺口选择。已有匹配证据只读报告。原版指令执行使用 Unicorn，图像检查使用 Pillow。不要修改源存档或将新结果写入旧目录。
+
+```powershell
+$b = 'build/fd2-supplement-reward-msvc'
+$prior = 'build/test-artifacts/runs/fd2-stages-00-04'
+$batch = 'build/test-artifacts/runs/fd2-stages-05-09'
+$cases = 'build/test-artifacts/dosbox-reference/fd2/stage-opcodes'
+cmake --build $b --config Release --target fd2_event_probe fd2_strike_probe --parallel 4
+if ($LASTEXITCODE) { throw '检查程序构建失败' }
+$probe = "$b/Release/fd2_event_probe.exe"
+$queries = @('--probe', $probe, '--image', $image)
+python -B tools/verify_fd2_event_cells.py @queries
+python -B tools/verify_fd2_event_schedule.py @queries --references $cases
+python -B tools/verify_fd2_event_chests.py @queries --references $cases
+$hotels = @("$batch/settle-opcode23-early-chapter6-01/pair.json", "$batch/settle-opcode23-late-chapter6-01/pair.json")
+$gates = "$batch/gates-02.json"
+if (-not (Test-Path -LiteralPath $gates)) {
+    $raw = python -B tools/verify_fd2_event_gates.py @queries --references $cases --hotel-pair @hotels
+    if ($LASTEXITCODE) { throw '新队员、触发方或增援不符' }
+    $raw | Set-Content $gates -Encoding utf8
+}
+$pairs = (Get-ChildItem "$batch/*-opcode*/pair.json").FullName
+python -B tools/fd2_stage_settlement.py --gates $gates @pairs
+foreach ($stage in 8,9,12) {
+    python -B tools/verify_fd2_event_hp.py --stage $stage --references $cases --image $image --pairs "$prior/native-02.json" --probe "$b/Release/fd2_strike_probe.exe"
+    if ($LASTEXITCODE) { throw "第 $stage 关 HP 对照失败" }
+}
+```
+
+- [事件格](../../tools/verify_fd2_event_cells.py)比较沿途和停留两种查询，未命中时保留之前的待处理值。特殊格编号从 0 起，普通查询从 1 起。[回合表](../../tools/verify_fd2_event_schedule.py)按关卡、回合、阶段、槽号核对派发顺序。只记录回调入口，另用第 26 关原版第 3 回合档在内存中设为第 255 回合，单测动作 65 和重复调用。后面的空槽不调用。
+- [五箱联动](../../tools/verify_fd2_event_chests.py)从有介质回执的第 25 关原版输入档开始，分别检查领取五种物品和满包拒绝。核对提示、等待、物品、完成位和整张地图。选择之前的取消与读档后重踏由 [field_chest](../../tests/fd2/field_chest_test.c) 覆盖。仍须区分原版实窗、局部指令和 SDL 自动化。
+- [新成员和增援](../../tools/verify_fd2_event_gates.py)独立验证第 5 关新建记录、第 6 关敌方经过和第 7 关中途读档后四次增援。按模板和对应组核实构造未写字节。只对第一件装备为 FF 的模板另核对记录偏移 13，保留原始差异。
+- [HP 对照](../../tools/verify_fd2_event_hp.py)从两端首次分歧取属性和地形，穷举局部运算的 65,536 个种子。命中组合只能说明数值有依据，无法从最终 HP 确定当场种子、攻击者与出手次数。
+
+#### FD2 第 10 至 14 关结算与入场
+
+沿用[单段实窗命令](#fd2-第-2-至-4-关结算与入场)。先使用第 9 关交接时留存的原版第 10 关活动档。第 11、12 关分别从已触发动作 37、7 的回合档开始。后续的 `$source` 指向上一段入场的配对目录，工具从 `pair.json` 验证两端结果，实际载入原版存档。新出阵跳过未用槽，读活动档时按全部槽重建图像缓存。两次都检查实际写入顺序。
+
+| `$name` | `$source` 相对位置 | 检查点 |
+|---|---|---|
+| `stage10-entry` | 上一批 `entry-opcode32-chapter10-01` | 胜利后成员 14 入队，进入第 11 关 |
+| `opcode37-chapter12` | 原版事件归档同名目录 | 第 7 回合，槽 14 存活时成员 17 入队，另测其退场 |
+| `opcode7-chapter13` | 原版事件归档同名目录 | 第 10 回合，胜利后成员 3 入队。另测两组保护对象分别及同时退场 |
+| `stage13-entry`、`stage13-entry-absent` | 本批 `entry-opcode7-chapter13-01` | 后者只在测试副本中移除成员 12，压紧名册和出阵记录，空出末席。分别走第 14 关片段 0–2、3–5 |
+| `stage14-entry`、`stage14-entry-absent` | 本批 `entry-stage13-entry-01`、`entry-stage13-entry-absent-01` | 逐条对应上一行。分别走片段 12、13，追加成员 15，再进第 15 关。另测槽 64 退场 |
+
+下例选缺席分支的重启。按表替换 `$name` 和 `$source`，先设置 `$record` 为酒店，再改为入场，最后才使用重启路径。只对缺证段从单段命令的 `$out = Join-Path` 那行继续。已有原版记录通过复核时跳过原版采集。若本机编号不同，按回执里的目录和摘要选择对应文件。
+
+第 15 关有 16 个出阵位。16 人路线直接出阵。17 人路线的第一个原版记录停在选人页，保留 `entry-stage14-entry-01`，入场取 `02`。主角固定，按原顺序逐次确认 15 位同伴。每次用 FDOTHER 的人数、光标和 FDICON 的整组选位图核实剩余名额。选满再确认提示 658，保留第 17 人在名册中的记录。该路线只验证这一种选择顺序。
+
+```powershell
+$batch = 'build/test-artifacts/runs/fd2-stages-10-14'
+$early = 'build/test-artifacts/dosbox-reference/fd2/early-stages'
+$name = 'stage14-entry-absent'
+$source = "$batch/entry-stage13-entry-absent-01"
+$hotel = "$early/settle-$name-01"
+$version = if ($name -eq 'stage14-entry') { '02' } else { '01' }
+$entry = "$early/entry-$name-$version"
+$record = "$early/restart-$name-01"
+$route = @('--source', $source, '--archive-case', $name)
+if ($record -ne $hotel) { $route += @('--hotel', $hotel, '--image', $image) }
+if ($record -ne $hotel -and $record -ne $entry) { $route += @('--entry', $entry) }
+```
+
+战败由结算输入单独派生，保留敌军。第 11 关用 `14`，第 12 关用 `15`（槽 15–26）、`59`、`15+59`，第 14 关用在队路线的 `64`。两组同时退场时，先对一页片段 10，再对两页片段 2。之后核对战败、结束画面、回到标题及完整存档未变。
+
+```powershell
+$name = 'opcode7-chapter13'
+$source = "$cases/$name"
+$slot = '15+59'
+$record = "$early/defeat-slot$slot-01"
+$route = @('--source', $source, '--archive-case', $name, '--defeat-slot', $slot)
+```
+
+集中汇总时先核对本批 7 条交接链和 5 个战败分支。若某段有多次尝试，只选有效版本。每段复核原始文件、程序、进程退出和交接摘要。整帧或整档有差异时，命令输出分类并以 1 退出。不能据此跳过原始差异。
+
+```powershell
+$pairs = (Get-ChildItem -Path "$batch/*/pair.json" | Where-Object { $_.Directory.Name -notlike 'defeat-*' }).FullName
+$losses = (Get-ChildItem -Path "$batch/defeat-*/pair.json").FullName
+if ($pairs.Count -ne 21 -or $losses.Count -ne 5) { throw '检查缺段或重复记录' }
+python -B tools/fd2_stage_settlement.py @pairs --defeats @losses
+```
+
+#### FD2 敌军开箱与奖励背包分支
+
+[敌军开箱](../../tools/verify_fd2_ai_chests.py)用原版第 10 关活动档的内存副本把指定敌军放在目标格或保留起点。两端限制移动，原版保留找箱、背包、掉落、完成位、发声参数、换格与行为改写指令。SDL 通过实际自动行动入口检查。另用 `field_chest` 补玩家先开和敌军先开。工具核对触发点，实际波形另验。
+
+[奖励分支](../../tools/verify_fd2_event_gates.py)仅改内存副本。动作 8 分别用另一名队员、满包主角触发。动作 39 从击倒槽 74 后的回调边界开始，背包填满后分别拒绝、取消、退出选槽、替换第一个物品。指令对照保留 `0x3771c` 的物品搬移，原版和 SDL 对齐提示顺序、背包和父事件继续点。使用[事件格核对](#fd2-事件格与调度核对)的镜像、原版事件目录和 Python 环境，按需运行缺失项。
+
+```powershell
+$b = 'build/fd2-supplement-chest-msvc'
+$prior = 'build/test-artifacts/runs/fd2-stages-05-09'
+cmake --build $b --config Release --target fd2_event_probe fd2_field_chest_test --parallel 4
+if ($LASTEXITCODE) { throw '检查程序构建失败' }
+$queries = @('--probe', "$b/Release/fd2_event_probe.exe", '--image', $image)
+& "$b/Release/fd2_field_chest_test.exe" --competing
+python -B tools/verify_fd2_ai_chests.py @queries --entry "$prior/entry-opcode32-chapter10-01"
+python -B tools/verify_fd2_event_gates.py @queries --references $cases --item89
+python -B tools/verify_fd2_event_gates.py @queries --references $cases --item211
+```
+
+#### FD2 第 15 关成员 18 的条件
+
+[入队条件对照](../../tools/verify_fd2_recruitment.py)读取 17 人路线的原版出阵档。用槽 66–73 隐藏 4／5 人、第 18／19 回合和领队最大 HP 319／320 组成 8 例，当前 HP 固定为 318。原版执行 `0x23a0a` 的隐藏检查与条件跳转，记录调用顺序。SDL 从第一个条件起执行胜利图的正式条件和名册节点。两端比较同步、对白、移动、入队和下一关。演出、实际落盘与重启另验。
+
+```powershell
+$source = 'build/test-artifacts/runs/fd2-stages-10-14/entry-stage14-entry-02'
+python -B tools/verify_fd2_recruitment.py --probe "$b/Release/fd2_event_probe.exe" --image $image --entry $source
+```
+
+#### FD2 第 15 至 19 关结算与入场
+
+沿用前述实窗命令，先核验来源和原版程序，再串行采集。表中的 `entry-...` 指含 `pair.json` 的双端交接目录。后续两端都读回其中核过哈希的原版文件。每一条路线按结算、从酒店档入场、从活动档重启的顺序执行。战败从同一关卡输入独立派生。
+
+| 路线 | 输入 | 胜利与战败条件 |
+|---|---|---|
+| `stage15-recruit`、`stage15-losses` | 上批 `entry-stage14-entry-02` | 首回合，槽 66–73 分别隐藏 4 人、5 人。战败用第一条路线的槽 65 |
+| `stage16-present`、`stage16-absent` | 分别接 `entry-stage15-recruit-01`、`entry-stage15-losses-01` | 两条都在第 5 回合增援前胜利。缺席路线另测槽 52 退场和片段 2 |
+| `stage17-entry` | `entry-stage16-present-01` | 单独隐藏敌方槽 52，保留其余敌人。另测槽 16、17 分别退场 |
+| `stage18-entry` | `entry-stage17-entry-02`，另给 `--reinforcement` | 保留 21 人队伍。从动作 46 的第 7 回合实测档取槽 64 和第 22 条名册记录，均为成员 27。设为第 7 回合，分别验胜利与槽 64 退场 |
+| `stage19-early`、`stage19-late` | `entry-stage18-entry-02` | 仅隐藏槽 36–51 和 61–82，分别在第 15、16 回合结算。第一条另测槽 52 退场和槽 53–60 全退场。参数 `53` 代表整个保护组 |
+
+第 16 关按名册确认成员 18，缺席时入场多出一名友军。选阵按原顺序挑选 15 名同伴，给末尾必须出阵的同伴留出名额。逐页核对剩余名额、光标、彩色与灰色头像，再核对片段 658、确认后的完整名册及未用尾。第 19 关在重启后先经过主角，再向右一格打开存档菜单，两步分别核验。工具始终比较光标所在的完整格和下格角色叠入的部分，左下角的地形面板可能遮住格外的角色脚部。
+
+以下以第 18 关为例。先按 [第 10 至 14 关步骤](#fd2-第-10-至-14-关结算与入场)准备 `$image`、`$cases`、`$early`、窗口驱动和原版程序。按本批候选目录设置 `$game`。首次运行原版与 SDL 分别写新目录，已有原版记录先复核，无需重新采集。以下参数供窗口采集和离线核验共用。
+
+```powershell
+$batch = 'build/test-artifacts/runs/fd2-stages-15-19'
+$b = 'build/fd2-supplement-stage16-msvc'
+$game = "$b/Release/fd2sdl.exe"
+$name = 'stage18-entry'
+$source = "$batch/entry-stage17-entry-02"
+$route = @('--source', $source, '--archive-case', $name, '--reinforcement', "$cases/opcode46-chapter19")
+$hotel = "$early/settle-$name-01"
+$entry = "$early/entry-$name-02"
+$deploy = $route + @('--hotel', $hotel, '--image', $image)
+$reload = $deploy + @('--entry', $entry)
+$defeat = $route + @('--defeat-slot', '64')
+```
+
+`$route`、`$deploy`、`$reload`、`$defeat` 分别用于胜利、入场、重启、战败。其他关卡去掉 `--reinforcement` 及其参数，按表替换来源。每次实窗由 `run-job` 管理。若进程提前退出或检查点不成立，保留当前目录并停止该例。仅在原版记录失效时为原版另建目录。
+
+**第 16 关奖励。** 从成员 18 在队的原版入场档复制主角记录。对照 `0x190ac` 在 (23,17) 的提示、背包、事件位、箱内物品和地图格。直接领取后再触发一次，另测拒绝、取消、满包拒换、取消选槽和换物。动作 41 用原事件档的槽 16 退场条件，分别检查物品 213 的四种满包回应及父事件对白 3、4。显示、输入、声音与等待用替身，实机音画另验。
+
+```powershell
+cmake --build $b --config Release --target fd2_event_probe fd2_field_chest_test fd2_scene_handoff_test
+if ($LASTEXITCODE) { throw '检查程序构建失败' }
+ctest --test-dir $b -C Release -N -R '^(field_chest|scene_handoff)$'
+ctest --test-dir $b -C Release -R '^(field_chest|scene_handoff)$' --no-tests=error --output-on-failure
+$queries = @('--probe', "$b/Release/fd2_event_probe.exe", '--image', $image)
+python -B tools/verify_fd2_event_gates.py @queries --book-pair "$batch/entry-stage15-recruit-01/pair.json"
+python -B tools/verify_fd2_event_gates.py @queries --references $cases --item213
+```
+
+汇总默认只接受同一候选。本批修复了第 16 关早胜退出，使用 `--candidates` 逐一核对保留的程序，按哈希列出每段证据。同一条结算、入场和重启链仍须使用同一候选。历史结果不能用于新候选的全量签核。整帧或整档不同返回 1，保留逐项差异。
+
+```powershell
+$previousGame = 'build/fd2-supplement-chest-msvc/Release/fd2sdl.exe'
+$pairs = (Get-ChildItem -Path "$batch/*/pair.json" | Where-Object { $_.Directory.Name -notlike 'defeat-*' }).FullName
+$losses = (Get-ChildItem -Path "$batch/defeat-*/pair.json").FullName
+if ($pairs.Count -ne 24 -or $losses.Count -ne 7) { throw '检查缺段或重复记录' }
+python -B tools/fd2_stage_settlement.py @pairs --defeats @losses --candidates $previousGame $game --selection-phases
+```
+
+选人页的 `pixels` 统计逐像素比较的全部差异，`outside` 统计两张原资源模板在同一位置的索引相同、实测颜色却不同的像素。为 0 只说明变化范围与两相位的图案相符，不能据此认定动画速度或整帧一致。
+
+#### FD2 第 20 和 23 关的中间增援
+
+首尾两批沿用实窗回执。第 20 关从 `opcode48-chapter21/turn-004.SAV` 接续第 4、6 回合，第 23 关从 `opcode54-turn2-chapter24/turn-003.SAV` 接续第 4、7 回合。核对本地原版记录、存档和调度表，只有两次增援之间没有其他回调时才跳到下一次触发。每次追加都以上一次的结果为起点。这里不执行中间战斗。
+
+原版 `0x10c50` 对每个模板用两种初值构造。按 `0x145cd` 计算避让，按 `0x10010`、`0x11019` 的身份顺序检查图像编号。保留未写字段清单。SDL 走正式回调，核对原有单位的阵营、编号、标志、行为、HP 和背包，以及新增数量、顺序、落点、图像编号和构造写入的字段。另检查镜头横坐标、等待参数及没有重复对白。纵坐标和真实动画未在此计入。
+
+```powershell
+python -B tools/verify_fd2_event_gates.py @queries --references $cases --waves
+```
+
+#### FD2 第 20 关的物品计数
+
+复用动作 47 的原版 75 槽输入。只在内存中替换前 17 个槽的背包。在 `0x240fa` 跳过布阵和文本显示，从对白 5 后执行至对白 6 或 7。核对计数、逐槽移除和获得物品 100 后的 1,200 个背包字节。SDL 运行同一段正式判定和写入节点。检查无物品、5、6、7 次匹配、同一物品在同一人或不同人身上、越过槽 15 和领队满包。后续演出及出阵另验。
+
+```powershell
+python -B tools/verify_fd2_event_gates.py @queries --references $cases --items20
+```
+
+**从第 19 关两条路线派生第 20 关的结算输入。** 两份入场档的主角都已持有 100。直接查看结算后是否有 100 会把原有物品误当作新奖励。工具在活动表和名册的副本中用 209 替换主角原有的 100，将其余材料放入同伴的空格。槽 3 和 16 都是编号 24，避开这两处，防止名册同步时覆盖材料。背包不一致、缺空格或另有材料时拒绝构造。
+
+| 结算路线 | 上一批的配对目录 | 预期结果 |
+|---|---|---|
+| `stage20-five` | `entry-stage19-late-01` | 槽 0、1、2、4、5 各一件，走片段 5、6，保留全部材料 |
+| `stage20-six` | `entry-stage19-early-01` | 另给槽 6 放入 214，走片段 5、7、8、9、10。材料全部消耗，主角得到 100 |
+
+先核对两份原版档和第 20 关入场回执。下列检查仅覆盖片段 5 后的物品判定与背包写入，为每条路线保留派生存档的摘要。正式结算用上一节的实窗驱动，按表替换 `--archive-case` 和 `--source`。两条战败在早胜档另给 `--defeat-slot 16` 或 `--defeat-slot 17`，保留原背包。对白、下关酒店和存档须以实窗回执另行核对。
+
+```powershell
+$prior = 'build/test-artifacts/runs/fd2-stages-15-19'
+$late = "$prior/entry-stage19-late-01"
+$earlyEntry = "$prior/entry-stage19-early-01"
+python -B tools/verify_fd2_event_gates.py @queries --materials-pairs $late $earlyEntry
+```
+
+第 21 关动作 51 从第 8 回合 79 个活动槽的事件档派生，击倒槽 16，检查物品 101 的四种满包回应。原版 `0x355f0` 和 SDL 都须接回父事件对白 3。
+
+```powershell
+python -B tools/verify_fd2_event_gates.py @queries --references $cases --item101
+```
+
+#### FD2 公共事件的分支汇总
+
+`common.item.collection` 有独立入口，没有关卡绑定。用打开 `FD2SDL_TEST_FLOW_TRACE` 的 `fd2_event_probe` 从该入口运行上节的 8 例。按顺序核对 `count` 的两个出口。原版指令只提供物品判定、对白编号和背包结果，SDL 公共事件不播放这段对白。
+
+先按[逐关胜负判定指令对照](#逐关胜负判定指令对照)保存 `--trace-exits` 的 JSON 到 `$results`，并保留[动作出口](../../tools/audit_fd2_action_exits.py)所需的归档。例中 `$runs` 是测试批次根目录，`$ref` 是原版参照的 `fd2` 目录。用 PowerShell 7 在新目录同时保留背包对照和标准错误里的流程日志。
+
+```powershell
+$cases = Join-Path $ref 'stage-opcodes'
+$eventExe = Join-Path $b 'Release/fd2_event_probe.exe'
+$commonOut = Join-Path $runs 'common-branches-01'
+New-Item -ItemType Directory -Path $commonOut -ErrorAction Stop | Out-Null
+python -B tools/verify_fd2_event_gates.py --probe $eventExe --image $image --references $cases --collection20 `
+    > "$commonOut/collection-01.json" 2> "$commonOut/events-01.log"
+if ($LASTEXITCODE) { throw '公共事件对照失败' }
+python -B tools/audit_fd2_common_exits.py --runs $runs --reference $ref --results $results `
+    --collection "$commonOut/collection-01.json" --collection-log "$commonOut/events-01.log" `
+    --probe $eventExe --image $image > "$commonOut/coverage-01.json"
+if ($LASTEXITCODE) { throw '公共事件出口不全或与记录不符' }
+```
+
+[汇总脚本](../../tools/audit_fd2_common_exits.py)检查原版档、镜像、探针和流程定义的摘要，按图、节点、出口合并。共用一个动作的各关仍各保留一条依据。报告分列有证据的动作、胜负判断、独立兑换和前置条件排除项，不替代实窗及逐关验收。
+
+#### FD2 结算对白翻页和第 20 关演出
+
+[翻页用时](../../tools/audit_fd2_story_timing.py)只读本次结算配对和已归档的 `fd2-stages-*/settle-*/pair.json`。每个原版回执必须唯一，三次采集使用相同触发状态。工具按关号、片段、断点、说话人和已核文字对应每一页，逐次核对后台送键和释放。将 `$pairs` 设为本次要查的结算配对路径数组，`$runs` 为批次根目录，`$game` 为本次 SDL 程序。
+
+```powershell
+python -B tools/audit_fd2_story_timing.py --candidate $game --archive $runs @pairs
+python -B tools/verify_fd2_scene_waits.py --image $image
+```
+
+- 从上一页之后的 Enter 按下算到下一页识别成功，含松键、采集、重试和图像检查。跳过第一张之前没有相邻对白的区间。按 WGC 重试编号单列，不能把重试误算成新页。用时差超过 500 毫秒只用于挑出需要细查的页，不作通过阈值。历史 SDL 用时仅供定位。
+- [演出命令](../../tools/verify_fd2_scene_waits.py)运行本机原版 `sub_24336` 至共用尾部 `0x22bb7`。用缓冲区编号代替地址，写入显存的复制对应 `cin_copy` 和 `cin_present`。按实际跳转顺序同第 20 关结算片段 9 和 10 之间的节点逐项比较。只记录外部调用和参数，实际的等待时长、像素和设备输出另验。
+
+#### FD2 对白连续采样与长距离移镜
+
+只补需要定位的翻页。页号是目标页 `story-NN` 的十进制编号，按递增顺序给出。第 0 页由结算触发，不能作翻页终点。沿用结算窗口的 `$driver`、`$dosbox`、`$bootstrap`、`$game`、`$runs` 和原版参照根目录 `$ref`。两端输入档和剧情条件须相同，需增援的路线在 `$route` 里补同一份 `--reinforcement`。下例复现第 28 关的 19 处翻页。已有完整参照时直接复用。出现过失败时保留现场，补采另选空目录。
+
+```powershell
+$window = 'tests/platform/windows/fd2_settlement_window.py'
+$source = "$runs/fd2-stages-25-29/entry-stage27-six-01"
+$route = @('--source',$source,'--archive-case','stage28-six','--time-pages',
+    7,8,11,12,13,14,16,18,20,22,24,25,26,27,28,30,31,40,41)
+$batch = "$runs/fd2-clock-$(Get-Date -Format yyyyMMdd-HHmmss)"
+New-Item -ItemType Directory -Path $batch -ErrorAction Stop | Out-Null
+$left = "$ref/story-timing/stage28-six-1"
+$right = "$batch/stage28-six-1"
+if (-not (Test-Path $left)) {
+    & $driver run-job 370000 python -B $window --driver $driver --output $left --dosbox $dosbox --bootstrap $bootstrap @route
+    if ($LASTEXITCODE) { throw '原版翻页采集失败' }
+}
+& $driver run-job 370000 python -B $window --driver $driver --output $right --game $game @route
+if ($LASTEXITCODE) { throw 'SDL 翻页采集失败' }
+python -B tools/verify_fd2_story_clock.py --driver $driver --dosbox $dosbox --game $game --original $left --sdl $right @route > "$batch/clock.json"
+if ($LASTEXITCODE) { throw '翻页证据不完整' }
+python -B tools/analyze_fd2_story_motion.py --source $source --clock "$batch/clock.json" --original $left --sdl $right
+if ($LASTEXITCODE) { throw '移镜定位失败' }
+```
+
+[结算窗口](../../tests/platform/windows/fd2_settlement_window.py)在每段开始前开启连续 WGC，确认当前页后才投递 Enter。相邻目标相差至多 3 页时连续采样，每段最多 12 页，核完最后一处就关闭。全程不得写档。[时钟复核](../../tools/verify_fd2_story_clock.py)检查进程、输入、原始帧和中间各页，将按下时刻至首张完整正确页面到达的时间与前一张明确不符的时间并列。缩放块不完整的帧保留，不能拿来缩小区间。两个观测区间相交时无法据此判定先后。到达时间包含采样开销，不能推断物理显示时间。
+
+[移镜定位](../../tools/analyze_fd2_story_motion.py)另核回执和原始图像摘要。用至少两个完整地块的唯一交集识别镜头，用本页的整张头像识别人物。记录最后一次抵达终点的样本和头像出现后的用时。起点不明或未见移动时不报移镜时间，上一页已显示同一头像时不报头像出现时间。两个可识别样本之间可能漏掉中间画面。
+
+以下用同一套原版镜像和 Unicorn 环境对照第 28 关三段移镜。先在仓库根目录设置启用了原版测试的 MSVC 构建目录 `$b` 和[已校验镜像](#随机数和升级指令对照) `$image`。原版从 `dialog_box_open @0x165ac` 执行到 `0x165e8`，包含 `field_focus_move_to @0x12cea`。记录重绘、清键和 BIOS 等待，替代这些外部调用及栈检查，不执行标记动画。
+
+```powershell
+cmake --build $b --config Release --target fd2_scene_handoff_test
+if ($LASTEXITCODE) { throw '移镜测试构建失败' }
+& "$b/Release/fd2_scene_handoff_test.exe" --dialog-focus > "$batch/focus.txt"
+if ($LASTEXITCODE) { throw 'SDL 移镜探针失败' }
+python -B tools/verify_fd2_scene_waits.py --image $image --focus-probe "$batch/focus.txt"
+if ($LASTEXITCODE) { throw '原指令与 SDL 的移镜序列不同' }
+```
+
+用 `--shake` 核对第 28 关对白片段 14 至 15 的震屏和闪光。原版从 `0x25633` 运行到 `0x256d7`。保留 `sub_24B4D`、`sub_361B0` 的循环，检查每次拷贝的宽高、跨距、奇偶行，以及调色和等待的参数。写显存、渲染、调色和延时由记录函数代替。
+
+第 20 关的两条六件路线都在翻到 `story-28` 时播放动画 0。采集改用相应的 `$source` 和 `--archive-case stage20-six` 或 `stage20-six-unique`，目标只给 `--time-pages 28`。下面用对应的 `$left`、`$right`、`$batch/clock.json` 复核。动画指令证据可以共用。
+
+```powershell
+python -B tools/verify_fd2_scene_waits.py --image $image --shake
+if ($LASTEXITCODE) { throw '震屏和闪光顺序不同' }
+cmake --build $b --config Release --target fd2_scene_cinematic_test
+if ($LASTEXITCODE) { throw '动画测试构建失败' }
+python -B tools/verify_fd2_scene_waits.py --image $image --ani0-probe "$b/Release/fd2_scene_cinematic_test.exe" > "$batch/ani0.json"
+if ($LASTEXITCODE) { throw '动画帧数据不同' }
+python -B tools/analyze_fd2_story_motion.py --source $source --clock "$batch/clock.json" --original $left --sdl $right --ani0 "$batch/ani0.json"
+if ($LASTEXITCODE) { throw '动画采样定位失败' }
+```
+
+原版从 `animation_play @0x20421` 运行到共用尾部 `0x19518`，从真实 `ANI.DAT` 提供文件内容。用替身管理文件和缓冲区、记录等待和清键。运行原指令解码每一帧，和 [SDL 解码探针](../../tests/fd2/scene_cinematic_test.c)通过管道逐帧对照 64,000 个像素索引和 768 个调色板分量。两端 WGC 用 320×200 全图摘要反查帧号。重复画面保留可能的范围，只有唯一命中的帧才用来比较首次采样的时差。未采到的中间帧不推定为显示过或漏播。
+
+#### FD2 第 26 关的连续闪光
+
+物品 100 在前 16 个活动槽的持有范围内时，走第 27 关线路。用 `--archive-case stage26-six` 及相应入场档复现。对白片段 11 之后的第一次闪光在翻到 `story-35` 时出现。后五次在片段 12 结束后。连续计时只覆盖第一次，整条结算及转场另按实窗回放检查。
+
+```powershell
+cmake --build $b --config Release --target fd2_scene_flash_test
+if ($LASTEXITCODE) { throw '闪光测试构建失败' }
+ctest --test-dir $b -C Release -N -R '^scene_flash$'
+ctest --test-dir $b -C Release --no-tests=error --output-on-failure -R '^scene_flash$'
+if ($LASTEXITCODE) { throw '第 26 关已编译流程不符' }
+python -B tools/verify_fd2_scene_waits.py --image $image --flashes
+if ($LASTEXITCODE) { throw '第 26 关原指令与事件图不符' }
+```
+
+[原指令复核](../../tools/verify_fd2_scene_waits.py)从 `0x25240` 到 `0x252dd`，执行六次 `sub_25052`。对白渲染、调色和延时只记录调用。对照每个亮度值和逐级等待，保留段间等待及片段 12 的顺序。[编译后回归](../../tests/fd2/scene_flash_test.c)从 `stage.victory.026` 读取实际绑定，沿每步的正常出口进入转场前检查，并检查异常出口。该项不依赖本地游戏资源。
+
+#### FD2 随机调用和逐关交接
+
+沿用[逐关事件检查点](#fd2-逐关事件检查点)的 `$image` 和 Python 依赖。先核对[补充计划](../plans/fd2sdl-supplemental-tests.md#逐关交接与证据范围)记录的回执身份。以下检查均不启动实窗。交接命令使用本机保留的队列及其关联文件，缺少原始输入或回执时先登记缺项。
+
+```powershell
+$runs = 'build/test-artifacts/runs'
+$final = "$runs/fd2-windows-final-01"
+cmake --build $b --config Release --target fd2_strike_probe
+if ($LASTEXITCODE) { throw '出手探针构建失败' }
+python -B -m unittest tools.tests.test_fd2_stage_routes tools.tests.test_fd2_story_timing
+if ($LASTEXITCODE) { throw '调用次序或交接判据失败' }
+foreach ($stage in 22,29) {
+    python -B tools/verify_fd2_scene_waits.py --image $image --late-scene $stage
+    if ($LASTEXITCODE) { throw "结算演出不符 $stage" }
+}
+python -B tools/audit_fd2_stage_routes.py "$final/queue-01.json" "$final/replay-evidence-01.json" "$final/wgc-01/confirmed-05.json" --early "$runs/fd2-first-victory"
+if ($LASTEXITCODE) { throw '交接来源或输出不符' }
+```
+
+- [交接核验](../../tools/audit_fd2_stage_routes.py)按原版上游档、双方输入输出及回执身份建立交接关系。只有结算的记录及片尾单列。前两关的旧候选单列，缺少 `--early` 时不计入。不得推定分段输入来自 SDL 上一段的输出。
+- [演出复核](../../tools/verify_fd2_scene_waits.py)对照第 22 关换图和第 29 关转入片尾的指令、事件图及共用收尾。毫秒和 BIOS 时钟节拍分开记，不换算为两张 WGC 画面的实测间隔。
+- [随机调用复算](../../tools/verify_fd2_event_draws.py)使用每次调用点、调用前状态、返回值及出手前快照。用 `checked_draws` 检查完整状态链，再用 `align_draws` 找首次不一致。保留选择框闪烁和对白的随机调用。`replay` 用原版 `0x2f7b6` 或 `0x1c916` 与生产函数核对普通单击和回复，`growth` 核对有提示间隔的升级。旧入口 `0x1ecc7` 的探针仍拒绝转职输入，只有 `--battle-summary` 按汇总入口处理转职等级。
+- 本机本次的 `rng-01/diagnostic.cmake` 在独立的 MSVC 测试目录复制随机函数并记录调用点，通过 `CMAKE_PROJECT_fd2sdl_INCLUDE` 引入。原版断点回执在 `dosbox-reference/fd2/event-hp-debug/`。本地 `audit_events.py`、`audit_counters.py` 和 `sign.py` 记录对应输入、映射及核验顺序。复用 `paired-01.json`、`counters-01.json` 和 `stages-01.json` 前要核摘要。这些路径只对应本次本机诊断，其他候选的地址、程序和存档需独立确认。
+
+**核查旧事件的连续采样。** [连续采样检查](../../tools/audit_fd2_event_series.py)使用已通过输入和存档复核的归档报告。这里的 `native-04.json` 是旧格式的 21 组事件。工具核对原件清单、两端回执、进程、窗口、时间和客户区尺寸。原版采样必须取自同一进程，在上一检查点和对应按键之后、本检查点记录时刻之前或同刻，且 320×200 逻辑整帧与存留 PNG 完全相同。不同进程的残存帧只登记来源。未通过整数缩放检查、单色或缺图的帧不参与匹配。两段录像中出现过同一幅图只能说明画面有交集。
+
+```powershell
+python -B tools/audit_fd2_event_series.py --references build/test-artifacts/dosbox-reference/fd2/stage-opcodes "$runs/fd2-stages-00-04/native-04.json" --workers 3
+if ($LASTEXITCODE) { throw '原始连续采样或输入来源不符' }
+python -B -m unittest tools.tests.test_fd2_event_series tools.tests.test_fd2_archived_events
+if ($LASTEXITCODE) { throw '事件录像和受控战败的反例失败' }
+```
+
+**共用判负分支的逐关实窗。** [受控输入](../../tools/fd2_stage_settlement.py)中的 `LEADER_DEFEATS` 列出 10 个可用的关卡来源。对照同名胜利记录，沿用其 `--source` 和 `--archive-case`，另加 `--defeat-slot 0`，去掉酒店、入场、增援参数。仅在隔离副本里让主角退场并清空 HP，设置已核实的镜头和观测格，重算校验和。槽 1 必须可选且身份、坐标相符。用 Z 聚焦槽 1，回车选中，确认范围格和连续 WGC 就绪后按 Esc。逐次核实战败、结束和回标题，检查存档的内容和写入时间。此项只证明受控条件下的判负和返回。
+
+以第 3 关为例，沿用前述结算与入场命令中的 `$driver`、`$game`、`$dosbox`、`$bootstrap` 和 `$cases`。其它关卡从同名胜利回执的输入目录开始。第 10、13、23 关分别用第 9、12、22 关的入场配对。若原版参照已存在，先验证其身份。复核已录制的两端时只执行最后的比较命令。
+
+```powershell
+$name = 'opcode11-chapter4'
+$record = "build/test-artifacts/dosbox-reference/fd2/early-stages/defeat-$name-slot0-01"
+$out = "$final/leader-01/defeat-$name-slot0-01"
+$route = @('--source', "$cases/$name", '--archive-case', $name, '--defeat-slot', '0')
+$window = 'tests/platform/windows/fd2_settlement_window.py'
+$verify = 'tools/fd2_settlement_evidence.py'
+if (-not (Test-Path -LiteralPath $record)) {
+    & $driver run-job 225000 python -B $window --driver $driver @route --dosbox $dosbox --bootstrap $bootstrap --output $record
+    if ($LASTEXITCODE) { throw '战败原版采集失败' }
+}
+python -B $verify @route --recording $record | Out-Null
+if ($LASTEXITCODE) { throw '原版判据不符' }
+if (-not (Test-Path -LiteralPath $out)) {
+    & $driver run-job 225000 python -B $window --driver $driver @route --game $game --output $out
+    if ($LASTEXITCODE) { throw '战败 SDL 采集失败' }
+}
+python -B $verify @route --recording $record --candidate $out --game $game
+if ($LASTEXITCODE) { Write-Warning '查看每个检查点的整帧、返回路径和原档差异' }
+```
+
+#### FD2 第 22 关的招募例外
+
+使用第 22 关动作 52 原版第 15 回合输入档的内存副本。交叉切换物品 100、名册文本编号 13、蜜蒂 18 和回合 14／15，仅对这些条件做受控改动。活动槽 14 的蜜蒂保留，单独验证名册查询。原版 `0x24754` 保留 `0x24837` 的实际立即数 13。默认规则按编号 18 检查，两者不同时分别断言两套结果。另验“必定加入”的回合门和已入队保护。
+
+比较从第一处分支到同步前的对白、移动编号、追加成员和槽 17 隐藏状态。原版用替身记录布阵、移动、对白和追加调用，保留物品和名册查询、回合判定与退场指令。SDL 执行正式条件及写入节点。这里只检查调用和成员编号，后续名册、下关存档及实窗演出另验。
+
+```powershell
+python -B tools/verify_fd2_event_gates.py @queries --references $cases --recruit22
+```
+
+#### FD2 按关卡和分支回放
+
+Windows 上可用 `FD2SDL_STAGE_REFERENCES` 指定由 `fd2_settlement_window.py --archive-case` 录制的原版目录，多个目录用分号分隔。目录应保留原名、`report.json`、`profile.json`、输入、WGC 截图和存档。原版和上游配对均须保留在对应的项目内证据目录。入场与重启还需设置 `FD2SDL_STAGE_IMAGE`，指向本机校验过的 LE 重定位镜像。先按[逐关事件检查点](#fd2-逐关事件检查点)准备本机依赖和路径。
+
+例如要注册第 21 关胜利、第 22 关入场、第 21 关重启及第 21 关槽 1 退场，可用以下命令。测试名称保留原版记录的路线号，`entry-stage21` 指从第 21 关结算档进入第 22 关。按本地目录名替换样例中的版本序号。配置时会逐条列出缺少回执、配置或镜像的未注册路线。
+
+```powershell
+$early = 'build/test-artifacts/dosbox-reference/fd2/early-stages'
+$routes = @('settle-stage21-five-02','entry-stage21-five-01',
+            'restart-stage20-six-unique-01','defeat-stage21-six-slot1-01')
+$refs = ($routes | ForEach-Object { "$early/$_" }) -join ';'
+cmake -S . -B $b -DBUILD_TESTING=ON -DFD2SDL_TEST_ORIGINAL=ON -DFD2SDL_REQUIRE_GUI_TESTS=ON `
+    "-DFD2SDL_STAGE_REFERENCES=$refs" "-DFD2SDL_STAGE_IMAGE=$image"
+if ($LASTEXITCODE) { throw '回放配置失败' }
+cmake --build $b --config Release --target fd2sdl fd2_field_play_input_driver
+if ($LASTEXITCODE) { throw '回放构建失败' }
+ctest --test-dir $b -C Release -N -L '^fd2-stage$' --no-tests=error
+ctest --test-dir $b -C Release -R '^fd2_stage_defeat-stage21-six-slot1-01$' --no-tests=error --output-on-failure
+```
+
+每次按当前程序和驱动核验指定路线，旧命令只提供白名单内的前置存档、增援和分支参数。启动前检查原版回执的程序、输入、画面、存档及清理记录。SDL 从同一原版输入开始，输出保存在 `build/test-artifacts/runs/<原版记录名>-<随机后缀>/sdl/`。原始结果写入 `pair.json`。整帧有一个像素不同、缺少对端、整档有一个字节不同或结果不同，回放都会返回失败。原版未写入区和选人相位可在汇总时单独分析，原始比较结果不变。音频与时间另验。
+
+**全量复测前收集已配对的本机参照。** 先用下面的命令从各批 `pair.json` 取出实际使用的原版目录。检查每条原版回执的摘要，旧版失败目录、重采前的无效记录和其他电脑上的目录都不能替代本机回执。`$image` 要指向当前已验证的 LE 重定位镜像。准备就绪后，将以下 `$stageArgs` 附在全量配置命令末尾。配置后用 `ctest -N` 或 `--show-only=json-v1` 按名字核对注册项，漏项仍须单列。
+
+```powershell
+$sets = @('build/test-artifacts/runs/fd2-stages-*/*/pair.json',
+          'build/test-artifacts/runs/fd2-stages-*/linked-chests/*/pair.json')
+$references = foreach ($pair in (Get-ChildItem -Path $sets)) {
+    $row = Get-Content -LiteralPath $pair.FullName -Encoding utf8 -Raw | ConvertFrom-Json
+    $file = Join-Path $row.original.directory 'report.json'
+    if ((Get-FileHash -LiteralPath $file).Hash -ne $row.original.report_sha256) {
+        throw "原版回执摘要不符 $file"
+    }
+    $row.original.directory
+}
+$stageList = @($references | Sort-Object -Unique)
+if ($stageList.Count -eq 0) { throw '尚未准备本机原版逐关回执' }
+$stageArgs = @("-DFD2SDL_STAGE_REFERENCES=$($stageList -join ';')", "-DFD2SDL_STAGE_IMAGE=$image")
+```
+
+全量验收可用 `-DFD2SDL_STAGE_OUTPUT_ROOT=<新目录>` 把本轮逐关回放集中放在 `build/test-artifacts/runs/` 下。每个原版参照名对应一个子目录，已有目录不能覆盖。未指定时仍为每条路线自动建独立目录。重测失败项须改用新目录。按[事件出口记录](#fd2-法术选择与事件出口)汇总时，只传本轮逐关目录，另列未生成配对的用例。
+
+#### FD2 第 20 至 24 关结算与入场
+
+按[第 15 至 19 关的采集步骤](#fd2-第-15-至-19-关结算与入场)串行执行。每条路线都用原版写出的手动档进入下一关，再从原版的入场活动档重启。第 22–24 关无城镇，文件名仍为 `hotel.SAV`，实际在提示 410 选择保存，写入槽 0 后核对画面和整个容器。标题读回后，第 22、24 关选“否”，第 23 关按 Esc。检查这些输入未改档，再核对选人、入场对白、初始焦点和首次活动保存。
+
+**先区分两种第 20 关输入。** `stage20-five`、`stage20-six` 沿用早期事件档提前带入的成员 24，剧情又会加入同一人。两份手动档均保留，原版读回后出战名单第三排显示异常，未继续按键。原版 `fdicon_cache_append_unit` 对同编号只缓存一次，而 `0x2b4fb` 按名单位置取图。不要用截掉末行的模板放行。后续交接使用 `-unique` 路线，在第 20 关胜利副本里先放入[五份或六份材料](#fd2-第-20-关的物品计数)，再移除提前带入的槽 3，前移后续名册和原槽 4–15，置空末席。保留原槽 16、17 和名册未使用的尾部，按正常剧情加入 24 和 23。第 20 关战败仍从原始入场档单独派生。
+
+| 结算路线 | 配对来源及构造 | 交接与独立判负 |
+|---|---|---|
+| `stage20-five-unique`、`stage20-six-unique` | 分别从上批 `entry-stage19-late-01`、`entry-stage19-early-01` 开始 | 一路保留 209–213，另一路主角持有 100。第 21 关选满 14 人后跳过候补，最后选 24。战败另用 `stage20-six`，分别选槽 16、17 |
+| `stage21-five`、`stage21-six` | 接对应的第 20 关去重路线。从动作 50 的第 5 回合实测档取槽 66–72 和成员 20 的名册记录 | 第 21 关入场时主角四邻均有人，光标向上经过槽 5 再到空格。胜利后进第 22 关，另测槽 1 |
+| `stage22-five`、`stage22-six` | 两路均有成员 13 和 18。只隐藏槽 18 的指挥官，保留其他敌人 | 检查物品 100 和成员 22 入队。成员 19 的条件另见[招募例外](#fd2-第-22-关的招募例外)。另测槽 1、16、17 |
+| `stage23-five`、`stage23-six` | 从第 22 关对应路线入场档的副本隐藏敌军 | 核对无城镇连续出阵和两路名册、物品继承 |
+| `stage24-five`、`stage24-six` | 从动作 56 的第 7 回合实测档只取槽 62–69 | 检查胜利脚本 75、成员 26 和 29、回到城镇和第 25 关强制出阵 9、29。另测槽 16 |
+
+以下以第 21 关为例。第 24 关胜利、入场和重启用 `--reinforcement "$cases/opcode56-chapter25"`。其余关卡及本批所有战败均不带增援参数。各阶段目录按实际成功回执选择，补采使用新目录。
+
+```powershell
+$batch = 'build/test-artifacts/runs/fd2-stages-20-24'
+$name = 'stage21-six'
+$source = "$batch/entry-stage20-six-unique-01"
+$base = @('--source', $source, '--archive-case', $name)
+$route = $base + @('--reinforcement', "$cases/opcode50-chapter22")
+$deploy = $route + @('--hotel', "$early/settle-$name-02", '--image', $image)
+$reload = $deploy + @('--entry', "$early/entry-$name-01")
+$defeat = $base + @('--defeat-slot', '1')
+```
+
+**动作 55。** 从 `opcode55` 的原版触发档检查非主角、交锋后存活和满包选项，从实测 `after.SAV` 检查重复进入。原指令 `0x35730` 保留调用人、完成位、退场判断和贡献清零，满包交给 `0x1aa1d`。交锋和表现用替身，按存活或退场条件核对后续分支。SDL 实际执行交锋，按对白、刷新、物品 11、背包及完成位判定。随机伤害不要求相等。
+
+```powershell
+cmake --build $b --config Release --target fd2_event_probe
+if ($LASTEXITCODE) { throw '事件检查程序构建失败' }
+$queries = @('--probe', "$b/Release/fd2_event_probe.exe", '--image', $image)
+python -B tools/verify_fd2_event_gates.py @queries --references $cases --exchange55
+```
+
+#### FD2 第 25 关的连续增援
+
+从 `opcode57-chapter26/turn-003.SAV` 开始，沿用原版实窗已经确认的第 2 回合第一批增援。按 `0x35833` 用当前回合号选组，逐批核对第 4、6、8、10、12、15、16、17 回合各 3 名单位的落点、图像编号及原版 `0x10c50` 确定的构造字节。中间若夹有其他调度则拒绝推进。此处不执行两次回调间的 AI 或动画。
+
+```powershell
+python -B tools/verify_fd2_event_gates.py @queries --references $cases --waves25
+```
+
+**第 25 至 28 关不触发的分支。** 在原版实测档中选择敌方、条件未满足的同伴，或已完成事件的后续档。逐例校验实际读取的条件，原版没有栈外写入，SDL 不得改变单位快照、完成位、调度、名册人数和背包，也不得消耗随机数或产生表现节点。涵盖动作 59、60、61、62、65、69 和 75。
+
+```powershell
+python -B tools/verify_fd2_event_gates.py @queries --references $cases --late-ignored
+```
+
+#### FD2 第 25 关五箱联动
+
+[五箱实窗脚本](../../tests/platform/windows/fd2_linked_chests_window.py)只读 `stage25-58/fixture.sav`。旧录像缺少介质和原始目录只读确认，仅复用这份独立触发档的字节。先检查摘要、校验和、原版地图、事件表和队伍位置。中间箱不改输入，其他箱只移主角和光标，满包只填原来的空格。核对 (14,3)、(16,3)、(15,4)、(14,5)、(16,5) 分别取得 29、43、51、61、71，物品编号从零开始。每次各用一份独立副本。
+
+- `take` 逐箱确认。原地待机后核对选择提示 421 和物品提示 422，按回车再核对已行动标志和其余四箱的开启图块。
+- 在中间箱另测 `cancel`、`no`、`full`。分别按 Esc、选“否”、满包确认。连续 WGC 就绪后再触发，前两种要求短暂显示 412 并自动返回，满包时显示 480 并等待按键。其余四箱应保持关闭。
+- 角色遮挡本格，触发格和背包写入用[事件指令对照](#fd2-事件格与调度核对)及 `field_chest` 的快照检查。实窗到待机结束即停，不切换回合。读档至退出都要校验未改写活动档。
+
+**如何核对水面与短提示。** 按原版 `0x4eee0` 从 `FDOTHER.DAT` 第 15 项逐行取水面，叠加地形后再对整格应用移动范围颜色表，最后绘制角色。其余四箱都要在同一水面相位匹配完整的 24×24 像素。第 25 关结算前选人也会用到这个顺序。拒绝时按 16 毫秒间隔采集，要求在同一完整帧上同时看到 421、412 两行文字、对话框和主角头像。412 写完便会消失，仍在说话时可见 `DATO.DAT` 第 0 项的第 1、2 帧。等待按键的提示仍只接受第 0、3 帧。
+
+```powershell
+$script58 = 'tests/platform/windows/fd2_linked_chests_window.py'
+$cases = 'build/test-artifacts/dosbox-reference/fd2/stage-opcodes'
+$box = 2
+$choice = 'take'
+$version = if ($choice -in 'cancel', 'no') { '02' } else { '01' }
+$id = "chest-stage25-box$box-$choice-$version"
+$record = "build/test-artifacts/dosbox-reference/fd2/linked-chests/$id"
+$output = "build/test-artifacts/runs/fd2-stages-20-24/linked-chests/$id"
+$input58 = @('--driver', $driver, '--source', "$cases/stage25-58/fixture.sav", '--box', $box, '--choice', $choice)
+if (-not (Test-Path -LiteralPath $record)) {
+    & $driver run-job 145000 python -B $script58 @input58 --dosbox $dosbox --bootstrap $bootstrap --output $record
+    if ($LASTEXITCODE) { throw '原版五箱检查未完成' }
+}
+if (Test-Path -LiteralPath $output) { throw '请保留已有的五箱记录' }
+& $driver run-job 145000 python -B $script58 @input58 --game $game --reference $record --output $output
+if (-not (Test-Path -LiteralPath "$output/pair.json")) { throw '五箱双端配对未完成' }
+```
+
+已有记录请沿用，补采时只给失败的一端换空目录。可把原版目录加入 `FD2SDL_STAGE_REFERENCES`，与[逐关回放](#fd2-按关卡和分支回放)一起注册。
+
+**离线定位水面差异。** 检查每份配对引用的原版和 SDL 回执摘要，从原始 WGC 文件重新取得待机前后的画面。只统计双方实际颜色不同、相应相位底图颜色也不同，且两侧分别符合各自底图的像素。最大通道误差为 3。整帧原始差异计数仍须与配对报告一致。相符只表示这组颜色可以由水面相位解释，不能替代整帧验收。
+
+```powershell
+$folder = 'build/test-artifacts/runs/fd2-stages-20-24'
+$pairs58 = @(Get-ChildItem -Path "$folder/linked-chests/*/pair.json" | ForEach-Object { $_.FullName })
+if ($pairs58.Count -ne 8) { throw '请为每个分支选取一份有效配对' }
+$waves = python -B tools/fd2_chest58_evidence.py @pairs58
+if ($LASTEXITCODE) { throw '联动宝箱原图或相位回执不符' }
+($waves | ConvertFrom-Json).totals
+```
+
+#### FD2 第 25 至 29 关交接与两种结局
+
+沿用[第 20 至 24 关](#fd2-第-20-至-24-关结算与入场)的两条路线。每次均从已核对的上游 `entry-.../pair.json` 找到原版实测档。核对手动档和活动档中原持有人的物品，禁止在第 26 关结算档补发物品 100。成员 31 与物品 100 分属两个条件，下面选用两种组合以减少交接次数。动作 61 有钥匙与无钥匙的使用结果须另查原版事件记录。
+
+| 结算路线 | 输入和胜利检查 | 后续及战败检查 |
+|---|---|---|
+| `stage25-five` | 保留 27 人名册，读取片段 5、7、8、10、11 | 进入第 26 关，无出战队员携带 100。检查 18 页入场对白 |
+| `stage25-six` | 从 `opcode61-with-key/after.SAV` 取槽 57、名册第 5 人和事件位 12，核对 (1,45) 空闲。第 2 回合 58 槽，名册新增 31 号。读取片段 6、7、9、10、11 | 第 26 关第 0 槽有 100，入场多片段 3。另从第 25 关原始入场档分别验槽 1、2 退场 |
+| `stage26-five` | 无 100，结算片段 8、13、14、15、16 | 短结局，继续核对本关片段 17–23 |
+| `stage26-six` | 有 100，结算片段 8–12 | 保存并出阵到第 27 关。另测槽 1 退场 |
+| `stage27-six` | 入场三次移动 85，依次追加组 6、7。选人时检查移动范围内的 (32,23)，不使用变色的 (32,22) 作画面判据 | 结算片段 7，交接到第 28 关。另测槽 1 退场 |
+| `stage28-six` | 只设事件位 18–20，保留全部敌军。核对片段 10–15、队员清除和组 9 追加 | 交接到第 29 关。另测槽 1 退场及对白 9 |
+| `stage29-six` | 只隐藏指挥官槽 20，核对片段 9、10 和内部资源 30 的片段 0、1 | 长结局，继续核对资源 30 的片段 2–9，片段 8 含翻页。另测槽 1 退场及对白 7 |
+
+第 26 关选择 15 名同伴，第 27–29 关选择 19 名，均须含成员 9。后 3 关从无城镇提示保存，按原版出阵结果核对完整名册、地图、初始焦点和首次活动档，再读回。战败加 `--defeat-slot` 并去掉增援参数。两种结局都没有后续入场和重启。使用[结局资源检查](../../tools/fd2_ending_evidence.py)对照每页字形、头像、箭头和提示。名单首尾人物卡检查名册对应的 80×80 头像和顶部四行，完整人物卡仍按两端原图比较。仅确认第一张卡后按一次回车。检查标志、20 段字幕和终画面。每段字幕单独核对显式写入的像素，包括黑色。终画面出现后分别按回车、Esc，再观察至少半秒，核对画面和存档未变后由宿主结束。音频另验。
+
+**结局条件和末段事件。** 依照[逐关事件检查点](#fd2-逐关事件检查点)准备 `$image`、Unicorn 和 `fd2_event_probe`。第 26 关用实测的有物品路线作输入，保留原件。对照组只在临时副本调整持有人和空槽标志，重算校验和。以下四条命令分别检查不同条件。只运行缺证的项目。
+
+```powershell
+$batch = 'build/test-artifacts/runs/fd2-stages-25-29'
+$cases = 'build/test-artifacts/dosbox-reference/fd2/stage-opcodes'
+$snapshots = 'build/test-artifacts/runs/fd2-checkpoints/events-02.json'
+$base = @('tools/verify_fd2_event_gates.py', '--image', $image, '--probe', $probe, '--references', $cases)
+python -B @base --item26 "$batch/entry-stage25-six-01"
+python -B @base --late-tails $snapshots
+python -B @base --pair79
+python -B @base --teleport82
+```
+
+| 选项 | 原版与 SDL 核对范围 |
+|---|---|
+| `--item26` | 入场和胜利分别核对物品 100 的搜索范围与所选对白。覆盖槽 15、最后一个背包格、只在后备、只在槽 16 和空格残留编号 |
+| `--late-tails` | 动作 84 以 63、75、84 槽为输入，变换 AI 高低位，查起点和末槽。动作 64、71、83 在镜头外核对归零、隐藏和事件位写入，沿用同一输入的 SDL 末击回调快照。快照须有原版清单摘要、输入摘要、触发目标和胜利记录 |
+| `--pair79` | 从第 28 关第 5 回合的原版档核对全部 65,536 个随机初值，检查调度和两处标记的顺序。不能据此推定实窗当时的随机初值 |
+| `--teleport82` | 从第 29 关四组动作 81 后的原档读取状态。用原版指令核对镜头、对白、焦点、传送角色和两组坐标。核对人数、AI 和下次保存时首个传送角色的落点。组追加只记录调用，动画与中间移动另验 |
+
+**低色数字幕。** 标志和终画面按完整资源核对。每段字幕先按原始索引、写入位置和颜色检查资源，再校验画面中所有写入像素。只有通过该检查的字幕才允许低于标题画面所需的颜色数。仍要保留两端原始整帧比较结果。
+
+**胜负对白的整帧诊断。** [逐页重建工具](../../tools/analyze_fd2_story_frames.py)读取本批的胜利配对和第 28、29 关的战败配对，保留原始逐像素失败。先核对采集进程、候选和原始命令使用的触发档，再核对每个差异页的原始 WGC 和逻辑帧摘要。首张对白取连续录像中登记的帧。可按关号只传入有新证据的 `pair.json`。
+
+```powershell
+$storyPairs = @(Get-ChildItem -Path "$batch/settle-stage*/pair.json","$batch/defeat-stage2[89]-*/pair.json" |
+    ForEach-Object { $_.FullName })
+python -B tools/analyze_fd2_story_frames.py --game $game --image $image @storyPairs
+```
+
+工具用原版背景选择、地图、波纹行偏移和水色表枚举画面。对白框以外的地图要连同角色和最边上的两列逐像素吻合。两端分别找到唯一相同的镜头，站姿能对应同一个角色和朝向，才重建这部分画面。对白框内只替换两端均精确匹配原资源的头像和箭头。多组完全等像的相位都保留，任何余差均退出 1。重建不验证绘制时钟，也不会更改配对结论。
+
+**第 29 关水色。** 如果原版的整幅地形无法用单个相位复原，工具再检查同一张图从上到下能否匹配一次相邻的水色变化。仅允许原版 `0x4e31c` 的正向顺序，且所有可见区域仍须逐像素相符。`phase` 的整数为波纹序号乘 16 加水色序号。跨行变化时用四个数记录变化前、后的相位，以及首条新颜色扫描行的最小和最大行号。区间内若有多种可能就保留区间，不推断换色时刻。
+
+**逐关音乐请求。** [核对工具](../../tools/verify_fd2_stage_music.py)按每份 SDL 实窗回执定位 `game.log`，检查游戏程序、无配置启动和实际阶段。主曲取自原版 `0x51e63`，跳过城镇的标志取自 `0x523e7`。核对停曲、续关、进城、出阵、获胜及片尾的曲号和顺序。每条请求都要成功，当前曲号须与请求一致。输出按候选程序计数，并记录检查时的日志摘要。此项不验证扬声器输出，也不代替 DOSBox-X 和 SDL 录音对照。
+
+```powershell
+$musicPairs = @((Get-ChildItem -Path 'build/test-artifacts/runs/fd2-stages-*/*/pair.json',
+    'build/test-artifacts/runs/fd2-stages-*/linked-chests/*/pair.json').FullName)
+python -B tools/verify_fd2_stage_music.py --image $image @musicPairs
+```
+
+**片尾人物卡。** 采集时按头像和背景定位。离线校验用实际名册、`FDOTHER` 背景及边框、`DATO` 头像、`FIGANI` 待机帧和 `FDTXT` 的姓名、职业与介绍重建整卡。每张都要精确匹配 320×200 像素，末张允许第二段说明。配对文件中两端的 `cards` 分别列出原始槽位、单位、文本编号和所有符合的「头像帧、待机帧、介绍片段」。
+
+将结局配对文件传给上面的 [对白复核工具](../../tools/analyze_fd2_story_frames.py)。每条结局的 `credits` 单列首尾两张卡，即使像素相同也会重建。检查两端槽位、单位和文本编号一致，至少有一个相同的介绍片段。原始差异像素数和边界框必须能从两张截图复算。此结果不合并进对白页数，也不证明两端动作时序相同。旧配对若没有 `cards`，工具直接读取原始截图。有 `cards` 时还要校验其中全部帧号。
+
+**片尾和入场的分支检查。** 先按上文完成第 26 关五人路线和第 29 关六人路线的结局配对。下面的命令使用开启本地原版测试的构建目录 `$b`、已验证的重定位镜像 `$image`，以及两条路线的 `pair.json`。两个探针按需构建，不启动实窗。原版画面和音频继续用实窗回执核对。
+
+```powershell
+cmake --build $b --config Release --target fd2_ending_probe fd2_event_probe
+if ($LASTEXITCODE) { throw '探针构建失败' }
+$source = 'build/test-artifacts/runs/fd2-stages-25-29'
+$shortPair = "$source/settle-stage26-five-02/pair.json"
+$longPair = "$source/settle-stage29-six-01/pair.json"
+$out = "build/test-artifacts/runs/ending-branches-$([guid]::NewGuid().ToString('N'))"
+$probe = "$b/Release/fd2_ending_probe.exe"
+& $probe --credits-capacity
+if ($LASTEXITCODE) { throw '片尾名册与人物卡边界核对失败' }
+python -B tools/verify_fd2_ending_branches.py --probe $probe --image $image --output $out $shortPair $longPair
+if ($LASTEXITCODE) { throw '结局、名册或片尾分支核对失败' }
+& "$b/Release/fd2_event_probe.exe" --entry-branches
+if ($LASTEXITCODE) { throw '入场或传送分支核对失败' }
+```
+
+`--credits-capacity` 可独立执行。两个结局入口各用首发队员填充名册至 31、32 人。核对资源 30 安装成功，人物卡下标 30 可读、31 被拒绝，拒绝后仍能读下标 30，名册内容不变。这组输入只检查片尾边界。
+
+[片尾校验器](../../tools/verify_fd2_ending_branches.py)核验两条结局路线的起始档、名册和配对回执。随后逐次对照人物卡顺序、按键与松开、介绍帧和片尾对战演示。演示的 20 组参数同时取自原版文件和重定位镜像。只有当前名册没走到、资源确实提供的介绍帧条件才另加样本。`groups` 分列连续执行、单独构造与未执行的出口。`exits` 列出每项的日志行号或当前资源限制。沿用同一目录时加 `--recheck`，核对身份及原始日志后只重算结果。分两次构建探针时，另用 `--intro-probe` 指定补测介绍帧的程序。
+
+[入场探针](../../tests/fd2/event_probe.c)用 0、1 和 65,535 三种 HP 逐槽检查第 22、27 关的显隐和朝向，共 108 行 `entry` 记录。另查传送效果在视口顶行及下一行两种位置，逐行核对原图取样、落点、未覆盖区域和等待节点。`teleport` 两行的末列应为 18、24。节点输出仅代表逻辑和内存画面检查。
+
+**准备菜单的按键和提交。** [准备界面探针](../../tests/fd2/prepare_probe.c)复用无窗口测试的绘制和按键环境，调用正式菜单流程。运行前按本文要求核验测试路径。存档选择器只送取消键，用独立的空路径检查取消后没有写盘。
+
+```powershell
+cmake --build $b --config Release --target fd2_prepare_probe
+if ($LASTEXITCODE) { throw '准备界面探针构建失败' }
+$dir = Join-Path (Resolve-Path 'build/test-artifacts/runs').Path ("prepare-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
+$previousSave = $env:FD2SDL_SAVE_PATH
+try {
+    $env:FD2SDL_SAVE_PATH = Join-Path $dir 'FD2.SAV'
+    & "$b/Release/fd2_prepare_probe.exe" > "$dir/trace.log" 2> "$dir/errors.log"
+    if ($LASTEXITCODE -or (Test-Path -LiteralPath $env:FD2SDL_SAVE_PATH)) { throw '准备界面检查失败' }
+    if (@(Select-String '^done ' -Path "$dir/trace.log").Count -ne 42) { throw '准备界面记录不全' }
+} finally {
+    $env:FD2SDL_SAVE_PATH = $previousSave
+}
+```
+
+单独补测时只给程序传一个用例名，例如 `revive-pay`、`promote-33`、`require-second` 或 `notown`。输出按 `start`、`edge`、`done` 分组，用实际流程、节点、端口和下一节点核对 [准备流程表](../../data/static/fd2/flows/preparation.json)。`gain` 另记取值前后的种子和增量。退出后检查整份准备状态和页面释放。转职演出单独计时，不用这份记录推断实窗帧率。三类探针都不增加常规 CTest 的注册数。
+
+**跨关物品记录。** 先用已配对的两条第 20 关去重路线，追踪兑换后至第 25 关两份结算档的共 32 段。第 26 关入场和重启都齐备后再接上 4 段。每段要核对上一段原版输出、回执和两端输入。换关时核对胜利副本所用的上游入场档和配对摘要。每一行依次给出队员槽位、文本编号、物品编号。活动档同时核对名册和出战槽 0–15。只放在后备队不能通过这两条路线的检查。
+
+```powershell
+$folders = 'build/test-artifacts/runs/fd2-stages-20-24','build/test-artifacts/runs/fd2-stages-25-29'
+$story = @(foreach ($folder in $folders) {
+    Get-ChildItem -Path "$folder/*/pair.json" | Where-Object {
+        $_.Directory.Name -match '^(settle|entry|restart)-stage(20-(five|six)-unique|2[1-5]-(five|six))-[0-9]+$'
+    } | ForEach-Object { $_.FullName }
+})
+$report = python -B tools/fd2_stage_settlement.py @story --item-chain
+if ($LASTEXITCODE) { throw '物品交接来源或持有人有差异' }
+($report | ConvertFrom-Json).Count
+```
+
+`--item-chain` 只检查物品和交接来源。保存原始整帧、完整存档和战败比较的结果，按[结算与入场命令](#fd2-第-20-至-24-关结算与入场)另查。
+
+**更换 SDL 候选后回放。** 把上例的 `$folders` 改成只含本批回放目录的数组，重新收集 `$story`。新的 `pair.json` 记录了本次 SDL 进程。后续原版结算档仍引用录制时上一关的入场配对。用 `--recorded-entries` 指定录制目录，逐一比对两份配对中的原版触发条件和整份原版回执，并核对后续结算使用的原始摘要。报告保留 `comparison` 和 `recorded_entry` 两个摘要。SDL 逐段读取原版输入，另存本次结果。
+
+```powershell
+$recorded = 'build/test-artifacts/runs/fd2-stages-20-24'
+$report = python -B tools/fd2_stage_settlement.py @story --item-chain --recorded-entries $recorded
+if ($LASTEXITCODE) { throw '回放使用的原版档或物品记录不符' }
+$links = $report | ConvertFrom-Json
+if ($links.Count -ne 36 -or @($links | Where-Object recorded_entry).Count -ne 10) { throw '交接记录不全' }
+```
+
+**第 25 关第一条结算的命令。** 用[逐关事件检查点](#fd2-逐关事件检查点)准备本地依赖。原版缺失时才采集，现有回执用同一个版本号复核。后续关卡的 `$source` 指向本批前关相同路线的配对目录。入场、重启分别按上节增加 `--hotel`、`--image` 和 `--entry`，记录名前缀改为 `entry-`、`restart-`。战败记录使用 `defeat-stage25-six-slot2-01` 这样的名称。
+
+```powershell
+$early = 'build/test-artifacts/dosbox-reference/fd2/early-stages'
+$cases = 'build/test-artifacts/dosbox-reference/fd2/stage-opcodes'
+$batch = 'build/test-artifacts/runs/fd2-stages-25-29'
+$source = 'build/test-artifacts/runs/fd2-stages-20-24/entry-stage24-five-01'
+$name = 'stage25-five'
+$route = @('--source', $source, '--archive-case', $name)
+if ($name -eq 'stage25-six') { $route += @('--reinforcement', "$cases/opcode61-with-key") }
+$record = "$early/settle-$name-01"
+$out = Join-Path $batch (Split-Path $record -Leaf)
+$window = 'tests/platform/windows/fd2_settlement_window.py'
+$replay = 'tests/platform/windows/fd2_stage_replay.py'
+$limit = if ($name -in 'stage26-five', 'stage29-six') { 1080000 } else { 420000 }
+if (-not (Test-Path -LiteralPath $record)) {
+    & $driver run-job $limit python -B $window --driver $driver @route --dosbox $dosbox --bootstrap $bootstrap --output $record
+    if ($LASTEXITCODE) { throw '原版采集失败，保留当前输出' }
+}
+if (Test-Path -LiteralPath $out) { throw '保留已有配对，请另选新目录' }
+& $driver run-job $limit python -B $replay --driver $driver --recording $record --game $game --output $out
+if (-not (Test-Path -LiteralPath "$out/pair.json")) { throw '缺少双端配对结果' }
+Get-Content -LiteralPath "$out/pair.json" -Raw -Encoding utf8 | ConvertFrom-Json | Select-Object same_result, pair_equal
+```
+
+回放入场和重启时给 `$replay` 加 `--image $image`，并保留归档中登记的原始上游目录。只在全部原版和 SDL 输入验证后才写出配对报告。严格比较的退出码和汇总规则见[按关卡和分支回放](#fd2-按关卡和分支回放)。合并交接时把两种结局的 `pair.json` 与其他结算放在一起，战败单列 `--defeats`。每种结局都核对上游原版入场档和配对文件的摘要。
+
+#### 空档首胜与第 1 关增援
+
+以下命令用于在缺少历史证据时重建相应片段。日常验收直接沿用匹配的回执和触发档，只补未验证的检查点。
+
+接[首战第 6 回合续跑](#首战第-6-回合续跑)。每段用上段原版实窗保存的档案，先复核此前各段再启动。原版实跑可以逐段重启。两端存档一旦有差异，后续 SDL 结果只能证明从同一原版档开始的单段行为。不要用下节历史档替换任一段。
+
+以下函数只在参照缺失时启动 DOSBox-X。它逐段确认回执和结束位置。整帧或存档差异写进各自的 JSON，所有独立段都检查完后统一报错。没有可复核的结果、无法确认状态或实际结局改变时立即停在该段。
+
+```powershell
+$batch = "build/test-artifacts/runs/fd2-natural-$(Get-Date -Format yyyyMMdd-HHmmss)"
+$window = 'tests/platform/windows/fd2_settlement_window.py'
+$audit = 'tools/fd2_settlement_evidence.py'
+$advance = 'tests/platform/windows/fd2_reinforcement_window.py'
+$turnAudit = 'tools/verify_fd2_reinforcements.py'
+$failedPairs = [Collections.Generic.List[string]]::new()
+function Invoke-Fd2NaturalSegment {
+    param([string]$Name, [string]$Record, [string]$Runner, [string[]]$Route,
+          [string]$Check, [string[]]$Trace, [string]$Expected)
+    if (-not (Test-Path -LiteralPath $Record)) {
+        & $driver run-job 780000 python -B $Runner --driver $driver @Route --dosbox $dosbox --bootstrap $bootstrap --output $Record
+        if ($LASTEXITCODE) { throw "DOSBox-X $Name stopped" }
+    }
+    $raw = python -B $Check @Trace --recording $Record
+    if ($LASTEXITCODE -or -not $raw) { throw "Invalid $Name reference" }
+    $reference = ($raw -join "`n" | ConvertFrom-Json).original
+    if ($Expected -and $reference.result -ne $Expected) { throw "Unexpected DOSBox-X result for $Name" }
+    & $driver run-job 780000 python -B $Runner --driver $driver @Route --game $game --output "$batch/$Name"
+    if ($LASTEXITCODE) { throw "SDL $Name stopped" }
+    $raw = python -B $Check @Trace --recording $Record --candidate "$batch/$Name" --game $game
+    $code = $LASTEXITCODE
+    if ($code -notin 0,1 -or -not $raw) { throw "Invalid $Name evidence" }
+    $raw | Set-Content -Encoding utf8 "$batch/$Name-pair.json"
+    $pair = $raw -join "`n" | ConvertFrom-Json
+    if ($code) { $failedPairs.Add($Name) }
+    if (-not $pair.sdl -or ($Expected -and $pair.sdl.result -ne $Expected)) { throw "Unexpected SDL result for $Name" }
+}
+$late = $toSeven + @('--resume-from', $sixth)
+foreach ($n in 7..9) {
+    $record = "$early/natural-turns-{0:D3}-{1:D3}-v1" -f $n, ($n+1)
+    $route = $late + @('--reference', $ref, '--until', ($n+1))
+    Invoke-Fd2NaturalSegment "turn$n" $record $advance $route $turnAudit $late "saved_turn_$($n+1)"
+    $late += @('--resume-from', $record)
+}
+$finish10 = "$early/natural-finish-010-v1"
+$before10 = $late + @('--source', "$record/turn-010.SAV", '--opening', $ref)
+Invoke-Fd2NaturalSegment finish10 $finish10 $window $before10 $audit $before10 saved_turn_11
+$finish11 = "$early/natural-finish-011-v1"
+$before11 = $late + @('--resume-from', $finish10, '--source', "$finish10/turn-011.SAV", '--opening', $ref)
+Invoke-Fd2NaturalSegment finish11 $finish11 $window $before11 $audit $before11 hotel_saved
+$entry = "$early/natural-town-load-v1"
+$deploy = $before11 + @('--hotel', $finish11)
+Invoke-Fd2NaturalSegment entry $entry $window $deploy $audit $deploy
+$restart = $deploy + @('--entry', $entry)
+Invoke-Fd2NaturalSegment restart "$early/natural-stage1-reload-v1" $window $restart $audit $restart
+$village = "$early/natural-stage1-turns-v1"
+$route = $restart + @('--until', '4')
+$trace = @('--stage1-entry', $entry)
+Invoke-Fd2NaturalSegment village $village $window $route $turnAudit $trace saved_turn_4
+$turn4 = "$early/natural-stage1-004-005-v1"
+$more = $restart + @('--village-from', $village, '--until', '5')
+$from4 = $trace + @('--resume-from', $village)
+Invoke-Fd2NaturalSegment turn4 $turn4 $window $more $turnAudit $from4 saved_turn_5
+if ($failedPairs.Count) { throw "Inspect frame and save differences in $batch for $failedPairs" }
+```
+
+第 7 回合核对药草入袋、升级和经验。第 10、11 回合允许按实际结果分别进入下一回合或胜利流程，复跑本次路径时按上述结束位置检查。胜利后逐页检查 16 页对白，进城在酒店存入槽 0 并重新打开。出阵前重查四槽，进场后分别执行一次左移再保存和一条连续 END 路线。
+
+从第 4 回合再启动时，采集脚本用 `--village-from`，离线复核用 `--stage1-entry` 加 `--resume-from`。继续追加原版记录时各参数按时间顺序重复。一次录制支持 1 至 5 个回合，当前第 1 关的检查上限为第 10 回合。第 3 回合之后的 15 个定时触发项必须全部为空，不再重复收取 9 页增援对白。
+
+只复跑首胜存档或反击奖励时，将原版首胜目录提供给 CMake。两项配置可独立启用，留空时不注册相应用例。首胜目录与之前的原版记录须为同级目录。脚本按报告摘要反查来源，再重验对应原版记录和存档。找不到唯一来源就停止。首胜用例判定首胜操作、状态和整档，整帧对照仍用上面的配对命令。
+
+```powershell
+$win = (Resolve-Path $finish11).Path
+cmake -S . -B $b "-DFD2SDL_FIRST_VICTORY_REFERENCE:PATH=$win" "-DFD2SDL_COUNTER_REWARD_REFERENCE:PATH=$win"
+cmake --build $b --config Release --target fd2sdl fd2_field_play_input_driver fd2_strike_probe
+$tests = '^fd2_(first_victory_save|turn[57]_counter_reward)_window$'
+ctest --test-dir $b -C Release -N -R $tests
+ctest --test-dir $b -C Release -j 1 -R $tests --no-tests=error --output-on-failure
+```
+
+两项反击测试要求第 5、7 回合各自有独立的原版 END 记录。按完整地形格定位镜头，再用 `FDICON.B24` 和光标叠出 24×30 的主角画面。每端独立匹配有无光标、三种站姿，须唯一命中且两端均有光标。第 5 回合 5 页升级和第 7 回合药草提示缺一即失败。第 6 回合档逐字节检查组 5 新单位的未写字段在 SDL 中为零，其余字段须相同，各自重算校验和。第 8 回合整档须相同。无需启动窗口即可用 `tools/verify_fd2_reinforcements.py` 的原配对命令追加 `--counter-cursor` 复查。即使光标通过，原始整档或整帧有差异仍返回非零。
+
+沿用[首次构造检查](#独立核对首次构造)的镜像和 Python 环境。对照双方 149×42 的 FULL 战斗状态板，检查姓名、等级、HP、MP 及数值条。只有两块同时完整匹配才取值，切换角色、受击顺序与落盘不符时停止。每组交战输入枚举 65,536 个初值。连续初值数量以两击间没有其他随机调用为前提，无法据此推断实跑时的初值。入场和增援的构造检查单列未写字段、校验和及其余差异。
+
+```powershell
+$image = "$le/fd2_le_relocated_relbase.bin"
+python -B tools/verify_fd2_final_strikes.py @before10 --recording $finish10 --candidate "$batch/finish10" --victory $finish11 --victory-sdl "$batch/finish11" --image $image --game $game --probe "$b/Release/fd2_strike_probe.exe"
+python -B tools/verify_fd2_opening_records.py @deploy --image $image --reference $entry --candidate "$batch/entry" --game $game
+python -B tools/verify_fd2_opening_records.py @deploy --stage1-entry $entry --image $image --reference $village --candidate "$batch/village" --game $game
+```
+
+#### 首战胜利至第 1 关读档
+
+[末段测试](../../tests/platform/windows/fd2_settlement_window.py)使用本机历史原版第 14 回合档做独立输入。其来源为[历史证据索引](../history.md)中旧介质的首战记录。脚本要求原始 `turn-014.SAV` 和同目录的 `provenance.json`。核对旧档摘要、当前介质及原版首关的 937 字节元数据。历史档与本次连续游戏分开，不拼接中间回合。
+
+沿用上节的变量。下面三段分别从共同的第 14 回合档、原版本批酒店档和原版本批活动档重启。原版路径按输入固定，SDL 每次建新目录。每个进程退出后检查回执，再进入下段。首次采集失败时保留目录，修正原因后为相应段换新路径。
+
+```powershell
+$source = "$early/natural-stage0/turn-014.SAV"
+$hotel = "$early/settlement-t14-v1"
+$entry = "$early/town-load-v1"
+$reload1 = "$early/stage1-reload-v1"
+$batch = "build/test-artifacts/runs/fd2-town-$(Get-Date -Format yyyyMMdd-HHmmss)"
+$window = 'tests/platform/windows/fd2_settlement_window.py'
+$audit = 'tools/fd2_settlement_evidence.py'
+$different = @()
+foreach ($segment in 'hotel','entry','reload') {
+    $route = @('--source', $source)
+    $record = $hotel
+    if ($segment -ne 'hotel') { $route += @('--hotel', $hotel); $record = $entry }
+    if ($segment -eq 'reload') { $route += @('--entry', $entry); $record = $reload1 }
+    if (-not (Test-Path -LiteralPath $record)) {
+        & $driver run-job 660000 python -B $window --driver $driver --dosbox $dosbox --bootstrap $bootstrap @route --output $record
+        if ($LASTEXITCODE) { throw "DOSBox-X $segment failed" }
+    }
+    python -B $audit @route --recording $record
+    if ($LASTEXITCODE) { throw "Invalid $segment reference" }
+    & $driver run-job 660000 python -B $window --driver $driver --game $game @route --output "$batch/$segment"
+    if ($LASTEXITCODE) { throw "SDL $segment failed" }
+    $pair = python -B $audit @route --recording $record --candidate "$batch/$segment" --game $game
+    if (-not $pair) { throw "Invalid $segment evidence" }
+    $pair | Set-Content -Encoding utf8 "$batch/$segment-pair.json"
+    if ($LASTEXITCODE) { $different += $segment }
+}
+if ($different) { throw "Check frame and file differences in $different" }
+```
+
+最后一步的[配对复核](../../tools/fd2_settlement_evidence.py)只要整帧或整档不同就返回非零。排查各独立段时可单独运行对应段，避免重复取证。依据按键回执、实窗响应、物理存档和重启分别记录。
+
+- 末战确认 END 前连续 WGC 必须就绪。依次验证敌将退场、15 页胜利对白、进城、酒店、槽 0 选择、成功提示和选择器重开。按 `0x11506` 检查 5 个完整队员记录、未用名册尾、资金、选项、其他槽与活动区。
+- 从标题 LOAD 进入，验证四槽上下限、城镇选择、逐槽写入、酒店读槽 3、出阵选否和 Esc、最终出阵、25 页对白、21 个单位、镜头、首次控制和活动档。每次写槽均独立计算整份预期档。
+- 从活动档 CONTINUE，焦点 (19,14) 左移到 (18,14) 后再次保存。整档含缓存序号、四槽及 2,211 字节元数据按活动读档规则验证。
+
+沿用[首次构造检查](#独立核对首次构造)的镜像和 Python 环境。只对本关新建的 16 份记录运行原版 `0x10c50`。每条用两种预填值，核对原版实际写集、来源模板与双方落盘记录。单列首次出阵时短元数据尾、未初始化字节和校验和的差异。
+
+```powershell
+python -B tools/verify_fd2_opening_records.py --image "$le/fd2_le_relocated_relbase.bin" --source $source --hotel $hotel --reference $entry --candidate "$batch/entry" --game $game
+```
+
+#### 第 1 关连续回合
+
+从上节的原版 `stage1-entry-measured.SAV` 正常 CONTINUE，原样保留村民和敌人的行动能力。每次在空格选 END，回合推进后手动保存。第 3 回合确认后先检查 9 页增援对白，第 4 回合档检查新增的 6 个单位。退场对白若无法区分同一头像的多个村民，记录全部匹配的片段，核对它们能否逐个对应本回合实际退场者。整帧和存档逐字节对照另列。
+
+```powershell
+$route = @('--source', $source, '--hotel', $hotel, '--entry', $entry, '--until', '4')
+$village = "$early/village-turns-v1"
+if (-not (Test-Path -LiteralPath $village)) {
+    & $driver run-job 660000 python -B $window --driver $driver --dosbox $dosbox --bootstrap $bootstrap @route --output $village
+    if ($LASTEXITCODE) { throw 'DOSBox-X village turns stopped' }
+}
+python -B tools/verify_fd2_reinforcements.py --stage1-entry $entry --recording $village
+if ($LASTEXITCODE) { throw 'Invalid village reference' }
+& $driver run-job 660000 python -B $window --driver $driver --game $game @route --output "$batch/village"
+if ($LASTEXITCODE) { throw 'SDL village turns stopped' }
+python -B tools/verify_fd2_reinforcements.py --stage1-entry $entry --recording $village --candidate "$batch/village" --game $game
+```
+
+两端第 3 回合档相同时，可以继续用同一镜像重放 6 名援军的构造。结果保留全部字节差异，`changed_unwritten` 与 `changed_checksum` 分别统计未写字段和校验和，`unresolved` 另列战斗后其余差异。该命令通过只表示构造检查通过。
+
+```powershell
+python -B tools/verify_fd2_opening_records.py --image "$le/fd2_le_relocated_relbase.bin" --source $source --hotel $hotel --stage1-entry $entry --reference $village --candidate "$batch/village" --game $game
+```
+
+#### 第 1 关获救奖励和第 2 关出阵
+
+用[结算复核工具](../../tools/fd2_village_evidence.py)检查部分获救、全部获救和全员背包已满。每次只读一份实跑并复核过的第 4 回合档，双方从同一份派生副本启动。每个分支保留来源、修改明细和明文差异。对原版和 SDL 来说，触发胜利均使用受控条件，只在副本中隐藏槽 11–26 的敌人并更新校验和。村民的 HP 和隐藏位保持不变。背包已满分支额外把 5 人的空位填入物品 192，保留原物品和装备。
+
+下例使用本批原版五人幸存档和 SDL 六人幸存档。另一次实跑的幸存人数可能不同。先看回执中的 `villagers`。按实际结果指定输入，`--turn-game` 只在来源为 SDL 时填写，指向产生该档的程序。原版证据目录要与该份输入和参数相符。未取得某一路线时保留待验，不补造幸存者。
+
+```powershell
+$base = @('--source', $source, '--hotel', $hotel, '--entry', $entry, '--image', "$le/fd2_le_relocated_relbase.bin")
+$partial = $base + @('--turns', $village)
+$all = $base + @('--turns', "$batch/village", '--turn-game', $game)
+$full = $all + @('--fill-bags')
+$deploy = $all + @('--victory', "$early/village-all-v1")
+$again = $deploy + @('--next-entry', "$early/stage2-town-v1")
+$different = @()
+foreach ($segment in 'village-partial','village-all','village-full','stage2-town','stage2-reload') {
+    $route = @{'village-partial'=$partial; 'village-all'=$all; 'village-full'=$full;
+               'stage2-town'=$deploy; 'stage2-reload'=$again}[$segment]
+    $record = "$early/$segment-v1"
+    if (-not (Test-Path -LiteralPath $record)) {
+        & $driver run-job 660000 python -B $window --driver $driver --dosbox $dosbox --bootstrap $bootstrap @route --output $record
+        if ($LASTEXITCODE) { throw "DOSBox-X $segment failed" }
+    }
+    python -B $audit @route --recording $record
+    if ($LASTEXITCODE) { throw "Invalid $segment reference" }
+    & $driver run-job 660000 python -B $window --driver $driver --game $game @route --output "$batch/$segment"
+    if ($LASTEXITCODE) { throw "SDL $segment failed" }
+    $pair = python -B $audit @route --recording $record --candidate "$batch/$segment" --game $game
+    if (-not $pair) { throw "Invalid $segment evidence" }
+    $pair | Set-Content -Encoding utf8 "$batch/$segment-pair.json"
+    if ($LASTEXITCODE) { $different += $segment }
+}
+if ($different) { throw "Check frame and file differences in $different" }
+```
+
+每段单独验收。配对报告中若有任一帧或字节不同，最后汇总失败。受控胜利重启后用 Z 聚焦主角、Enter 选人、Esc 取消。先确认连续 WGC 已捕获选人，再按 Esc。依次复核胜利片段 6 或 7、8、9、10 共 30 页、城镇、酒店和槽 0。按 `0x22f37` 与 `0x1c220` 检查全救奖励 198 写入首个空位、无空位或部分获救时库存不变。用原指令 `0x10c50` 重放组 4 的新成员构造，按运动脚本 14–16 和 `0x11506` 核对六人名册及整个手工档。原版未写的九字节在两端仍做原始对照，读档时保留实测值。
+
+第 2 关从原版全救酒店档 LOAD。验证四槽、出阵取消、15 页对白与 15 个单位。按原版脚本 18、17、19 及对白聚焦顺序推导镜头，用两种预填值构造新增的九个单位。第一次手工保存后，再从原版活动档 CONTINUE、左移并保存。此链的起点是第 1 关受控胜利。
+
+#### 第 1 关村民全灭
+
+先复核上节的入场档。用同一档派生独立副本，仅置活动槽 5–10 的隐藏位并重算校验和。保留 HP。正常使用 CONTINUE、Z、Enter、Esc 触发玩家操作结束。复用[战败后重播片头](#战败后重播片头)的画面、输入、原件未变和退出检查。
+
+```powershell
+$villagers = "$early/villager-defeat-v1"
+if (-not (Test-Path -LiteralPath $villagers)) {
+    & $driver run-job 240000 python -B tests/platform/windows/fd2_defeat_window.py --driver $driver --villagers "$entry/stage1-entry-measured.SAV" --dosbox $dosbox --bootstrap $bootstrap --output $villagers
+    if ($LASTEXITCODE) { throw 'DOSBox-X village defeat failed' }
+}
+cmake -S . -B $b "-DFD2SDL_STAGE1_ENTRY_REFERENCE=$entry" "-DFD2SDL_VILLAGER_DEFEAT_REFERENCE=$villagers"
+cmake --build $b --config Release --target fd2sdl fd2_field_play_input_driver
+ctest --test-dir $b -C Release -N -R '^fd2_villager_defeat_window$'
+ctest --test-dir $b -C Release -j 1 -R '^fd2_villager_defeat_window$' --no-tests=error --output-on-failure -V
+```
+
+#### 战败后重播片头
+
+[战败实窗检查](../../tests/platform/windows/fd2_defeat_window.py)沿用本节空档 START 的驱动、DOSBox-X、配置和构建变量。该项单独取证。仅在内存中从只读 `START.SAV` 派生受控档，置槽 0 的隐藏位并重算校验和。只将派生档写入隔离目录，记录明文、密文改动和原件摘要。由 CONTINUE 进入，按 Z 选中可操作角色、Enter 看移动范围、Esc 取消。此时原版 `0x205b4` 在玩家操作结束后判负。该测试验证败北路径，不能用作自然战败证据。
+
+```powershell
+$loss = "build/test-artifacts/dosbox-reference/fd2/early-stages/controlled-defeat-intro-v2"
+if (-not (Test-Path -LiteralPath $loss)) {
+    & $driver run-job 240000 python -B tests/platform/windows/fd2_defeat_window.py --driver $driver --dosbox $dosbox --bootstrap $bootstrap --output $loss
+    if ($LASTEXITCODE) { throw 'DOSBox-X defeat recording failed' }
+}
+cmake -S . -B $b "-DFD2SDL_DEFEAT_REFERENCE=$((Resolve-Path $loss).Path)"
+cmake --build $b --config Release --target fd2sdl fd2_field_play_input_driver
+ctest --test-dir $b -C Release -N -R '^fd2_defeat_intro_window$'
+ctest --test-dir $b -C Release -j 1 -R '^fd2_defeat_intro_window$' --no-tests=error --output-on-failure -V
+```
+
+标题菜单稳定后先启动连续 WGC，再发送选项键。从取消选人到再现标题期间不发键。以 FDOTHER[79] 两帧、[74] 标志、[100] 和 [75] 插图、三选项标题为顺序判据，重读原始帧、按键回执和存档。八个固定画面逐像素匹配，战场三帧按光标、单位和移动范围判定。全部 11 帧的差异和 WGC 时刻另存于 `build/test-artifacts/runs/fd2-defeat/defeat-*/comparison.json`。不据此判定中间动画、时长或声音一致。未设置 `FD2SDL_DEFEAT_REFERENCE` 时不注册这项。
+
+要定位片头耗时，将上一步输出的 SDL 目录赋给 `$lossRun`，运行[滚动画面复核](../../tools/analyze_fd2_intro_scroll.py)。
+
+```powershell
+python -B tools/analyze_fd2_intro_scroll.py --reference $loss --candidate $lossRun --game $game
+```
+
+用 FDOTHER[69–73] 和 [101–102] 两套调色板生成每个纵向位置的整帧摘要。只接受能唯一匹配的 320×200 画面，分别列出放大块不均匀、完整但不属于滚动图的帧和未采到的位置。每个插入点取两端共同采到的前一行最后一帧和后一行第一帧，按 WGC 时间戳计算间隔。缺一侧则保留缺测。间隔包括相邻滚动、转场和等待，不能当作动画文件自身时长。闪电区间有重叠，画面命中不能推断音效触发次数。
+
+#### 随机数和升级指令对照
+
+沿用[首次构造检查](#独立核对首次构造)生成的当前介质重定位镜像和 Python 环境。单独构建[生产函数探针](../../tests/fd2/growth_probe.c)。本项需启用原版资源测试，使用恢复随机成长的原版程序。
+
+```powershell
+cmake --build $b --config Release --target fd2_growth_probe
+python -B tools/verify_fd2_growth.py --image "$le/fd2_le_relocated_relbase.bin" --probe "$b/Release/fd2_growth_probe.exe"
+```
+
+[指令对照脚本](../../tools/verify_fd2_growth.py)核验镜像、完整成长表和随机分支，先用全部 16 位初值执行原版 `0x4ebe3`，对照生产函数的返回值和新状态。再运行 `0x1e451` 起的五次连续调用和 `0x1e529`，逐项检查随机数消耗、显示值、提示前未写和确认后的 16 位写回。初值 `fffe` 用来覆盖溢出。栈检查、滚屏、清键和文字显示使用替身。68 条表记录只代表数据范围。此项不验证实战中的随机数起点、等待时长或完整升级流程。
+
+#### 首战反击和村民受击的单击对照
+
+沿用[随机数和升级指令对照](#随机数和升级指令对照)的重定位镜像和 Unicorn 环境。先复核[首次 END](#首次-end-与第-2-回合档)的第 2 回合档、[连续 END](#连续-end-和增援)的原版第 3 回合档和[第 1 关连续回合](#第-1-关连续回合)的原版第 3、4 回合档。三个目录依次为 `$end`、`$turns`、`$village`。以下命令在仓库根目录执行。
+
+```powershell
+cmake --build $b --config Release --target fd2_strike_probe
+python -B tools/verify_fd2_strikes.py --image "$le/fd2_le_relocated_relbase.bin" --probe "$b/Release/fd2_strike_probe.exe" --first-end $end --third $turns --village $village --walk $walk --east $east --fourth $fourth --fourth-sdl $fourthRun
+```
+
+[比较脚本](../../tools/verify_fd2_strikes.py)从原版 `0x1ecc7` 执行到共享尾声 `0x111b2`，使用实际属性、装备、地图地形类别和原版随机数函数。仅替代栈检查、地形查询、调色板和延时。[SDL 探针](../../tests/fd2/strike_probe.c)调用生产函数。每组输入遍历全部 65,536 个初值。检查命中、暴击、伤害、扣血、剩余 HP、经验贡献、随机调用位置、次数及终态。报告中的 777 是经验未写时保留的哨兵。
+
+只用前三个原版目录可验四组。另给 `--walk` 和 `--east` 时，用[第 3 回合东移路线](#首战第-3-回合继续移动)的前后档追加槽 1 对槽 8 的单击。再给 `--fourth` 和 `--fourth-sdl` 时，先按[第 4 回合续跑](#首战第-4-回合续跑)复核两端来源，追加槽 0 对槽 4、8、10 以及槽 12 对槽 11，合计九组。后四组将第 4 回合的属性和 HP 与第 5 回合两端相同的目标位置组合。按落盘 HP 校验退场位，并检查各目标对应的经验贡献之和能否解释存档。
+
+首战用第 3 回合站位和第 2 回合 HP 验证 11 → 2，按第 3 回合记录验证反击 2 → 11。第 1 关用槽 7 的第 4 回合坐标，分别以第 3 回合的 42 HP 和 SDL 曾出现的 20 HP，验相邻槽 21 和 23 各一次。上述组合只验证局部计算，不推断哪名敌人实际出手、攻击次序、实窗随机初值与演出消耗。某一结果对应的初值数量也不能当作运行时概率。
+
+#### 逐关胜负判定指令对照
+
+沿用[首次构造检查](#独立核对首次构造)的环境和镜像。构建[玩家操作结束后的测试程序](../../tests/fd2/result_probe.c)，由[逐关对照脚本](../../tools/verify_fd2_results.py)生成同一批输入，分别执行当前原版程序和 SDL 的判定。
+
+```powershell
+cmake --build $b --config Release --target fd2_result_probe
+if ($LASTEXITCODE) { throw 'Result probe build failed' }
+python -B tools/verify_fd2_results.py --image "$le/fd2_le_relocated_relbase.bin" --probe "$b/Release/fd2_result_probe.exe"
+if ($LASTEXITCODE) { throw 'Result callbacks differ' }
+```
+
+脚本复核重定位后的 `0x51b19` 表与[原表的地址记录](../../tools/ida/s2_result_source.py)。原版只替代栈检查和文字呈现，保留隐藏位与名册查询。SDL 从 `fd2_field_game_complete_player_controller` 进入真实关卡分派，遇到剧情时确认一次。两端逐项核对剧情顺序、确认前的结果和返回后的最终结果，并检查活动单位、持久名册和事件状态没有被改写。
+
+要同时记录分支，配置测试树时开启 `-DFD2SDL_TEST_FLOW_TRACE=ON`，改用以下命令一次完成对照。每关单独启动探针，避免共用判定函数的关卡共用一份去重记录。每个进程按输入行编号写出 `FD2CASE`，再记录第一次经过的分支。脚本检查调用点、关卡绑定、节点、出口和目标。`branches.stages[].exits` 列出每个出口的第一组输入，`input` 为空表示在这些输入中未观察到该出口。报告同时保留全局输入摘要和每关独立编号的输入摘要。
+
+```powershell
+cmake --build $b --config Release --target fd2_result_probe fd2_field_save_test
+if ($LASTEXITCODE) { throw '胜负探针构建失败' }
+python -B tools/verify_fd2_results.py --image "$le/fd2_le_relocated_relbase.bin" --probe "$b/Release/fd2_result_probe.exe" --trace-exits
+if ($LASTEXITCODE) { throw '胜负判定或分支日志不符' }
+& "$b/Release/fd2_field_save_test.exe" --result-guards
+if ($LASTEXITCODE) { throw '记录数边界或备用判定图不符' }
+```
+
+记录数不足的情形只交给 [SDL 查询测试](../../tests/fd2/field_save_test.c)。对第 1 关检查战败，其余关检查拒绝时输出未写入。每例同时检查下限本身、少一个槽位及查询前后状态，其中第 18 关按第 6、7 回合分两种下限。内部备用图另测双方存活的四种组合。此项也随 `field_save` 执行。
+
+用例包含 96 个活动槽和 32 个名册槽，固定槽 95 可行动，避免玩家操作后转入下一轮。切换敌人是否可见、主角与受保护单位的隐藏位、旧结果、回合边界、名册文本 18 的位置和事件 18–20，另以 HP 为零或最大值检验隐藏判据。涉及一组角色全部隐藏的条件时，逐个保留一人。报告中 `outcomes` 按原版进行中、失败、胜利排列，`stories` 用「片段号@调用时结果码」计数。每关三种结果必须均有覆盖，任一差异返回非零。这是受控的局部逻辑检查，关卡实际触发、画面、声音与交接另验。

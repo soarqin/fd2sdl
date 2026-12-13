@@ -44,6 +44,8 @@ Linux Bash 使用 `python3 -B` 和本平台独立数据库／证据目录，参�
 
 2026-12-08 用首章酒店焦点实测 `Shift+F1`。DOSBox-X 显示隐藏商店标记，确认后打开 FDOTHER 第 63 项的商店背景。商品页显示准备记录偏移 23 起的六项商品，退出后仍可确认进入。原版 WGC、输入记录和酒店存档留存在本地 `build/test-artifacts/dosbox-reference/fd2/shops/item-and-hidden-cancellation/`。
 
+酒店读入其他关卡时，城镇底图和人物坐标的生效时点不同。`field_town_prepare_execute @0x26152`（原 `sub_26152`）在进入城镇循环前按入场关号将底图写入 `dword_53A5D` 指向的缓冲区。`field_town_view_render @0x265ec`（原 `sub_265EC`）每次复制这份底图，再用当前关号查询标记坐标。[四槽测试](../tools/gui-testing.md#fd2-四槽跨关互读)在第 4 关进城，酒店读入第 5 或 11 关，退出酒店后的整帧仍是 FDOTHER 第 11 项底图，标记已使用读入关卡的坐标。新进城时才重选底图。
+
 `field_town_selection_execute @0x2670e` 在进入酒店前保存 64,000 字节城镇画面并执行十步缩放。`field_hotel_menu_execute @0x29300` 记录进入时的城镇坐标类型，显示酒店背景并淡入，等待 200 毫秒后打开菜单。取消菜单后重绘酒店背景，等待 200 毫秒并淡出，再按 `10..0` 调用 `sub_2921A @0x2921a`。第 0 步完整恢复进入前画面，随后城镇循环继续重绘中央 312×192 区域。确认离开游戏跳过回程缩放，两条返回路径均由 `0x26974` 请求城镇曲目 10。静态读集保存在本地 `build/test-artifacts/ida-reference/fd2/shops/readset.json`，九个函数和四组数据与严格 LE 原字节及重定位一致。
 
 另有NoTown准备流程：`0x26152` 读 `byte_523E7[stage]`，非零时先提示410并可调用四槽Save，再反复运行 `0x2af28` 直到返回非零；不经town／商店。30B来源的非零stage为22、23、24、27、28、29，SHA256 `d26cecc9a5e738c9286bcbcaa4d44060a016d144090ddb7262dac3c065650c17`。因此后期20人部署并不要求凭不存在的stage27准备行取值；普通town与NoTown是两条通用准备合同，其具体启用stage属绑定。这里的静态调用证明不等于这些后期stage已运行。

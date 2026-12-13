@@ -196,19 +196,26 @@ def destination_match(frame,prepared):
 
 
 @contextmanager
-def series(capture, record, *, interval_ms=33):
+def series(capture, record, *, interval_ms=33, max_ms=45000, frame_limit=600, prefix="action"):
     if type(interval_ms) is not int or not 16<=interval_ms<=67:
         raise ValueError("连续WGC采样间隔必须为16..67整数毫秒")
-    directory = capture.artifacts / "action-series"
+    if not (type(max_ms) is int and 1000 <= max_ms <= 120000 and
+            type(frame_limit) is int and 2 <= frame_limit <= 3600 and
+            isinstance(prefix, str) and prefix and Path(prefix).name == prefix):
+        raise ValueError("invalid WGC series parameters")
+    directory = capture.artifacts / (prefix + "-series")
     slot = {}; record["series_helper"] = slot
-    helper = OwnedHelper(capture.driver, [capture.driver,"capture-series",capture.process.pid,directory,45000,interval_ms],
-        capture.artifacts, "g2-series", slot)
+    command = [capture.driver, "capture-series", capture.process.pid, directory, max_ms, interval_ms]
+    if frame_limit != 600:
+        command.append(frame_limit)
+    helper = OwnedHelper(capture.driver, command, capture.artifacts,
+                         "g2-series" if prefix == "action" else prefix + "-series", slot, max_ms=max_ms)
     ready = None; body_error = None
     try:
         child = helper.start(); ready = wait_ready(directory / "ready.json", child, capture.process)
         if ready.get("pid") != capture.process.pid or not ready.get("hwnd"):
             raise AssertionError("G2持续WGC的ready owner不符")
-        yield
+        yield {"directory": directory, "ready": ready, "process": child, "after": None}
     except BaseException as error:
         body_error=error
         record['series_body_error']={'type':type(error).__name__,'message':str(error)}
@@ -228,7 +235,8 @@ def series(capture, record, *, interval_ms=33):
             collection={"ready":ready,"summary":slot.get("summary"),"complete_raw_collection":False,
                 "full_RGB_equivalence_claimed":False};record['continuous_wgc']=collection
             if 'summary' in slot:
-                try:collection['frames']=series_index(directory,slot['summary'],ready,capture.process.pid)
+                try:collection['frames']=series_index(directory,slot['summary'],ready,capture.process.pid,
+                                                       frame_limit=frame_limit)
                 except BaseException as error:failed('index',error)
                 else:collection['complete_raw_collection']=not errors
             elif not errors:failed('index',ValueError('持续WGC缺已关闭helper的summary'))

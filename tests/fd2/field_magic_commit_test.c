@@ -951,7 +951,221 @@ static int test_c11_map_host_preserves_player_prefix(void) {
     return 0;
 }
 
-int main(void) {
+/* 原版 field_ai_magic_action_execute @0x15311 与 0x51d01 分派表。
+ * 原地图只提供施法者、阵营与法术来源。受控地图隔离一个法术位，不推断实际回合策略。 */
+typedef struct {
+    uint8_t id, side, full;
+    unsigned cost, markers, prepared, casts, targets, finished, expected;
+} ai_magic_trace;
+
+static int observe_ai_magic(const fd2_field_game *g, const fd2_field_magic_present_event *e, void *userdata) {
+    ai_magic_trace *t = userdata;
+    const fd2_field_unit *actor = &g->units.items[0];
+    CHECK(e->actor_index == 0 && e->magic_id == t->id && !t->finished && !e->action_failed);
+    CHECK(e->presentation_mode == (t->full ? FD2_FIELD_MAGIC_MODE_FULL : FD2_FIELD_MAGIC_MODE_MAP));
+    CHECK(!fd2_field_unit_has_acted(actor));
+    if (e->phase == FD2_FIELD_MAGIC_PRESENT_PREPARE) {
+        CHECK(!t->prepared && actor->mp == 1000 && e->cast_cost_count == t->markers);
+        CHECK(e->target_count && e->targets);
+        t->expected = !t->full && t->id == 9 ? 1u : (unsigned)e->target_count;
+        if (t->id == 9) CHECK(e->target_count == 2);
+        for (size_t i = 0; i < e->target_count; i++) {
+            CHECK(e->targets[i] < g->units.count && (!i || e->targets[i-1] < e->targets[i]));
+            int friendly = g->units.items[e->targets[i]].side == t->side;
+            CHECK(friendly == (t->id >= 13 && t->id <= 21));
+        }
+        t->prepared++;
+    } else if (e->phase == FD2_FIELD_MAGIC_PRESENT_MAP_WRAPPER_PRELUDE) {
+        CHECK(t->prepared && !t->casts && (t->id == 11 || t->id == 12) && actor->mp == 1000);
+    } else if (e->phase == FD2_FIELD_MAGIC_PRESENT_CAST) {
+        int before = t->full || (t->id >= 9 && t->id <= 12) || t->id >= 17;
+        CHECK(t->prepared && !t->casts && actor->mp == (before ? 1000u - t->cost : 1000u));
+        t->casts++;
+    } else if (e->phase == FD2_FIELD_MAGIC_PRESENT_TARGET) {
+        CHECK(t->casts && t->targets < t->expected && e->target_index == e->targets[t->targets]);
+        CHECK(actor->mp == 1000u - t->cost);
+        if (t->full && t->id == 9) {
+            /* 0x2ce1a 的帧号跨越 0x31266 的九 tick。第二目标走伤害核心，
+             * 但本段没有 impact，不能把核心结果直接写回 HP。 */
+            CHECK(e->result && e->result->hit && e->result->hp_after < e->result->hp_before);
+            CHECK(e->impact_count == (t->targets ? 0 : 27));
+        }
+        t->targets++;
+    } else {
+        CHECK(e->phase == FD2_FIELD_MAGIC_PRESENT_FINISH && t->casts && t->targets == t->expected);
+        t->finished++;
+    }
+    return 0;
+}
+
+static int ai_magic_case(uint8_t side, uint8_t caster, uint8_t id, uint8_t option) {
+    fixture f;
+    init(&f);
+    fd2_field_game *g = &f.game;
+    g->selected_unit = -1;
+    g->interaction = FD2_FIELD_INTERACTION_BROWSE;
+    g->active_side = side;
+    g->option_values[2] = option;
+    fd2_field_unit *a = g->units.items;
+    unit(a, caster, side, 6, 6);
+    a->level = 40;
+    a->hp = a->hp_max = 1000;
+    a->mp = a->mp_max = 1000;
+    a->data_09_1e[0x11 + id/8] = (uint8_t)(1u << (id%8));
+    unit(a+1, 90, side, 7, 6);
+    a[1].hp = 1;
+    a[1].hp_max = 1000;
+    if (id == 20 || id == 21) a[1].detail_status[id-20] = 3;
+    /* 同格两个目标区分 MAP9 的首个记录与 FULL9 的完整目标组。 */
+    for (int i = 2; i < 4; i++) {
+        unit(a+i, 9, side ? 0 : 2, 5, (uint8_t)(i == 2 || id == 9 ? 6 : 7));
+        a[i].hp = a[i].hp_max = 10000;
+        a[i].data_09_1e[0x11] = 1;
+    }
+    ai_magic_trace trace = {0};
+    trace.side = side;
+    trace.id = id;
+    trace.full = id < 10 && !option;
+    trace.markers = 1;
+    g->magic_present = observe_ai_magic;
+    g->magic_present_userdata = &trace;
+    const uint8_t *record = fd2_field_magic_record_get(id);
+    fd2_field_ai_magic_candidate plan = {0};
+    int selected = fd2_field_ai_choose_magic_candidate(&g->map, &g->terrain, &g->units, 0, side, &plan);
+    if (id == 30) {
+        /* 0x15b77 无对应正分支。即使十字内存在目标也不产出候选。 */
+        const uint8_t index = 2;
+        fd2_field_ai_score_targets targets = {&g->units, &index, 1};
+        CHECK(selected < 0 && fd2_field_ai_magic_targets_score(id, &targets, &plan.score) == 0);
+        plan.magic_id = id;
+        plan.cast_x = a[index].x;
+        plan.cast_y = a[index].y;
+    } else CHECK(selected == 0);
+    CHECK(plan.magic_id == id && record && record[5]);
+    fd2_field_units original = g->units;
+    /* 费用不足、评分被改和 AI 无评分的 30 均不能提交。 */
+    a->mp = (uint16_t)(record[5]-1u);
+    fd2_field_ai_magic_candidate ignored;
+    CHECK(fd2_field_ai_choose_magic_candidate(&g->map, &g->terrain, &g->units, 0, side, &ignored) < 0);
+    CHECK(fd2_field_game_commit_ai_magic(g, 0, side, &plan) < 0 && a->mp == record[5]-1);
+    a->mp = 1000;
+    fd2_field_ai_magic_candidate changed = plan;
+    changed.score += 10;
+    CHECK(fd2_field_game_commit_ai_magic(g, 0, side, &changed) < 0);
+    CHECK(!memcmp(&original, &g->units, sizeof(original)) && !trace.prepared && !f.calls && !g->failure);
+    if (id == 30) {
+        CHECK(!plan.score && fd2_field_game_commit_ai_magic(g, 0, side, &plan) < 0);
+        CHECK(!memcmp(&original, &g->units, sizeof(original)) && !trace.prepared && !f.calls && !g->failure);
+    } else {
+        CHECK(plan.score >= 6);
+        if (trace.full) {
+            fd2_figani_magic_cast cast = {0};
+            CHECK(fd2_figani_magic_action_plan(&cast, &g->figani_archive, caster, id) == 0 && !cast.clip.empty);
+            trace.markers = cast.cost_marker_count;
+        }
+        trace.cost = trace.markers * fd2_field_magic_record_get(id == 17 ? 18 : id)[5];
+        CHECK(fd2_field_game_commit_ai_magic(g, 0, side, &plan) == 0);
+        CHECK(trace.finished == 1 && a->mp == 1000u - trace.cost && fd2_field_unit_has_acted(a));
+        CHECK(!g->failure && !g->experience_value && !g->ordinary_display_mode);
+        if (id < 13) CHECK(a[2].hp < 10000);
+        if (id == 9) CHECK(a[3].hp == 10000);
+        if (id >= 13 && id <= 16) CHECK(a[1].hp > 1);
+        if (id >= 17 && id <= 19) CHECK(((uint8_t *)&a[1])[17+id] == 2);
+        if (id == 20 || id == 21) CHECK(a[1].detail_status[id-20] == 0);
+        if (id == 22 || id == 26 || id == 27) CHECK(a[2].detail_status[id == 22 ? 2 : id-26] == 2);
+    }
+    close_fixture(&f);
+    return 0;
+}
+
+static int test_ai_magic_matrix(int argc, char **argv) {
+    fd2_archive field = {0};
+    CHECK(fd2_archive_open(&field, "original_game/FDFIELD.DAT") == 0);
+    uint8_t seen[2][256][32] = {0};
+    unsigned bits = 0, actors = 0, pairs = 0, cases = 0, failed = 0;
+    for (unsigned stage = 0; stage < 30; stage++) {
+        fd2_field_metadata meta = {0};
+        CHECK(fd2_field_metadata_open_stage(&meta, &field, stage) == 0);
+        CHECK(meta.unknown_02 <= meta.unit_template_count);
+        for (size_t pos = 0; pos < meta.unknown_02; pos++) {
+            const uint8_t *b = meta.unit_templates[pos].bytes;
+            if (b[0] > 1) continue;
+            if (b[13] | b[14] | b[15] | b[16]) actors++;
+            for (uint8_t id = 0; id < 32; id++) {
+                if (!(b[13+id/8] & (1u << (id%8)))) continue;
+                bits++;
+                if (seen[b[0]][b[1]][id]) continue;
+                seen[b[0]][b[1]][id] = 1;
+                pairs++;
+                for (uint8_t mode = 0; mode < 2; mode++) {
+                    if (argc) {
+                        char key[12];
+                        snprintf(key, sizeof(key), "%u:%u", (unsigned)id, (unsigned)mode);
+                        int matched = 0;
+                        for (int i = 0; i < argc; i++) if (!strcmp(argv[i], key)) matched = 1;
+                        if (!matched) continue;
+                    }
+                    cases++;
+                    if (ai_magic_case(b[0], b[1], id, mode)) {
+                        fprintf(stderr, "stage=%u template=%zu side=%u unit=%u magic=%u option=%u\n",
+                                stage, pos, b[0], b[1], id, mode);
+                        failed++;
+                    }
+                }
+            }
+        }
+        fd2_field_metadata_close(&meta);
+    }
+    fd2_archive_close(&field);
+    printf("AI magic: %u casters, %u spell bits, %u combinations, %u cases, %u failed\n",
+           actors, bits, pairs, cases, failed);
+    CHECK(actors == 259 && bits == 546 && pairs == 77 && cases && !failed);
+    return 0;
+}
+
+static int test_ai_magic_immunity(void) {
+    fixture f;
+    init(&f);
+    fd2_field_game *g = &f.game;
+    fd2_field_unit *a = g->units.items;
+    g->selected_unit = -1;
+    g->interaction = FD2_FIELD_INTERACTION_BROWSE;
+    g->active_side = 0;
+    unit(a, 107, 0, 6, 6);
+    a->mp = a->mp_max = 1000;
+    for (size_t i = 1; i < 4; i++) {
+        unit(a+i, 9, 2, (uint8_t)(6+i), 6);
+        a[i].hp = a[i].hp_max = 10000;
+    }
+    a[1].movement_profile = 19;
+    a[2].race = 4;
+    a[3].race = 5;
+    fd2_field_ai_magic_candidate plan;
+    for (uint8_t id = 10; id <= 12; id++) {
+        a->data_09_1e[0x12] = (uint8_t)(1u << (id-8));
+        CHECK(fd2_field_ai_choose_magic_candidate(&g->map, &g->terrain, &g->units, 0, 0, &plan) < 0);
+        /* 例外判据为 unit_id 28，与 text_id 28 无关。 */
+        a[3].text_id = 28;
+        CHECK(fd2_field_ai_choose_magic_candidate(&g->map, &g->terrain, &g->units, 0, 0, &plan) < 0);
+        a[3].text_id = 9;
+        a[3].unit_id = 28;
+        CHECK(fd2_field_ai_choose_magic_candidate(&g->map, &g->terrain, &g->units, 0, 0, &plan) == 0);
+        CHECK(plan.magic_id == id && plan.score == 8);
+        a[3].unit_id = 9;
+        CHECK(fd2_field_game_commit_ai_magic(g, 0, 0, &plan) < 0);
+        CHECK(!f.calls && !g->failure && a->mp == 1000 && !fd2_field_unit_has_acted(a));
+        a->data_09_1e[0x12] |= 2u;
+        CHECK(fd2_field_ai_choose_magic_candidate(&g->map, &g->terrain, &g->units, 0, 0, &plan) == 0);
+        CHECK(plan.magic_id == 9 && plan.score == 8);
+    }
+    close_fixture(&f);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--ai-immunity")) return test_ai_magic_immunity();
+    if (argc >= 2 && !strcmp(argv[1], "--ai-matrix")) return test_ai_magic_matrix(argc-2, argv+2);
+    CHECK(argc == 1);
     CHECK(test_c11_map_host_preserves_player_prefix()==0);
     CHECK(test_map_caller_preamble_stops_before_cost()==0);
     CHECK(test_cure_predicts_revive_only_with_original_status() == 0);

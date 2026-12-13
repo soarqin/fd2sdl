@@ -14,7 +14,7 @@ import shutil
 import sys
 
 from run_original_comparison import Capture, hashes, running, title_templates
-from run_original_battle_menu import wait_state, wait_title
+from run_original_battle_menu import save_checkpoint, wait_state, wait_title
 from run_original_end_turn import META, RoundOracle, round_assets
 from run_original_load import require_source_unchanged, wait_measured_save
 from fd2_save_checks import check_roster_count, decode_save
@@ -43,9 +43,14 @@ def load_menu_availability(source):
 def exercise(capture,assets,pages,titles,save,source_bytes,stamp,expected,report):
     def checkpoint(name,predicate,**kwargs):
         frame,detail = wait_state(capture,name,predicate,report["checkpoints"],**kwargs)
-        require_source_unchanged(save,source_bytes,stamp)
+        if source_bytes is None:
+            if save.exists():
+                raise AssertionError(f"unexpected save before confirmation at {name}")
+        else:
+            require_source_unchanged(save,source_bytes,stamp)
         return frame,detail
-    wait_title(capture,titles[report["title_menu_count"]][0])
+    title = wait_title(capture,titles[report["title_menu_count"]][0])
+    save_checkpoint(capture, "opening-title", title, {"kind":"title"}, report["checkpoints"])
     capture.key("ENTER")  # 资源已证明默认START0；绝不CONTINUE。
     for ordinal,page in enumerate(pages,1):
         name = f"wait-{ordinal:03d}-stage{page['stage']}-fragment{page['fragment']}"
@@ -54,29 +59,41 @@ def exercise(capture,assets,pages,titles,save,source_bytes,stamp,expected,report
         capture.key("ENTER")  # 每个已证明wait恰一键，无skip/补键。
     _,first = checkpoint("first-operable-before-input",lambda frame:first_browse(frame,assets,expected["first_focus_world"]),timeout=30)
     report["first_browse"] = first
-    sx,sy = first["focus_screen"]
+    before = decode_save(save) if source_bytes is not None else None
+    measured = measure_active_save(capture, assets, checkpoint, report, first["focus_screen"],
+                                   save, source_bytes, stamp)
+    report["measurement"] = measurement(measured,before,first,expected)
+    report["measured_save_sha256"] = hashlib.sha256(save.read_bytes()).hexdigest()
+    (capture.artifacts/"natural-stage0-measured.SAV").write_bytes(save.read_bytes())
+
+
+def measure_active_save(capture, assets, checkpoint, report, focus, save, source_bytes, stamp):
+    """向左一格，从空格菜单确认活动 Save。确认前每一步由调用方检查源档。"""
+    sx,sy = focus
     if sx<52 or not (28<=sy<=148):
         raise ValueError("no verified left-adjacent Save menu cell without scrolling")
     capture.key("LEFT")
     oracle = RoundOracle(assets,(sx-24,sy))
     checkpoint("measurement-left-empty",oracle.closed_browse)
+    return save_at_cursor(capture, checkpoint, report, oracle, save, source_bytes, stamp)
+
+
+def save_at_cursor(capture, checkpoint, report, oracle, save, source_bytes, stamp, prefix="measurement"):
+    """光标已在经核验的空格。调用方在最后一次确认前保留源文件守卫。"""
     capture.key("ENTER")
-    checkpoint("measurement-parent",lambda frame:oracle.menu(frame,0))
+    checkpoint(prefix+"-parent",lambda frame:oracle.menu(frame,0))
     capture.key("UP")
-    checkpoint("measurement-parent-upper",lambda frame:oracle.menu(frame,0))
+    checkpoint(prefix+"-parent-upper",lambda frame:oracle.menu(frame,0))
     capture.key("ENTER")
-    checkpoint("measurement-secondary",lambda frame:oracle.secondary(frame,0,load_available=report["load_available"]))
+    checkpoint(prefix+"-secondary",lambda frame:oracle.secondary(frame,0,load_available=report["load_available"]))
     capture.key("LEFT")
-    checkpoint("measurement-save-selected",lambda frame:oracle.secondary(frame,1,load_available=report["load_available"]))
+    checkpoint(prefix+"-save-selected",lambda frame:oracle.secondary(frame,1,load_available=report["load_available"]))
     capture.key("ENTER")
-    checkpoint("measurement-save-default-yes",lambda frame:oracle.buttons(frame,0))
-    before = decode_save(save)
+    checkpoint(prefix+"-save-default-yes",lambda frame:oracle.buttons(frame,0))
     capture.key("ENTER")
     measured = wait_measured_save(save,source_bytes,stamp)
-    wait_state(capture,"measurement-saved-browse",oracle.closed_browse,report["checkpoints"])
-    report["measurement"] = measurement(measured,before,first,expected)
-    report["measured_save_sha256"] = hashlib.sha256(save.read_bytes()).hexdigest()
-    (capture.artifacts/"natural-stage0-measured.SAV").write_bytes(save.read_bytes())
+    wait_state(capture,prefix+"-saved-browse",oracle.closed_browse,report["checkpoints"])
+    return measured
 
 
 def run(args):

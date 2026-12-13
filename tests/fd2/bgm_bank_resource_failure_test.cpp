@@ -1,5 +1,5 @@
 /* MIT：BGM音色表缺失或资源缓冲区分配失败时，关闭FILE且不发布播放器。
- * 仅在本测试进程的3242B音色表读取中注入分配失败。 */
+ * 与正式入口共用所需资源 SAMPLE.AD，仅在本测试进程的3242B音色表读取中注入分配失败。 */
 #include <SDL3/SDL.h>
 #include <cstdlib>
 #include <cstdio>
@@ -40,10 +40,11 @@ int main(){
  CHECK(SDL_SetMemoryFunctions(fail_bank_alloc,calloc_fn,realloc_fn,free_fn));
  std::array<AilInstrument,kMaxInstruments>instruments{};
  const unsigned first=handles();CHECK(!load_ail_bank("__fd2_missing_bank_resource__",instruments));CHECK(handles()==first);
- bank_fail=true;CHECK(!load_ail_bank("original_game/SAMPLE.OPL",instruments));CHECK(!bank_fail&&bank_faults==1&&handles()==first);
+ const char *bank_path="original_game/SAMPLE.AD";
+ bank_fail=true;CHECK(!load_ail_bank(bank_path,instruments));CHECK(!bank_fail&&bank_faults==1&&handles()==first);
  fd2_audio_config ac{};ac.sample_rate=48000;ac.allow_null=1;
  fd2_audio*audio=fd2_audio_create(&ac);CHECK(audio&&fd2_test_audio_clock_prepare(audio)==0);
- fd2_bgm_config config{};config.fdmus_path="original_game/FDMUS.DAT";config.ail_bank_path="original_game/SAMPLE.OPL";config.sample_rate=48000;
+ fd2_bgm_config config{};config.fdmus_path="original_game/FDMUS.DAT";config.ail_bank_path=bank_path;config.sample_rate=48000;
  const fd2_ail_timer before=*fd2_bios_clock_ail_state();const unsigned live=handles();
  bank_fail=true;CHECK(fd2_bgm_create(audio,&config)==nullptr);CHECK(!bank_fail&&bank_faults==2&&handles()==live);
  CHECK(!std::memcmp(&before,fd2_bios_clock_ail_state(),sizeof(before)));

@@ -24,8 +24,9 @@ add_executable(fd2_main_title_resource_test
     $<TARGET_OBJECTS:fd2sdl_core>)
 target_link_libraries(fd2_main_title_resource_test PRIVATE fd2_launcher ${FD2SDL_SDL3_TARGET})
 add_test(NAME main_title_resource COMMAND fd2_main_title_resource_test)
+add_test(NAME title_save_menu COMMAND fd2_main_title_resource_test --save-menu)
 add_test(NAME title_audio_return COMMAND fd2_main_title_resource_test --audio-return)
-set_tests_properties(main_title_resource PROPERTIES
+set_tests_properties(main_title_resource title_save_menu PROPERTIES
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 30)
 
 add_executable(fd2_resource_test
@@ -194,6 +195,9 @@ include(CMake/NativeTests.cmake)
 add_test(NAME static_data_generated COMMAND ${Python3_EXECUTABLE} -B
     "${PROJECT_SOURCE_DIR}/tools/static_data/generate.py" --root "${PROJECT_SOURCE_DIR}"
     --output "${fd2_data_dir}" --check)
+
+add_executable(fd2_scene_flash_test tests/fd2/scene_flash_test.c)
+add_test(NAME scene_flash COMMAND fd2_scene_flash_test)
 
 add_executable(fd2_launcher_controls_test tests/fd2/launcher_controls_test.c src/fd2/input.c)
 target_link_libraries(fd2_launcher_controls_test PRIVATE fd2_launcher)

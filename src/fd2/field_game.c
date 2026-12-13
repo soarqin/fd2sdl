@@ -2260,7 +2260,9 @@ static int animate_menu_page(fd2_field_game *game,fd2_vga *vga,int opening,int s
     if(!game || !game->ready || !vga || !vga->field_page ||
         game->visual_owner!=&vga->field_visual || game->units.count>FD2_FIELD_MAX_UNITS ||
         (opening!=0 && opening!=1) || !game->command_assets.ready)return -1;
-    const uint8_t *disabled=system?game->system_menu.disabled:game->command_disabled;
+    const uint8_t *disabled=system?game->system_menu.disabled:
+        (opening && game->interaction==FD2_FIELD_INTERACTION_COMMAND ?
+         game->command_open_disabled : game->command_disabled);
     static const uint8_t command_ids[2][4]={{0,1,2,3},{8,9,10,11}};
     const uint8_t *ids=system?game->system_menu.command_ids:
         command_ids[game->interaction==FD2_FIELD_INTERACTION_ITEM_MENU];
@@ -2584,7 +2586,9 @@ static void render_field_command_icons(const fd2_field_game *game,
         (int)unit->x * 24 - camera_x,
         (int)unit->y * 24 - camera_y,
         command_ids[game->interaction == FD2_FIELD_INTERACTION_ITEM_MENU],
-        game->command_selected, game->command_disabled,
+        game->command_selected,
+        game->command_animation_opening && game->interaction == FD2_FIELD_INTERACTION_COMMAND ?
+            game->command_open_disabled : game->command_disabled,
         game->command_highlight_phase, game->command_animation_opening,
         game->command_animation_phase);
 }
@@ -3066,8 +3070,6 @@ static int begin_move_selection(fd2_field_game *game, int unit_index) {
     game->move_origin_x = unit->x;
     game->move_origin_y = unit->y;
     game->move_origin_direction = unit->direction;
-    game->move_origin_camera_x = game->camera_cell_x;
-    game->move_origin_camera_y = game->camera_cell_y;
     game->cursor_cell_x = unit->x;
     game->cursor_cell_y = unit->y;
     game->interaction = FD2_FIELD_INTERACTION_UNIT_SELECTED;
@@ -3432,6 +3434,7 @@ int fd2_field_game_refresh_commands(fd2_field_game *game) {
     game->command_disabled[FD2_FIELD_COMMAND_ITEM] =
         fd2_field_game_item_is_available(game) ? 0u : 1u;
     game->command_disabled[FD2_FIELD_COMMAND_WAIT] = 0u;
+    memcpy(game->command_open_disabled, game->command_disabled, sizeof(game->command_disabled));
     game->command_selected = fd2_field_command_first_enabled(
         game->command_disabled);
     game->command_highlight_phase = 0;
@@ -3494,6 +3497,13 @@ int fd2_field_game_animate_command(fd2_field_game *game, fd2_vga *vga,
     return 0;
 }
 
+/* field_player_unit_action @0x18890（旧 FUN_0003daae）：
+ * 0x18a63..0x18a72 在第一次展开之前就应用移动限制。 */
+static int movement_allows_magic(const fd2_field_game *game, const fd2_field_unit *actor) {
+    return game->move_path_length == 0 || actor->unit_id == 18 ||
+           actor->unit_id == 19 || actor->unit_id == 34;
+}
+
 static int magic_list_actor_is_valid(const fd2_field_game *game) {
     if (!game || !game->ready || game->failure != FD2_FIELD_FAILURE_NONE ||
         progress_pending(game) ||
@@ -3502,12 +3512,9 @@ static int magic_list_actor_is_valid(const fd2_field_game *game) {
         (size_t)game->selected_unit >= game->units.count)
         return 0;
     const fd2_field_unit *actor = &game->units.items[game->selected_unit];
-    /* field_player_unit_action @0x18890：非零路径后，指令VA 0x18a63..
-     * 0x18a72仅让unit18/19/34保留MAGIC，其他ID置disabled[1]。 */
     return unit_can_act_for_side(actor, 2) &&
            !fd2_field_unit_has_acted(actor) && !actor->detail_status[2] &&
-           (game->move_path_length == 0 || actor->unit_id == 18 ||
-            actor->unit_id == 19 || actor->unit_id == 34);
+           movement_allows_magic(game, actor);
 }
 
 static int player_magic_entry_is_supported(const fd2_field_unit *actor, uint8_t id) {
@@ -6022,12 +6029,15 @@ int fd2_field_game_cancel_selection(fd2_field_game *game) {
         unit->direction = game->move_origin_direction;
         unit->frame_phase = 0;
         game->units.walk_frames[game->selected_unit] = 1;
-        game->camera_cell_x = game->move_origin_camera_x;
-        game->camera_cell_y = game->move_origin_camera_y;
-        game->cursor_cell_x = game->move_origin_x;
-        game->cursor_cell_y = game->move_origin_y;
         game->camera_pixel_offset_x = 0;
         game->camera_pixel_offset_y = 0;
+        /* field_player_unit_action @0x18890（原登记同名）只恢复单位坐标。
+         * 非零路径由 field_focus_move_to @0x12cea（原 FUN_00010432）从现有镜头
+         * 逐格回到起点；零步取消不额外刷新或清键。 */
+        if (game->move_path_length != 0) {
+            if (focus_to(game, unit->x, unit->y) != 0) return 0;
+            if (game->runtime_host_quit) return 1;
+        }
         game->interaction = FD2_FIELD_INTERACTION_UNIT_SELECTED;
         /* 普通COMMAND取消返回0，controller重入18890后清pending。
          * 53C53已提交的Give例外已由上方分支独立处理。 */
@@ -6048,14 +6058,12 @@ int fd2_field_game_cancel_selection(fd2_field_game *game) {
     if (fd2_field_event_map_reset_cells(&game->map) != 0) return 0;
     unit->direction = game->move_origin_direction;
     unit->frame_phase = 0;
-    game->camera_cell_x = game->move_origin_camera_x;
-    game->camera_cell_y = game->move_origin_camera_y;
-    game->cursor_cell_x = game->move_origin_x;
-    game->cursor_cell_y = game->move_origin_y;
     size_t actor_index = (size_t)game->selected_unit;
     clear_move_query(game);
     game->selected_unit = -1;
     game->interaction = FD2_FIELD_INTERACTION_BROWSE;
+    if (focus_to(game, unit->x, unit->y) != 0) return 0;
+    if (game->runtime_host_quit) return 1;
     /* selection Esc是18890返回1，仍走controller后置；不acted、不lookup1。 */
     return fd2_field_game_complete_player_controller(game, actor_index) == 0;
 }
@@ -6179,7 +6187,14 @@ static int execute_path_playback(fd2_field_game *game,
         if(reset>0)return 0;
     }
     game->interaction = FD2_FIELD_INTERACTION_COMMAND;
-    return fd2_field_game_refresh_commands(game);
+    if (fd2_field_game_refresh_commands(game) != 0) return -1;
+    /* field_player_command_execute @0x18d8c（旧 FUN_0003dfa0）：
+     * 先展开，再查库存、法术和状态。下级取消后沿用已更新的表。
+     * 只改首次动画，不改变可选命令和输入判定。 */
+    game->command_open_disabled[FD2_FIELD_COMMAND_MAGIC] =
+        movement_allows_magic(game, &game->units.items[game->selected_unit]) ? 0u : 1u;
+    game->command_open_disabled[FD2_FIELD_COMMAND_ITEM] = 0u;
+    return 0;
 }
 
 int fd2_field_game_execute_move(fd2_field_game *game,
@@ -6566,8 +6581,6 @@ static int commit_ai_physical_internal(
     game->move_origin_x = actor->x;
     game->move_origin_y = actor->y;
     game->move_origin_direction = actor->direction;
-    game->move_origin_camera_x = game->camera_cell_x;
-    game->move_origin_camera_y = game->camera_cell_y;
     game->cursor_cell_x = plan->destination_x;
     game->cursor_cell_y = plan->destination_y;
     game->move_path = directions;
@@ -6955,8 +6968,6 @@ static int commit_ai_path(fd2_field_game *game,
     game->move_origin_x = actor->x;
     game->move_origin_y = actor->y;
     game->move_origin_direction = actor->direction;
-    game->move_origin_camera_x = game->camera_cell_x;
-    game->move_origin_camera_y = game->camera_cell_y;
     game->move_path = path;
     game->move_path_capacity = path_capacity;
     game->move_path_length = path_length;
@@ -7313,6 +7324,10 @@ static int ai_behavior5_complete(fd2_field_game *game,
             (void)inventory_first_empty_add(actor, (uint8_t)action->param);
     }
     game->cell_action_completed[lookup_id] = 1u;
+    /* field_ai_unit_execute @0x13a9f（原登记同名）在 13d13 调用
+     * sfx_play_secondary @0x25b45，完成位已写，换图和行为切换尚未发生。 */
+    int cue = turn_present(game, FD2_FIELD_RUNTIME_CELL_OPEN_CUE, 12);
+    if (cue != 0) return cue;
     /* field_ai_unit_execute @0x13a9f（原登记field_ai_unit_execute；旧主体登记field_ai_unit_execute_core）：13d1b调用12263，
      * 13d20随后整byte写07；不是仅更改低四位。开箱资源已在移动前验证。 */
     if (complete_cell_tiles(game) != 0) return -1;
@@ -7590,10 +7605,10 @@ static int run_ai_behavior(fd2_field_game *game, size_t actor_index,
             if (moved == 0 && recover_stationary_unit(game, actor_index) < 0)
                 return -1;
             actor = &game->units.items[actor_index];
-            if (actor->x == target_x && actor->y == target_y &&
-                ai_behavior5_complete(
-                    game, actor_index, actor->data_3d) != 0)
-                return -1;
+            if (actor->x == target_x && actor->y == target_y) {
+                int completed_action = ai_behavior5_complete(game, actor_index, actor->data_3d);
+                if (completed_action != 0) return completed_action;
+            }
             return moved;
         }
         case 7: {

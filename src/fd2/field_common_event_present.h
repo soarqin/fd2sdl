@@ -164,7 +164,9 @@ static int play_common_events(fd2_field_game *game,fd2_vga *vga,
         else if(!strcmp(node.op,"notice_actor")) {
             size_t selected=node.args[0]==-1 ? actor:(size_t)node.args[0];
             if(box.page || selected>=game->units.count){result=-1;break;}
-            fd2_field_game_render(game,vga);
+            /* field_bottom_notice_open @0x1956b（原 sub_1956B）直接保存当前 VGA。
+             * 0x35854 奖励前已由 0x196cb 刷回地图。此时控制器仍在行动菜单中，
+             * 再按 interaction 绘制会把四个菜单图标带进 422 和 480。 */
             result=progress_box_open(&box,game,vga,fdother,selected,fast);
         } else if(!strcmp(node.op,"message")) {
             field_progress_text text;

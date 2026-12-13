@@ -67,7 +67,7 @@ int main(void) {
         CHECK(fd2_app_flow_after_battle(FD2_APP_FIELD_VICTORY,stage)==FD2_APP_FLOW_PREPARE);
     for(int stage=30;stage<=32;stage++)
         CHECK(fd2_app_flow_after_battle(FD2_APP_FIELD_VICTORY,stage)==FD2_APP_FLOW_ERROR);
-    CHECK(fd2_app_flow_after_battle(FD2_APP_FIELD_DEFEAT,-1)==FD2_APP_FLOW_TITLE);
+    CHECK(fd2_app_flow_after_battle(FD2_APP_FIELD_DEFEAT,-1)==FD2_APP_FLOW_BATTLE_DEFEAT);
     CHECK(fd2_app_flow_after_battle(FD2_APP_FIELD_HOST_QUIT,1)==FD2_APP_FLOW_EXIT);
     CHECK(fd2_app_flow_after_battle(FD2_APP_FIELD_LEAVE_GAME,1)==FD2_APP_FLOW_LEAVE_GAME);
     CHECK(fd2_app_flow_after_battle(FD2_APP_FIELD_ERROR,1)==FD2_APP_FLOW_ERROR);

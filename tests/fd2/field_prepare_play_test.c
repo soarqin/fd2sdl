@@ -257,6 +257,10 @@ static unsigned town_bootstrap_frames,town_inject_early,town_quit_frame;
 static const uint8_t *town_expected_pixels;
 static uint8_t expected_title_palette[VGA_PALETTE_SIZE];
 static int slot_upper_probe,slot_upper_changed;
+static const char *slot_replace_path;
+static const uint8_t *slot_replace_bytes;
+static size_t slot_replace_size;
+static int slot_replace_ok;
 static uint8_t slot_upper_before[112u*VGA_W];
 static int choice_timing_probe;
 static unsigned choice_plain,choice_timed;
@@ -329,6 +333,15 @@ int prepare_test_present(fd2_vga *vga) {
     }
     clock_ms += source_upload_active ? source_upload_cost_ms:16u; frame_number++;
     unsigned script_frame=frame_number-town_script_origin;
+    if (slot_replace_path && script_frame == 6) {
+        FILE *file = fopen(slot_replace_path, "wb");
+        if (file) {
+            size_t written = fwrite(slot_replace_bytes, 1, slot_replace_size, file);
+            slot_replace_ok = fclose(file) == 0 && written == slot_replace_size;
+        }
+        slot_replace_path = NULL;
+        slot_replace_bytes = NULL;
+    }
     if(slot_upper_probe && memcmp(vga->video.framebuffer,slot_upper_before,sizeof(slot_upper_before)))slot_upper_changed=1;
     memset(vga->input.test_key_state, 0, sizeof(vga->input.test_key_state));
     for (size_t i = 0; !town_bootstrap_pending && i < pulse_count; i++) if (pulses[i].frame == script_frame)
@@ -750,6 +763,122 @@ static int read_container(const char *path, uint8_t bytes[FD2_SAVE_FILE_SIZE]) {
     return fclose(file) == 0 && okay ? 0 : -1;
 }
 
+/* field_manual_slot_load @0x2986f、field_manual_slot_save @0x2968d。
+ * 槽位画面已显示，确认键尚未消费。用测试独占文件模拟另一个进程替换存档。 */
+static int slot_file_change(fd2_archive *fdother, fd2_field_prepare_assets *assets,
+        const fd2_save_manual_state *state, fd2_vga *vga) {
+    enum { VALID, BAD_SUM, SHORT_FILE };
+    const int consumers[] = {PREPARE_SLOT_TITLE, PREPARE_SLOT_HOTEL, PREPARE_SLOT_NOTOWN_SAVE};
+    fd2_save_manual_state replacement = *state;
+    replacement.gold_or_flags = 777;
+    replacement.options[0] = 0xfe;
+    replacement.options[1] = 0x7b;
+    unsigned cases = 0;
+    for (size_t i = 0; i < sizeof(consumers)/sizeof(consumers[0]); ++i) {
+        int consumer = consumers[i];
+        for (int saving = consumer == PREPARE_SLOT_NOTOWN_SAVE; saving <= (consumer != PREPARE_SLOT_TITLE); ++saving) {
+            for (int kind = saving ? BAD_SUM : VALID; kind <= SHORT_FILE; ++kind) {
+                char path[FD2_TEST_PATH_MAX];
+                CHECK(fd2_test_temp_path(path) == 0 && remove(path) == 0);
+                CHECK(fd2_save_manual_state_save(path, 0, &replacement) == 0);
+                uint8_t expected[FD2_SAVE_FILE_SIZE], actual[FD2_SAVE_FILE_SIZE];
+                CHECK(read_container(path, expected) == 0);
+                CHECK(fd2_save_manual_state_save(path, 0, state) == 0);
+                if (kind == BAD_SUM) expected[FD2_SAVE_FILE_SIZE - 1] ^= 1;
+                size_t size = sizeof(expected) - (kind == SHORT_FILE);
+                fd2_field_play_context context = {0};
+                context.initialized = context.has_preparation = 1;
+                context.preparation = *state;
+                context.camera_option = state->options[0];
+                context.effect_option = state->options[1];
+                context.music_enabled = state->options[2];
+                context.sfx_enabled = state->options[3];
+                context.experience_value = 0xface;
+                prepare_ui ui = {vga, fdother, assets, &context, NULL, path, -1, 0, -1, .service = {0}};
+                controls(vga);
+                slot_replace_path = path;
+                slot_replace_bytes = expected;
+                slot_replace_size = size;
+                slot_replace_ok = 0;
+                pulse(6, SDL_SCANCODE_RETURN);
+                if (kind == VALID && consumer == PREPARE_SLOT_HOTEL) pulse(13, SDL_SCANCODE_RETURN);
+                int result = slots_run(&ui, saving, consumer);
+                CHECK(slot_replace_ok && slot_replace_path == NULL && slot_replace_bytes == NULL);
+                CHECK(result == (kind == VALID ? 2 : -1));
+                const fd2_save_manual_state *kept = kind == VALID ? &replacement : state;
+                CHECK(context.has_preparation && !memcmp(&context.preparation, kept, sizeof(*kept)));
+                CHECK(context.camera_option == kept->options[0] && context.effect_option == kept->options[1]);
+                CHECK(context.experience_value == 0xface && state_save_calls == (unsigned)saving);
+                FILE *file = fopen(path, "rb");
+                CHECK(file && fread(actual, 1, sizeof(actual), file) == size && fgetc(file) == EOF);
+                CHECK(!ferror(file) && fclose(file) == 0);
+                CHECK(!memcmp(actual, expected, size) && remove(path) == 0);
+                ++cases;
+            }
+        }
+    }
+    CHECK(cases == 10);
+    puts("slot file replacement before confirmation (10 cases) passed");
+    return 0;
+}
+
+/* 0x26152 无城镇准备和 0x2986f 标题 Load 的同档交接。先取消，再逐槽覆写。
+ * 每次都从标题读回本次保存，同时核活动区、相邻槽和本槽未解释尾字节。 */
+static int notown_slot_roundtrip(fd2_archive *fdother, fd2_field_prepare_assets *assets,
+        const fd2_save_manual_state *state, fd2_vga *vga) {
+    char path[FD2_TEST_PATH_MAX];
+    fd2_save_file start = {0};
+    CHECK(fd2_test_temp_path(path) == 0);
+    CHECK(fd2_save_file_open(&start, "original_game/START.SAV") == 0);
+    CHECK(fd2_save_file_write(&start, path) == 0);
+    fd2_save_file_close(&start);
+    for (size_t slot = 0; slot < FD2_SAVE_SLOT_COUNT; ++slot)
+        CHECK(fd2_save_manual_state_save(path, slot, state) == 0);
+    fd2_field_play_context context = {0};
+    context.initialized = context.has_preparation = 1;
+    context.preparation = *state;
+    context.preparation.stage_id = 27;
+    prepare_ui ui = {vga, fdother, assets, &context, NULL, path, -1, 0, -1, .service = {0}};
+    uint8_t before[FD2_SAVE_FILE_SIZE], after[FD2_SAVE_FILE_SIZE];
+    CHECK(read_container(path, before) == 0);
+    controls(vga);
+    pulse(6, SDL_SCANCODE_ESCAPE);
+    CHECK(slots_run(&ui, 1, PREPARE_SLOT_NOTOWN_SAVE) == 0 && !state_save_calls);
+    CHECK(read_container(path, after) == 0 && !memcmp(before, after, sizeof(before)));
+    for (unsigned slot = 0; slot < FD2_SAVE_SLOT_COUNT; ++slot) {
+        fd2_save_manual_state expected = *state;
+        expected.stage_id = 27;
+        expected.gold_or_flags = 6000 + slot;
+        expected.options[0] = (uint8_t)(0x7c + slot);
+        context.preparation = expected;
+        controls(vga);
+        for (unsigned i = 0; i < slot; ++i)
+            pulse(6 + i, (i & 1) ? SDL_SCANCODE_KP_2 : SDL_SCANCODE_DOWN);
+        pulse(6 + slot, SDL_SCANCODE_RETURN);
+        pulse(18 + slot, SDL_SCANCODE_ESCAPE);
+        CHECK(slots_run(&ui, 1, PREPARE_SLOT_NOTOWN_SAVE) == 0);
+        CHECK(state_save_calls == 1 && !music_count && frame_number == 24 + slot);
+        CHECK(read_container(path, after) == 0);
+        size_t base = FD2_SAVE_SLOT_BASE + slot * FD2_SAVE_SLOT_SIZE;
+        size_t end = base + FD2_SAVE_UNIT_TABLE_SIZE + 10;
+        CHECK(!memcmp(before, after, base));
+        CHECK(!memcmp(before + end, after + end, sizeof(after) - FD2_SAVE_CHECKSUM_SIZE - end));
+        memcpy(before, after, sizeof(before));
+        context.preparation = *state;
+        controls(vga);
+        for (unsigned i = 0; i < slot; ++i)
+            pulse(6 + i, (i & 1) ? SDL_SCANCODE_KP_2 : SDL_SCANCODE_DOWN);
+        pulse(6 + slot, SDL_SCANCODE_RETURN);
+        CHECK(slots_run(&ui, 0, PREPARE_SLOT_TITLE) == 2 && !state_save_calls);
+        CHECK(context.has_preparation && !memcmp(&context.preparation, &expected, sizeof(expected)));
+        CHECK(context.camera_option == expected.options[0]);
+        CHECK(read_container(path, after) == 0 && !memcmp(before, after, sizeof(before)));
+        printf("NoTown and title load slot %u passed\n", slot);
+    }
+    CHECK(remove(path) == 0);
+    return 0;
+}
+
 static int notown_save_direct_picker(fd2_archive *fdother,fd2_field_prepare_assets *a,
         const fd2_save_manual_state *state,fd2_vga *vga) {
     char path[FD2_TEST_PATH_MAX];CHECK(fd2_test_temp_path(path)==0 && remove(path)==0);
@@ -996,6 +1125,41 @@ static int late_failures(fd2_archive *fdother, fd2_field_prepare_assets *a,
     return 0;
 }
 
+static int town_background_after_load(fd2_archive *fdother, fd2_field_prepare_assets *assets,
+        fd2_save_manual_state state) {
+    state.stage_id = 2;
+    CHECK(town_type(1) == 0 && town_type(2) == 2 && town_type(3) >= 0 && town_type(30) == -1);
+    CHECK(prepare_town(assets,fdother,2) == 0);
+    fd2_image source62 = {0}; CHECK(fd2_image_decode_entry(&source62,fdother,62) == 0);
+    CHECK(image_size(&source62,320,200) && !memcmp(source62.pixels,assets->town_stage2.pixels,64000));
+    static const int x[5] = {59,10,59,130,242}, y[5] = {26,144,163,150,31};
+    for (int selected=0;selected<5;selected++) {
+        fd2_vga expected={0}, actual={0};
+        for (size_t row=0;row<192;row++) memcpy(expected.video.framebuffer+(row+4)*320+4,source62.pixels+row*320,312);
+        fd2_map_sprite_blit(&expected,&assets->town_panel,248,166,-1);
+        CHECK(text_draw(&expected,assets,(size_t)selected+495,256,172,205,74,0) == 0);
+        fd2_map_sprite_blit_frame(&expected,&assets->sprites,(size_t)state.unit_area[7]*12+1,x[selected]+4,y[selected]+4,0);
+        CHECK(fd2_field_prepare_draw_town(&actual,assets,&state,selected,1) == 0);
+        CHECK(!memcmp(actual.video.framebuffer,expected.video.framebuffer,sizeof(actual.video.framebuffer)));
+        /* 进城时为类型 0，酒店跨关读入类型 2。底图仍是 FDOTHER 11，
+         * 五个标记位置都取新关，重新进城才用 FDOTHER 62。 */
+        for (size_t row=0;row<192;row++)
+            memcpy(expected.video.framebuffer+(row+4)*320+4,assets->town.pixels+row*320,312);
+        fd2_map_sprite_blit(&expected,&assets->town_panel,248,166,-1);
+        CHECK(text_draw(&expected,assets,(size_t)selected+495,256,172,205,74,0) == 0);
+        fd2_map_sprite_blit_frame(&expected,&assets->sprites,(size_t)state.unit_area[7]*12+1,
+            x[selected]+4,y[selected]+4,0);
+        CHECK(draw_town_on_entry_background(&actual,assets,&state,selected,1,1) == 0);
+        CHECK(!memcmp(actual.video.framebuffer,expected.video.framebuffer,sizeof(actual.video.framebuffer)));
+        CHECK(draw_town_on_entry_background(&actual,assets,&state,selected,1,30) == -1);
+        CHECK(!memcmp(actual.video.framebuffer,expected.video.framebuffer,sizeof(actual.video.framebuffer)));
+        CHECK(fd2_field_prepare_draw_town(&actual,assets,&state,selected,1) == 0);
+        CHECK(memcmp(actual.video.framebuffer,expected.video.framebuffer,sizeof(actual.video.framebuffer)));
+    }
+    fd2_image_free(&source62);
+    return 0;
+}
+
 static int stage2_preparation_routes(fd2_archive *fdother, fd2_field_prepare_assets *assets,
         const fd2_save_manual_state *stage1, fd2_vga *vga) {
     fd2_save_manual_state state = *stage1;
@@ -1044,21 +1208,7 @@ static int stage2_preparation_routes(fd2_archive *fdother, fd2_field_prepare_ass
     CHECK(!frame_number && !music_count && !memcmp(&context,&before,sizeof(context)) &&
           !memcmp(vga,&unchanged,sizeof(*vga)));
 
-    CHECK(town_type(1) == 0 && town_type(2) == 2 && town_type(3) >= 0 && town_type(30) == -1);
-    CHECK(prepare_town(assets,fdother,2) == 0);
-    fd2_image source62 = {0}; CHECK(fd2_image_decode_entry(&source62,fdother,62) == 0);
-    CHECK(image_size(&source62,320,200) && !memcmp(source62.pixels,assets->town_stage2.pixels,64000));
-    static const int x[5] = {59,10,59,130,242}, y[5] = {26,144,163,150,31};
-    for (int selected=0;selected<5;selected++) {
-        fd2_vga expected={0}, actual={0};
-        for (size_t row=0;row<192;row++) memcpy(expected.video.framebuffer+(row+4)*320+4,source62.pixels+row*320,312);
-        fd2_map_sprite_blit(&expected,&assets->town_panel,248,166,-1);
-        CHECK(text_draw(&expected,assets,(size_t)selected+495,256,172,205,74,0) == 0);
-        fd2_map_sprite_blit_frame(&expected,&assets->sprites,(size_t)state.unit_area[7]*12+1,x[selected]+4,y[selected]+4,0);
-        CHECK(fd2_field_prepare_draw_town(&actual,assets,&state,selected,1) == 0);
-        CHECK(!memcmp(actual.video.framebuffer,expected.video.framebuffer,sizeof(actual.video.framebuffer)));
-    }
-    fd2_image_free(&source62);
+    CHECK(town_background_after_load(fdother,assets,state) == 0);
     /* 缺无关62不影响stage1；stage2背景失败必须发生在Load准备owner交接前。 */
     fd2_image_free(&assets->town_stage2);
     uint32_t saved_offset=fdother->offsets[63]; fdother->offsets[63]=fdother->offsets[62];
@@ -2812,14 +2962,28 @@ static int prepare_app_town_and_zoom_source(fd2_archive *other,
     return 0;
 }
 
-int main(void) {
-    CHECK(default_sound_gain() == 0);
+int main(int argc, char **argv) {
+    int changed_slot = argc == 2 && !strcmp(argv[1], "--changed-slot");
+    int notown_slots = argc == 2 && !strcmp(argv[1], "--notown-slots");
+    int town_background = argc == 2 && !strcmp(argv[1], "--town-background");
+    CHECK(argc == 1 || changed_slot || notown_slots || town_background);
+    if (argc == 1) CHECK(default_sound_gain() == 0);
     fd2_archive fdother = {0}; fd2_field_prepare_assets *assets = calloc(1, sizeof(*assets));
     fd2_vga *vga = calloc(1, sizeof(*vga)); fd2_save_manual_state state;
     CHECK(assets && vga && initial_state(&state) == 0);
     vga->field_page=fd2_field_page_create();CHECK(vga->field_page);
     CHECK(fd2_archive_open(&fdother, "original_game/FDOTHER.DAT") == 0);
     CHECK(fd2_field_prepare_assets_open(assets, &fdother) == 0);
+    if (changed_slot || notown_slots || town_background) {
+        int result = town_background ? town_background_after_load(&fdother, assets, state)
+                   : changed_slot ? slot_file_change(&fdother, assets, &state, vga)
+                   : notown_slot_roundtrip(&fdother, assets, &state, vga);
+        if (town_background && result == 0)
+            puts("town background: 5 positions, invalid stage and re-entry passed");
+        fd2_field_prepare_assets_close(assets); fd2_archive_close(&fdother); free(assets);
+        fd2_field_page_destroy(vga->field_page); free(vga);
+        return result;
+    }
     CHECK(raw_bios_consumer_boundaries(&fdother,assets,&state,vga)==0);
     CHECK(service_animation_tick_contract(&fdother,assets,&state,vga)==0);
     CHECK(deployment_visual_owner_boundary(&fdother,assets,&state,vga)==0);

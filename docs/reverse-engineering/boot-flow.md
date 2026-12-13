@@ -4,6 +4,8 @@
 
 ## 调用链与函数边界
 
+战败后也会执行下面的片头和标题流程。`main @0x25bf4` 在 `field_defeat_game_over_present @0x22e5c` 返回后恢复信息板显示门，清除结果码，回到外层循环。它再次请求曲目 18，经过 `0x25ebb` 进入 `0x1f894`，沿用已有随机流。见[战败后重播片头](../tools/gui-testing.md#战败后重播片头)。
+
 ```text
 start @0x3ccb4
   └─ main @0x25bf4

@@ -1793,8 +1793,42 @@ static int test_dialog_identity_lookup(void) {
     return 0;
 }
 
+/* sub_2548C @0x2548c。按上传时的整屏和 DAC 检查两幅图，避免仅比较末帧时漏掉全亮停顿。 */
+static struct {
+    uint8_t first[VGA_W*VGA_H], second[VGA_W*VGA_H];
+    unsigned fades, full, ending, unexpected;
+    uint64_t full_ms, ending_ms;
+} defeat_trace;
+
+static void observe_defeat_upload(fd2_vga *vga) {
+    int first = !memcmp(vga->video.framebuffer, defeat_trace.first, sizeof(defeat_trace.first));
+    int second = !memcmp(vga->video.framebuffer, defeat_trace.second, sizeof(defeat_trace.second));
+    if (!first && !second) {
+        if (defeat_trace.fades || defeat_trace.full || defeat_trace.ending) defeat_trace.unexpected++;
+        return;
+    }
+    if (second) {
+        if (defeat_trace.full != 1) defeat_trace.unexpected++;
+        defeat_trace.ending++;
+        defeat_trace.ending_ms = test_ms;
+    } else if (!current_darkness) {
+        defeat_trace.full++;
+        defeat_trace.full_ms = test_ms;
+    } else {
+        if (defeat_trace.full || defeat_trace.ending) defeat_trace.unexpected++;
+        defeat_trace.fades++;
+    }
+    for (unsigned i = 0; i < 768; i++) {
+        int level = vga->video.palette[i] - current_darkness;
+        if (level < 0) level = 0;
+        if (vga->video.dac[i] != ((level << 2) | (level >> 4))) defeat_trace.unexpected++;
+    }
+}
+
 static int test_game_over_frames(const fd2_archive *fdother) {
     fd2_vga vga;reset_controls(&vga);
+    memset(&defeat_trace, 0, sizeof(defeat_trace));
+    for (unsigned i = 0; i < 768; i++) vga.video.palette[i] = (uint8_t)((17*i+1)%64);
     memset(vga.video.framebuffer,0xa5,sizeof(vga.video.framebuffer));
     const uint8_t *data;size_t size;
     CHECK(fd2_archive_get(fdother,79,&data,&size)==0 && size>=16);
@@ -1813,10 +1847,20 @@ static int test_game_over_frames(const fd2_archive *fdother) {
             expected[(y+row)*VGA_STRIDE+x+col]=pixel;
         }
         CHECK(opaque==(i?263u:9848u));
+        memcpy(i ? defeat_trace.second : defeat_trace.first, expected, sizeof(expected));
         fd2_image_free(&image);
     }
     uint64_t start=test_ms;
+    scene_upload_probe = observe_defeat_upload;
     CHECK(scene_test_game_over(&vga,fdother,NULL,0)==0);
+    scene_upload_probe = NULL;
+    CHECK(defeat_trace.fades == 65 && defeat_trace.full == 1 &&
+          defeat_trace.ending == 1 && !defeat_trace.unexpected);
+    /* 渐亮的最后一级仍等待 2 ms，然后才取 9 tick 的起点。 */
+    uint16_t bright = fd2_bios_tick_low_ns((defeat_trace.full_ms+2)*UINT64_C(1000000));
+    uint16_t second = fd2_bios_tick_low_ns(defeat_trace.ending_ms*UINT64_C(1000000));
+    CHECK(fd2_vga_bios_tick_elapsed(bright, second) == 9);
+    CHECK(fd2_vga_bios_tick_elapsed(second, fd2_bios_tick_low_ns(test_ms*UINT64_C(1000000))) == 36);
     CHECK(!memcmp(vga.video.framebuffer,expected,sizeof(expected)));
     CHECK(test_ms-start>=46u*55u); /* 普通Enter脉冲不能略过固定停顿。 */
     reset_controls(&vga);quit_on_delay_ms=1; /* 首个固定tick只pump，不制造present帧。 */
@@ -2202,6 +2246,52 @@ static int test_scene_live_clock_order(const fd2_archive *fdother) {
         CHECK(memcmp(before,after,sizeof(before))!=0); /* 晚range失败保留已完成背景写。 */
     }
     fd2_field_game_close(game);free(game);free(vga);return 0;
+}
+
+/* 第 28 关片段 12。0x165ac 调 0x12cea 前将显示模式置零。
+ * 记录逐次上传的镜头位置，和窗口采到的离散位置分开。 */
+static int focus_rows[64];
+static unsigned focus_draws;
+
+static void record_focus_row(fd2_vga *vga) {
+    (void)vga;
+    if (focus_draws < sizeof(focus_rows)/sizeof(focus_rows[0]))
+        focus_rows[focus_draws] = motion_owner->camera_cell_y;
+    focus_draws++;
+}
+
+static int test_dialog_long_focus(const fd2_archive *fdother) {
+    fd2_field_game *game = calloc(1,sizeof(*game));
+    fd2_vga *vga = calloc(1,sizeof(*vga));
+    CHECK(game && vga && fd2_field_game_open_resources(game,fdother,28)==0);
+    static const int cases[][4] = {{8,10,60,54},{54,60,10,9},{9,10,60,54}};
+    for (size_t i=0;i<sizeof(cases)/sizeof(cases[0]);i++) {
+        const int *c = cases[i];
+        reset_controls(vga);
+        auto_confirm=0;scene_host_quit_requested=0;
+        motion_tracking=1;motion_owner=game;
+        fd2_scene_field_state state={0};
+        state.units=game->units;state.motion_owner=game;
+        state.focus_cell_x=15;state.focus_cell_y=c[1];
+        set_camera_cell(&state,&game->map,9,c[0]);
+        scene_motion_sync(&state);
+        focus_draws=0;scene_upload_probe=record_focus_row;
+        CHECK(focus_camera_to_cell(vga,&game->terrain,&game->map,&game->sprites,&state,15,c[2],0,0)==0);
+        scene_upload_probe=NULL;
+        CHECK(!scene_render_error && !scene_host_quit_requested && motion_clears==50 &&
+              !motion_waits && !motion_wait_ticks && game->cursor_cell_y==c[2] &&
+              game->camera_cell_x==9 && game->camera_cell_y==c[3]);
+        CHECK(focus_draws==(unsigned)abs(c[3]-c[0])+1u && water_calls==focus_draws);
+        printf("focus %d %d %d %u %u", c[0], c[1], c[2], motion_clears, motion_waits);
+        for (unsigned j=0;j<focus_draws;j++) {
+            CHECK(focus_rows[j]==c[0]+(c[3]>c[0]?1:-1)*(int)j);
+            printf(" %d",focus_rows[j]);
+        }
+        puts("");
+    }
+    motion_owner=NULL;motion_tracking=0;
+    fd2_field_game_close(game);free(game);free(vga);
+    return 0;
 }
 
 static int test_scene_motion_steps(const fd2_archive *fdother) {
@@ -2655,6 +2745,48 @@ static int test_palette_consumers(void) {
     free(vga);free(game);free(before);free(state);palette_tracking=0;return 0;
 }
 
+/* sub_23B5F 两条早胜路径各有 5×6 个移动相位和 4 个静止相位。 */
+static int test_stage16_early_victory_motion(const fd2_archive *fdother) {
+    fd2_field_game *game=calloc(1,sizeof(*game));fd2_vga *vga=calloc(1,sizeof(*vga));
+    CHECK(game && vga && fd2_field_game_open_resources(game,fdother,16)==0);
+    for (int id=51;id<=52;id++) {
+        const uint8_t *script;size_t size;
+        CHECK(fd2_field_movement_script_get((uint8_t)id,&script,&size)==0);
+        reset_controls(vga);auto_confirm=0;scene_host_quit_requested=0;
+        CHECK(fd2_field_background_rebuild(vga->field_page,fdother,16)==0);
+        fd2_scene_field_state state={0};
+        size_t count=id==51?54u:53u;
+        state.units.count=count;
+        for (size_t i=0;i<count;i++) state.units.items[i].flags=FD2_FIELD_UNIT_FLAG_HIDDEN;
+        uint8_t timing[5];
+        CHECK(!early_victory_motion(16,id,&state.units,script,size,timing));
+        state.units.items[count-1].text_id=16;
+        CHECK(!early_victory_motion(17,id,&state.units,script,size,timing));
+        CHECK(!early_victory_motion(16,id,&state.units,script,size-1,timing));
+        CHECK(early_victory_motion(16,id,&state.units,script,size,timing));
+        fd2_field_units before=state.units;
+        motion_tracking=1;
+        CHECK(play_opening_move_script(vga,&game->terrain,&game->map,&game->sprites,&state,
+            NULL,timing,sizeof(timing),0,0,1)==0);
+        CHECK(motion_waits==34 && motion_clears==34 && motion_wait_ticks==34);
+        CHECK(!memcmp(&before,&state.units,sizeof(before)));
+        reset_controls(vga);motion_tracking=1;motion_quit_wait=1;
+        CHECK(play_opening_move_script(vga,&game->terrain,&game->map,&game->sprites,&state,
+            NULL,timing,sizeof(timing),0,0,1)==-1);
+        CHECK(scene_host_quit_requested && motion_waits==1 && !motion_clears);
+        CHECK(!memcmp(&before,&state.units,sizeof(before)));
+        scene_host_quit_requested=0;
+        /* 动作 40 已追加八人时，必须仍移动真实成员。 */
+        state.units.count=count+8u;
+        state.units.items[count+7u].text_id=16;
+        state.units.items[count+7u].y=7;
+        CHECK(!early_victory_motion(16,id,&state.units,script,size,timing));
+        CHECK(fd2_field_movement_script_apply(&state.units,script,size)==0);
+        CHECK(state.units.items[count+7u].y!=7);
+    }
+    reset_controls(vga);fd2_field_game_close(game);free(game);free(vga);return 0;
+}
+
 /* 完整165ac/16b43的五级框：四次copy/delay，末级/初底不等待。
  * 期望来自源控制序；7ms上传成本不能抵扣每次10ms。 */
 static int test_dialog_source_delay(const fd2_archive *fdother) {
@@ -2741,6 +2873,13 @@ static int test_scene_fixed_tick_contract(void) {
 }
 
 int main(int argc, char **argv) {
+    if (argc==2 && !strcmp(argv[1],"--dialog-focus")) {
+        fd2_archive archive={0};
+        CHECK(fd2_archive_open(&archive,"original_game/FDOTHER.DAT")==0);
+        int result=test_dialog_long_focus(&archive);
+        fd2_archive_close(&archive);
+        return result;
+    }
     CHECK(test_scene_fixed_tick_contract()==0);
     CHECK(test_palette_consumers()==0);
     CHECK(test_opening_music_tail_boundary()==0);
@@ -2755,9 +2894,11 @@ int main(int argc, char **argv) {
     CHECK(test_scene_live_clock_order(&fdother)==0);
     CHECK(test_scene_water_callers(&fdother)==0);
     CHECK(test_scene_motion_steps(&fdother)==0);
+    CHECK(test_dialog_long_focus(&fdother)==0);
     CHECK(test_arrival_page_and_clocks(&fdother)==0);
     CHECK(test_arrival_public_scope_and_boundaries(&fdother)==0);
     CHECK(test_mode80_hidden_direct_gate(&fdother)==0);
+    CHECK(test_stage16_early_victory_motion(&fdother)==0);
     CHECK(test_scene_linear_glyph_adapter()==0);
     CHECK(test_scene_actual_dynamic_consumer(&fdother)==0);
     CHECK(test_buffered_dialog_wait_and_text_peek(&fdother)==0);

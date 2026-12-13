@@ -343,6 +343,8 @@ struct fd2_field_game {
      * 玩家物品按各子操作的当前数据支持门开放。 */
     int command_selected;
     uint8_t command_disabled[FD2_FIELD_COMMAND_COUNT];
+    /* 首次展开只用移动和攻击判定。等输入、关闭和重开时才用完整禁用表。 */
+    uint8_t command_open_disabled[FD2_FIELD_COMMAND_COUNT];
     uint8_t command_highlight_phase;
     uint8_t command_animation_phase;
     uint8_t command_animation_opening;
@@ -405,8 +407,6 @@ struct fd2_field_game {
     int move_origin_x;
     int move_origin_y;
     uint8_t move_origin_direction;
-    int move_origin_camera_x;
-    int move_origin_camera_y;
     int camera_pixel_offset_x;
     int camera_pixel_offset_y;
 

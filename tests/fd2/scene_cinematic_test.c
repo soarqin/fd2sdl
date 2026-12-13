@@ -3,6 +3,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+#include "common/video/afm.h"
 #include "scene_cinematic.h"
 #include "field_info.h"
 #include "portrait.h"
@@ -38,7 +43,8 @@ static int page_checks(fd2_archive *archive) {
     for(size_t i=64000;i<FD2_FIELD_PAGE_SIZE;i++)CHECK(page[i]==0xa7);
     CHECK(fd2_scene_cinematic_work_clear(scope,0)==0);
     CHECK(fd2_field_page_read(vga->field_page,0,0,456,336,page,FD2_FIELD_PAGE_SIZE,456)==0);
-    for(size_t i=0;i<FD2_FIELD_PAGE_SIZE;i++)CHECK(page[i]==0);free(page);
+    for(size_t i=0;i<FD2_FIELD_PAGE_SIZE;i++)CHECK(page[i]==0);
+    free(page);
     CHECK(fd2_scene_cinematic_palette_restore(scope)==-1);
     CHECK(fd2_scene_cinematic_palette_validate(scope,57)==0);
     CHECK(fd2_scene_cinematic_palette_validate(scope,34)==-1);
@@ -216,7 +222,38 @@ static int montage_checks(fd2_archive *archive) {
     fd2_archive_close(&game->figani_archive);free(screen);free(vga);free(before);free(game);return 0;
 }
 
-int main(void) {
+/* 第 20 关 sub_24336 调用 animation_play @0x20421，逐帧送出索引及 6 位调色板。
+ * 只给本地指令对照工具写二进制管道，不保存或分发原版画面。 */
+static void probe_palette(void *out, const uint8_t dac[FD_AFM_PALETTE_BYTES]) {
+    memcpy(out, dac, FD_AFM_PALETTE_BYTES);
+}
+
+static int probe_ani0(void) {
+#ifdef _WIN32
+    CHECK(_setmode(_fileno(stdout), _O_BINARY) != -1);
+#endif
+    fd2_archive archive = {0};
+    const uint8_t *data;
+    size_t size;
+    fd_afm_reader reader;
+    uint8_t dac[FD_AFM_PALETTE_BYTES] = {0};
+    uint8_t pixels[64000] = {0};
+    CHECK(fd2_archive_open(&archive, "original_game/ANI.DAT") == 0);
+    CHECK(fd2_archive_get(&archive, 0, &data, &size) == 0);
+    CHECK(fd_afm_open(&reader, data, size, 320, 200) == 0 && reader.frames_left == 96);
+    while (reader.frames_left) {
+        CHECK(fd_afm_next(&reader, pixels, sizeof(pixels), probe_palette, dac) == 0);
+        CHECK(fwrite(pixels, 1, sizeof(pixels), stdout) == sizeof(pixels));
+        CHECK(fwrite(dac, 1, sizeof(dac), stdout) == sizeof(dac));
+    }
+    CHECK(reader.remaining == 0 && fflush(stdout) == 0);
+    fd2_archive_close(&archive);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--ani0")) return probe_ani0() != 0;
+    if (argc != 1) return 1;
     fd2_archive archive={0};
     if(fd2_archive_open(&archive,"original_game/FDOTHER.DAT")!=0)return 1;
     int result=page_checks(&archive)!=0 || sheet_checks(&archive)!=0 || credits_checks(&archive)!=0 || montage_checks(&archive)!=0;

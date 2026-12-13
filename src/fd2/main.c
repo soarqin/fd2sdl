@@ -100,9 +100,18 @@ static fd2_app_flow run_field_chain(fd2_vga *vga, const fd2_archive *fdother,
         handoff = NULL; load_active = 0;
     }
     /* 正常离场／标题返回才结束本次信息板跨度；错误／宿主退出保留前缀。 */
-    if(flow==FD2_APP_FLOW_TITLE || flow==FD2_APP_FLOW_LEAVE_GAME)
+    if(flow==FD2_APP_FLOW_TITLE || flow==FD2_APP_FLOW_BATTLE_DEFEAT || flow==FD2_APP_FLOW_LEAVE_GAME)
         vga->info_panel_suppressed=0;
     return flow;
+}
+
+/* main @0x25bf4（原 main）：field_defeat_game_over_present @0x22e5c
+ * （原 sub_22E5C）返回外层循环，经 0x25ebb 重新播放 0x1f894 片头。
+ * 准备页取消仍回菜单，原 App 持有的 RNG 和时钟在两条路径上都继续使用。 */
+static int return_to_title(fd2_app_flow flow, int *play_intro) {
+    if (flow != FD2_APP_FLOW_TITLE && flow != FD2_APP_FLOW_BATTLE_DEFEAT) return 0;
+    *play_intro = flow == FD2_APP_FLOW_BATTLE_DEFEAT;
+    return 1;
 }
 
 /* FDOTHER.DAT 句柄（对应反编译 &DAT_00001a4d 全局槽） */
@@ -1221,6 +1230,7 @@ static int run_app(int argc, char **argv) {
     vga.field_visual.actor_idle_tick=(uint32_t)fd2_bios_tick_signed_ns(actor_clock_ns);
     fd2_field_play_context app_context;
     fd2_field_play_context_init(&app_context, bgm);
+    int play_intro = 1;
     if (map_preview || map_preview_once) {
         rc = run_map_preview(&vga, map_preview_once, preview_stage);
     } else if (field_preview || field_preview_once) {
@@ -1249,7 +1259,7 @@ static int run_app(int argc, char **argv) {
                 fd2_app_flow flow = run_field_chain(&vga, &g_fdother, field_audio_ptr,
                     save_path, &app_context, FD2_APP_FLOW_BATTLE, 0, &handoff, 0);
                 /* 原自然START链若败北，回实际标题；CLI不能把返回标题当作退出。 */
-                if (flow == FD2_APP_FLOW_TITLE) goto application_title;
+                if (return_to_title(flow, &play_intro)) goto application_title;
                 rc = flow == FD2_APP_FLOW_EXIT || flow == FD2_APP_FLOW_LEAVE_GAME ? 0 : -1;
             }
         }
@@ -1269,13 +1279,10 @@ application_title:
         printf("ANI.DAT: %zu entries\n", g_ani.count);
 
         /* title_action_dispatch @0x25ebb：START直接自然开场，LOAD恢复准备，
-         * CONTINUE按已发布capability显示；实际导入仍验证快照和资源。
-         * 败北返回标题而不重播片头。 */
-        int first_title = !new_game_play;
+         * CONTINUE按已发布capability显示；实际导入仍验证快照和资源。 */
         while (rc == 0) {
             fd2_title_action title_action = boot_intro_title(
-                &vga, bgm, title_audio_ptr, first_title, title_menu_count(save_path));
-            first_title = 0;
+                &vga, bgm, title_audio_ptr, play_intro, title_menu_count(save_path));
             fd2_app_flow flow = fd2_app_flow_from_title(title_action);
             if (flow == FD2_APP_FLOW_EXIT) break;
             if (flow == FD2_APP_FLOW_ERROR) { rc = -1; break; }
@@ -1317,7 +1324,7 @@ application_title:
             }
             flow = run_field_chain(&vga, &g_fdother, field_audio_ptr, save_path,
                 &app_context, flow, stage, opening, load_active);
-            if (flow == FD2_APP_FLOW_TITLE) continue;
+            if (return_to_title(flow, &play_intro)) continue;
             if (flow != FD2_APP_FLOW_EXIT && flow != FD2_APP_FLOW_LEAVE_GAME) rc = -1;
             break;
         }

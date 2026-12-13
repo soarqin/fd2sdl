@@ -1555,6 +1555,23 @@ static int movement_script_preflight(const fd2_field_units *units,
     return movement_script_preflight_domain(units,script,script_len,idle_phase,NULL);
 }
 
+/* sub_23B5F @0x23b5f 在第 5 回合增援之前也调用 51/52。此时成员 16
+ * 只追加到槽 53/52，脚本却仍引用槽 61/60。原版 1366a 按组等待，
+ * 11cac 只画活动表。两条早胜实测均继续到对白 6、8。没有活动角色可供
+ * 提交方向、坐标或推断脚步音，保留每组时长和尾刷新，不扩大活动表。 */
+static int early_victory_motion(size_t stage, int id, const fd2_field_units *units,
+                                 const uint8_t *script, size_t length, uint8_t timing[5]) {
+    if (stage != 16 || (id != 51 && id != 52)) return 0;
+    uint8_t raw = id == 51 ? 61 : 60;
+    const uint8_t expected[] = {2, 5, 1, raw, 0, 0x84, 1, raw, 0};
+    if (units->count != (size_t)raw - 7u || units->items[units->count - 1u].text_id != 16 ||
+        length != sizeof(expected) || memcmp(script, expected, sizeof(expected))) return 0;
+    timing[0] = script[0];
+    timing[1] = script[1]; timing[2] = 0;
+    timing[3] = script[5]; timing[4] = 0;
+    return 1;
+}
+
 static int play_opening_move_script(fd2_vga *vga,
                                     const fd2_terrain_tileset *terrain,
                                     const fd2_field_map *map,
@@ -2235,8 +2252,14 @@ static int scene_flow_run_nodes(scene_flow_context *c, const fd2_static_flow *fl
             if(pan_camera_to(c->vga,c->terrain,c->map,c->sprites,c->state,a[0],a[1],c->fast)<0)return -1;
         } else if (!strcmp(n->op, "move")) {
             const uint8_t *bytes; size_t size;
-            if (!field || fd2_field_movement_script_get((uint8_t)a[0],&bytes,&size) != 0 ||
-                play_opening_move_script(c->vga,c->terrain,c->map,c->sprites,c->state,
+            uint8_t timing[5];
+            if (!field || fd2_field_movement_script_get((uint8_t)a[0],&bytes,&size) != 0) return -1;
+            if (c->source_flow && c->game && early_victory_motion(c->game->stage, a[0],
+                    &c->state->units, bytes, size, timing)) {
+                bytes = timing;
+                size = sizeof(timing);
+            }
+            if (play_opening_move_script(c->vga,c->terrain,c->map,c->sprites,c->state,
                     c->audio,bytes,size,a[1],c->fast,c->source_flow) != 0) return -1;
         } else if (!strcmp(n->op, "text")) {
             if(c->state) {

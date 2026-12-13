@@ -23,6 +23,8 @@ static struct {
     unsigned kind,count,stops,holds,closes,bad;
     char order[4];
     fd2_vga *vga;
+    unsigned question,slides;
+    uint8_t border[310*3];
 } leave_music;
 static int leave_music_stop(void);
 static void leave_music_record(char event) {
@@ -983,7 +985,29 @@ int __wrap_fd2_scene_play_common_step(fd2_vga *vga,
     return scene_result;
 }
 
+/* 0x19953 记录询问页。0x196cb 依次把同一页移到 125、138、151、164、177。
+ * 用真实边框确定滑动位置，检查问句的测试字模及阴影。后写的答复不应进入该页。 */
+static void observe_question_slide(const fd2_vga *vga) {
+    if(!leave_music.kind || leave_music.kind>3 || leave_music.slides==5)return;
+    const uint8_t *pixels=vga->video.framebuffer;
+    if(!leave_music.question) {
+        if(!result_choice_buttons_visible(vga))return;
+        if(pixels[127*VGA_STRIDE+99]!=0xcd || pixels[128*VGA_STRIDE+99]!=0x4c)
+            leave_music.bad=1;
+        for(int i=0;i<3;i++)memcpy(leave_music.border+i*310,pixels+(112+i)*VGA_STRIDE+5,310);
+        leave_music.question=1;
+        return;
+    }
+    unsigned y=125+13*leave_music.slides;
+    for(unsigned i=0;i<3;i++)
+        if(memcmp(leave_music.border+i*310,pixels+(y+i)*VGA_STRIDE+5,310))return;
+    if(pixels[(y+15)*VGA_STRIDE+99]!=0xcd || pixels[(y+16)*VGA_STRIDE+99]!=0x4c ||
+       (y+34<VGA_H && pixels[(y+34)*VGA_STRIDE+99]==0xcd))leave_music.bad=1;
+    leave_music.slides++;
+}
+
 int __wrap_fd2_vga_present(fd2_vga *vga) {
+    observe_question_slide(vga);
     if(leave_music.kind && leave_music.holds && !leave_music.closes) {
         leave_music.closes++;leave_music_record('C');
     }
@@ -2305,13 +2329,14 @@ int __wrap_fd2_delay_ms(uint32_t milliseconds) {
         if(leave_music.stops!=1 || leave_music.closes)leave_music.bad=1;
         if(leave_music.kind==8)leave_music.vga->input.quit_requested=1;
     }
-    if((leave_music.kind==2 || leave_music.kind==3) && legacy_system_choice_sent==2 &&
+    /* 取消答复先等待 200ms。仅在回到外层 16ms 帧之后才请求退出。 */
+    if(milliseconds==16u && (leave_music.kind==2 || leave_music.kind==3) && legacy_system_choice_sent==2 &&
         active_game && active_game->interaction==FD2_FIELD_INTERACTION_BROWSE)
         leave_music.vga->input.quit_requested=1;
 return 0;
 }
 
-static int leave_music_boundary_test(fd2_vga *vga,const fd2_archive *other) {
+static int leave_music_boundary_test(fd2_vga *vga,const fd2_archive *other,int slides_only) {
     /* NO/取消由实际choice输入；其它UI像素仍用本TU既有显式替身。 */
     static const struct {unsigned kind;fd2_field_play_result result;const char *prefix;} cases[]={
         {1,FD2_FIELD_PLAY_RETURN_LEAVE_GAME,"TSDC"},
@@ -2325,12 +2350,19 @@ static int leave_music_boundary_test(fd2_vga *vga,const fd2_archive *other) {
         {9,FD2_FIELD_PLAY_RETURN_ERROR,"TSDC"} /* 196cb尾refresh错误保stop前缀。 */
     };
     for(size_t i=0;i<sizeof(cases)/sizeof(cases[0]);i++) {
+        if(slides_only && (cases[i].kind>3 || cases[i].kind<(unsigned)slides_only))continue;
         memset(&leave_music,0,sizeof(leave_music));leave_music.kind=cases[i].kind;leave_music.vga=vga;
         terminal_case=cases[i].kind==4 ? 7:cases[i].kind==5 ? 8:3;
         leave_missing_resource=0;leave_text_presented=leave_state_checked=action_sent=0;
         failure_called=0;app_option_probe=1;fd2_input_init(&vga->input);
         fd2_field_play_context context;fd2_field_play_context_init(&context,(fd2_bgm_player *)&context);
         fd2_field_play_result got=fd2_field_play_run_context(vga,other,0,0,NULL,NULL,NULL,0,&context);
+        if(cases[i].kind<=3) {
+            if(slides_only || leave_music.slides!=5 || leave_music.bad)
+                fprintf(stderr,"choice slide case=%u question=%u frames=%u bad=%u\n",
+                    cases[i].kind,leave_music.question,leave_music.slides,leave_music.bad);
+            CHECK(leave_music.question==1 && leave_music.slides==5);
+        }
         size_t count=strlen(cases[i].prefix);
         if(got!=cases[i].result || leave_music.bad || leave_music.count!=count ||
             memcmp(leave_music.order,cases[i].prefix,count))
@@ -2347,13 +2379,20 @@ static int leave_music_boundary_test(fd2_vga *vga,const fd2_archive *other) {
     fd2_input_init(&vga->input);return 0;
 }
 
-int main(void) {
-    CHECK(app_rng_bootstrap_test()==0);
+int main(int argc,char **argv) {
+    int slides_only=argc==2 && !strcmp(argv[1],"--choice-slide");
+    if(argc==2 && !strcmp(argv[1],"--choice-slide-cancel"))slides_only=2;
+    if(!slides_only)CHECK(app_rng_bootstrap_test()==0);
     fd2_vga vga = {0};
     vga.field_page=fd2_field_page_create();CHECK(vga.field_page);
     fd2_archive fdother = {0};
     CHECK(fd2_archive_open(&fdother, "original_game/FDOTHER.DAT") == 0);
-    CHECK(leave_music_boundary_test(&vga,&fdother)==0);
+    CHECK(leave_music_boundary_test(&vga,&fdother,slides_only)==0);
+    if(slides_only) {
+        fd2_archive_close(&fdother);
+        fd2_field_page_destroy(vga.field_page);
+        return 0;
+    }
     CHECK(controller_return_gate_test(&vga,&fdother)==0);
     CHECK(focus_runtime_test(&vga,&fdother)==0);
     CHECK(result_frame_barrier_test(&vga, &fdother) == 0);

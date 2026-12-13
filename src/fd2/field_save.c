@@ -314,6 +314,7 @@ static int import_current_stage(
     game->detail_acknowledged_unit = -1;
     game->command_selected = -1;
     memset(game->command_disabled, 0, sizeof(game->command_disabled));
+    memset(game->command_open_disabled, 0, sizeof(game->command_open_disabled));
     game->command_highlight_phase = 0;
     game->command_animation_phase = 0;
     game->command_animation_opening = 0;

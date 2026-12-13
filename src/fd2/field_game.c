@@ -2249,6 +2249,19 @@ static int menu_transition_terminal(const fd2_field_game *game,fd2_vga *vga) {
     return game->runtime_host_quit || fd2_input_take_quit(&vga->input)?1:0;
 }
 
+/* field_command_menu_draw @0x179d5：主命令用 0..3，道具子菜单用 8..11。 */
+static const uint8_t *field_command_ids(const fd2_field_game *game) {
+    static const uint8_t ids[2][FD2_FIELD_COMMAND_COUNT] = {
+        {0, 1, 2, 3}, {8, 9, 10, 11}
+    };
+    return ids[game->interaction == FD2_FIELD_INTERACTION_ITEM_MENU];
+}
+
+static const uint8_t *field_command_disabled(const fd2_field_game *game, int opening) {
+    return opening && game->interaction == FD2_FIELD_INTERACTION_COMMAND ?
+        game->command_open_disabled : game->command_disabled;
+}
+
 /* field_command_menu_open @0x1741c / close @0x176b4（原同名）。
  * 1749d..174e7仅入口1297d/11eee/127a9/info，再调用
  * field_command_menu_background_save @0x175a9（原sub_175A9）保存5184B；
@@ -2260,17 +2273,13 @@ static int animate_menu_page(fd2_field_game *game,fd2_vga *vga,int opening,int s
     if(!game || !game->ready || !vga || !vga->field_page ||
         game->visual_owner!=&vga->field_visual || game->units.count>FD2_FIELD_MAX_UNITS ||
         (opening!=0 && opening!=1) || !game->command_assets.ready)return -1;
-    const uint8_t *disabled=system?game->system_menu.disabled:
-        (opening && game->interaction==FD2_FIELD_INTERACTION_COMMAND ?
-         game->command_open_disabled : game->command_disabled);
-    static const uint8_t command_ids[2][4]={{0,1,2,3},{8,9,10,11}};
-    const uint8_t *ids=system?game->system_menu.command_ids:
-        command_ids[game->interaction==FD2_FIELD_INTERACTION_ITEM_MENU];
+    const uint8_t *disabled = system ? game->system_menu.disabled : field_command_disabled(game, opening);
+    const uint8_t *ids = system ? game->system_menu.command_ids : field_command_ids(game);
     if((system && (game->interaction!=FD2_FIELD_INTERACTION_SYSTEM_MENU ||
             game->system_menu.page==FD2_FIELD_SYSTEM_PAGE_CONFIRMATION)) ||
         (!system && game->interaction!=FD2_FIELD_INTERACTION_COMMAND &&
             game->interaction!=FD2_FIELD_INTERACTION_ITEM_MENU))return -1;
-    for(size_t i=0;i<4;i++) {
+    for (size_t i = 0; i < FD2_FIELD_COMMAND_COUNT; ++i) {
         size_t frame=(size_t)ids[i]*3u+(size_t)disabled[i]*2u;
         if(disabled[i]>1u || frame>=game->command_assets.frame_count ||
             frame>=FD2_FIELD_COMMAND_FRAME_COUNT || !game->command_assets.frames[frame].pixels ||
@@ -2577,18 +2586,12 @@ static void render_field_command_icons(const fd2_field_game *game,
     const fd2_field_unit *unit = &game->units.items[game->selected_unit];
     /* field_command_menu_draw @0x179d5：以单位格左上角为基准，
      * 静止时用 close 初值；开合动画期间保留各自四帧坐标。 */
-    /* 18d8c用0..3，1bbdc物品子菜单用8..11；禁用仍取各自能力门。 */
-    static const uint8_t command_ids[2][FD2_FIELD_COMMAND_COUNT] = {
-        {0, 1, 2, 3}, {8, 9, 10, 11}
-    };
     fd2_field_command_draw_id_animation(
         vga, &game->command_assets,
         (int)unit->x * 24 - camera_x,
         (int)unit->y * 24 - camera_y,
-        command_ids[game->interaction == FD2_FIELD_INTERACTION_ITEM_MENU],
-        game->command_selected,
-        game->command_animation_opening && game->interaction == FD2_FIELD_INTERACTION_COMMAND ?
-            game->command_open_disabled : game->command_disabled,
+        field_command_ids(game), game->command_selected,
+        field_command_disabled(game, game->command_animation_opening),
         game->command_highlight_phase, game->command_animation_opening,
         game->command_animation_phase);
 }
@@ -2775,13 +2778,11 @@ static void render_field_system_menu(const fd2_field_game *game,
         }
         return;
     }
-    uint8_t command_ids[FD2_FIELD_SYSTEM_MENU_COUNT];
-    memcpy(command_ids, game->system_menu.command_ids, sizeof(command_ids));
     fd2_field_command_draw_id_animation(
         vga, &game->command_assets,
         game->cursor_cell_x * 24 - camera_x,
         game->cursor_cell_y * 24 - camera_y,
-        command_ids, game->system_menu.selected,
+        game->system_menu.command_ids, game->system_menu.selected,
         game->system_menu.disabled, game->system_menu.highlight_phase,
         game->system_menu.animation_opening,
         game->system_menu.animation_phase);
@@ -3414,6 +3415,18 @@ static int fd2_field_game_attack_is_available(const fd2_field_game *game) {
     return 0;
 }
 
+static int set_command_options(fd2_field_game *game, const uint8_t disabled[FD2_FIELD_COMMAND_COUNT]) {
+    const int selected = fd2_field_command_first_enabled(disabled);
+    if (selected < 0) return -1;
+    memcpy(game->command_disabled, disabled, sizeof(game->command_disabled));
+    game->command_selected = selected;
+    game->command_highlight_phase = 0;
+    game->command_animation_phase = 0;
+    game->command_animation_opening = 0;
+    game->last_command_highlight_ms = 0;
+    return 0;
+}
+
 int fd2_field_game_refresh_commands(fd2_field_game *game) {
     if (!game || !game->ready || game->selected_unit < 0 ||
         (size_t)game->selected_unit >= game->units.count ||
@@ -3427,21 +3440,11 @@ int fd2_field_game_refresh_commands(fd2_field_game *game) {
      * field_player_item_command_execute @0x1bbdc 与
      * field_player_magic_command_execute @0x1cff0。法术只按当前已验证的
      * 基础分支开放；物品按当前已确认的Use效果能力开放。 */
-    game->command_disabled[FD2_FIELD_COMMAND_ATTACK] =
-        fd2_field_game_attack_is_available(game) ? 0u : 1u;
-    game->command_disabled[FD2_FIELD_COMMAND_MAGIC] =
-        fd2_field_game_magic_is_available(game) ? 0u : 1u;
-    game->command_disabled[FD2_FIELD_COMMAND_ITEM] =
-        fd2_field_game_item_is_available(game) ? 0u : 1u;
-    game->command_disabled[FD2_FIELD_COMMAND_WAIT] = 0u;
-    memcpy(game->command_open_disabled, game->command_disabled, sizeof(game->command_disabled));
-    game->command_selected = fd2_field_command_first_enabled(
-        game->command_disabled);
-    game->command_highlight_phase = 0;
-    game->command_animation_phase = 0;
-    game->command_animation_opening = 0;
-    game->last_command_highlight_ms = 0;
-    return game->command_selected >= 0 ? 0 : -1;
+    game->command_open_disabled[FD2_FIELD_COMMAND_ATTACK] = !fd2_field_game_attack_is_available(game);
+    game->command_open_disabled[FD2_FIELD_COMMAND_MAGIC] = !fd2_field_game_magic_is_available(game);
+    game->command_open_disabled[FD2_FIELD_COMMAND_ITEM] = !fd2_field_game_item_is_available(game);
+    game->command_open_disabled[FD2_FIELD_COMMAND_WAIT] = 0;
+    return set_command_options(game, game->command_open_disabled);
 }
 
 int fd2_field_game_select_command_direction(
@@ -3650,14 +3653,7 @@ static int enter_item_menu(fd2_field_game *game) {
     uint8_t disabled[FD2_FIELD_COMMAND_COUNT] = {
         !item_command_is_supported(game, 0), !item_command_is_supported(game, 1), !item_command_is_supported(game, 2),
         !item_command_is_supported(game, 3)};
-    int selected = fd2_field_command_first_enabled(disabled);
-    if (selected < 0) return -1;
-    memcpy(game->command_disabled, disabled, sizeof(disabled));
-    game->command_selected = selected;
-    game->command_highlight_phase = 0;
-    game->command_animation_phase = 0;
-    game->command_animation_opening = 0;
-    game->last_command_highlight_ms = 0;
+    if (set_command_options(game, disabled) != 0) return -1;
     game->item_list_selected = 0;
     game->interaction = FD2_FIELD_INTERACTION_ITEM_MENU;
     return 0;

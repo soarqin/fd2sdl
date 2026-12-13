@@ -396,6 +396,8 @@ static int test_import_is_transactional(void) {
     target.turn_number = 99;
     target.camera_cell_x = 0;
     target.cursor_cell_x = 0;
+    memset(target.command_disabled, 1, sizeof(target.command_disabled));
+    memset(target.command_open_disabled, 1, sizeof(target.command_open_disabled));
     CHECK(fd2_field_game_import_battle_snapshot(&target, &snapshot) == 0);
     CHECK(target.units.count == game.units.count);
     CHECK(target.roster_count == game.roster_count);
@@ -420,6 +422,8 @@ static int test_import_is_transactional(void) {
     CHECK(target.selected_unit == -1 && target.detail_unit == -1);
     CHECK(!target.detail_visible && !target.detail_portrait.pixels);
     CHECK(target.command_selected == -1 && target.attack_target == -1);
+    for (size_t i = 0; i < FD2_FIELD_COMMAND_COUNT; ++i)
+        CHECK(!target.command_disabled[i] && !target.command_open_disabled[i]);
     CHECK(target.command_animation_opening == 0 &&
           target.command_animation_phase == 0);
     CHECK(target.system_menu.animation_opening == 0 &&

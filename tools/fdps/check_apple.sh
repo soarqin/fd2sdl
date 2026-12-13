@@ -34,7 +34,11 @@ printf 'fdpssdl %s\nSDL %s\n' "$commit" "$revision" | tee "$out/source/SOURCE-RE
 cd "$out/source"
 version=$(awk -F'[ )]' '/^set\(FDPSSDL_VERSION / {print $2}' CMake/FDPS.cmake)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-shasum -a 256 "${paths[@]}" > "$out/SHA256SUMS"
+if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "${paths[@]}" > "$out/SHA256SUMS"
+else
+    sha256sum "${paths[@]}" > "$out/SHA256SUMS"
+fi
 echo "Prepared fdpssdl $version with ${#paths[@]} project files."
 if [[ "${2:-}" == --prepare-only ]]; then exit 0; fi
 [[ "$(uname -s)" == Darwin ]] || { echo "Apple builds require macOS." >&2; exit 1; }

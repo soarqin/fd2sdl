@@ -21,7 +21,7 @@ install_uv() (
     esac
     mkdir -p "$cache"
     tmp=$(mktemp -d "$cache/install.XXXXXXXX")
-    trap 'rm -f "$tmp/uv.whl" "$tmp/uv"; rmdir "$tmp"' EXIT
+    trap 'rm -f "$tmp/uv.whl" "$tmp/uv"; rmdir "$tmp" 2>/dev/null || true' EXIT INT TERM
     echo "Downloading uv $version for $platform..." >&2
     curl -fsSL --proto '=https' --retry 3 "https://files.pythonhosted.org/packages/$wheel" -o "$tmp/uv.whl"
     if command -v sha256sum >/dev/null 2>&1; then
@@ -45,9 +45,27 @@ if ! uv=$(command -v uv); then
 fi
 
 # Use the system encoder if possible. Keep the optional FFmpeg wheel out of the release.
-if ffmpeg -hide_banner -encoders 2>/dev/null | grep -qw libvorbis; then
+help_requested=0
+requested_encoder=
+expect_encoder=0
+for arg in "$@"; do
+    if [ "$expect_encoder" -eq 1 ]; then
+        requested_encoder=$arg
+        expect_encoder=0
+        continue
+    fi
+    case "$arg" in
+        --) break ;;
+        -h|--help) help_requested=1 ;;
+        --encoder) expect_encoder=1 ;;
+        --encoder=*) requested_encoder=${arg#--encoder=} ;;
+    esac
+done
+if [ "$help_requested" -eq 1 ] || [ "$requested_encoder" = "oggenc" ]; then
     set -- python -I "$root/dump_cd_audio.py" "$@"
-elif command -v oggenc >/dev/null 2>&1; then
+elif ffmpeg -hide_banner -encoders 2>/dev/null | grep -qw libvorbis; then
+    set -- python -I "$root/dump_cd_audio.py" "$@"
+elif [ -z "$requested_encoder" ] && command -v oggenc >/dev/null 2>&1; then
     set -- python -I "$root/dump_cd_audio.py" --encoder oggenc "$@"
 else
     set -- --with-requirements "$root/ffmpeg.txt" python -I "$root/dump_cd_audio.py" "$@"

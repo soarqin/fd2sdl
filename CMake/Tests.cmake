@@ -26,7 +26,7 @@ target_link_libraries(fd2_main_title_resource_test PRIVATE fd2_launcher ${FD2SDL
 add_test(NAME main_title_resource COMMAND fd2_main_title_resource_test)
 add_test(NAME title_save_menu COMMAND fd2_main_title_resource_test --save-menu)
 add_test(NAME title_audio_return COMMAND fd2_main_title_resource_test --audio-return)
-set_tests_properties(main_title_resource title_save_menu PROPERTIES
+set_tests_properties(main_title_resource title_save_menu title_audio_return PROPERTIES
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 30)
 
 add_executable(fd2_resource_test
@@ -229,7 +229,7 @@ set_property(TEST ${fd2_tests} APPEND PROPERTY ENVIRONMENT "FD2SDL_CONFIG=none")
 
 get_directory_property(fd2_targets BUILDSYSTEM_TARGETS)
 foreach(target IN LISTS fd2_targets)
-    if(target MATCHES "^fd2_.*_test$")
+    if(target MATCHES "^fd2_.*_(test|probe)$")
         add_dependencies(${target} fd2_static_data)
     endif()
 endforeach()

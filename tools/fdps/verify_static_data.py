@@ -13,6 +13,22 @@ sys.path.insert(0, str(ROOT / "tools/static_data"))
 from table_schema import load_json
 
 
+def zip_strict(*iterables):
+    lists = [list(it) for it in iterables]
+    if lists and any(len(seq) != len(lists[0]) for seq in lists[1:]):
+        raise ValueError("mismatched sequence lengths")
+    return zip(*lists)
+
+
+def call_target(raw, pos):
+    return pos + 5 + unpack_from("<i", raw, pos + 1)[0] if raw[pos] == 0xe8 else None
+
+
+def check_call(raw, site, target, label):
+    if call_target(raw, site) != target:
+        raise ValueError(f"{label} differs at {site:#x}")
+
+
 def verify_ai_revival(raw, document, clip):
     # sub_10010 / sub_10760：原程序只对特定小像扫描，在每段演出返回后才恢复单位记录。
     flow = next(flow for flow in document["flows"] if flow["id"] == "revival.11")
@@ -39,8 +55,7 @@ def verify_ai_revival(raw, document, clip):
             raise ValueError("original revival does not continue the actor scan")
     for site, callee in ((0x1067e,0x10760), (0x107be,0x109b0), (0x107d6,0x10b90), (0x107e0,0x10b90),
                          (0x108bf,0x2ba00), (0x10923,0x2da50), (0x1095b,0x22f40), (0x10981,0x26e00)):
-        if raw[site] != 0xe8 or site + 5 + unpack_from("<i", raw, site+1)[0] != callee:
-            raise ValueError(f"original revival call differs at {site:#x}")
+        check_call(raw, site, callee, "original revival call")
     offset = unpack_from("<I", raw, 0x10976)[0]
     asset = raw[0x60000+offset:0x60000+offset+11].split(b"\0", 1)[0].upper()
     if (asset != clip.encode("ascii") or
@@ -114,18 +129,14 @@ def verify_field_items(raw, document, hit_alias):
             if edge:
                 node = nodes[node["on"][edge]]
 
-    def check_call(address, target):
-        if raw[address] != 0xe8 or address + 5 + unpack_from("<i", raw, address + 1)[0] != target:
-            raise ValueError(f"original field item call differs at {address:#x}")
-
     for kind, address in enumerate((0x2635A, 0x263B7, 0x26414), 1):
         flow = flows[f"damage.{kind}"]
         alias = document["bindings"][f"damage.{kind+6}"]
         if alias != flow["id"] or raw[address-0x1b] != kind or raw[address-0x11] != kind+6:
             raise ValueError("original paired attack effects differ")
-        check_call(address, 0x26E00)
-        check_call(address + 0x14, 0x26230)
-        check_call(address + 0x2e, 0x25CC0)
+        check_call(raw, address, 0x26E00, "original field item call")
+        check_call(raw, address + 0x14, 0x26230, "original field item call")
+        check_call(raw, address + 0x2e, 0x25CC0, "original field item call")
         offset = unpack_from("<I", raw, address-13)[0]
         asset = raw[0x60000+offset:0x60000+offset+9].upper()
         if asset[:3] != b"EMG" or asset[5:] != b".SAF" or raw[address+0x21:address+0x26] != bytes((0x83,0xf8,kind,0x75,0x10)):
@@ -555,14 +566,11 @@ def verify_duel(raw, campaign):
     check_node("retreat.23", "duel", "map_flag", u32(0x3b60e) - 0x40d8)
     check_node("retreat.23", "restore", "restore_members", raw[0x3b64d])
     for at, dest in ((0x3b4f7, 0x23830), (0x3b675, 0x39e10), (0x3b67a, 0x23980)):
-        if raw[at] != 0xe8 or at + 5 + unpack_from("<i", raw, at + 1)[0] != dest:
-            raise ValueError(f"stage 23 original call differs at {at:#x}")
+        check_call(raw, at, dest, "stage 23 original call")
 
 
 def verify_deployments(raw, document):
     flows = {flow["id"]: flow for flow in document["flows"]}
-    def call_target(pos):
-        return pos + 5 + unpack_from("<i", raw, pos + 1)[0] if raw[pos] == 0xe8 else None
 
     for stage in range(30):
         key = f"stage.{stage}"
@@ -574,17 +582,17 @@ def verify_deployments(raw, document):
 
         # 从入口表逐条读到 sub_21650。调用参数、加入顺序和先部署后加入的情形均据原指令核对。
         while raw[at] != 0xb8:
-            if raw[at] == 0x6a and call_target(at + 2) == 0x23bc0 and raw[at + 7:at + 10] == bytes.fromhex("83 c4 04"):
+            if raw[at] == 0x6a and call_target(raw, at + 2) == 0x23bc0 and raw[at + 7:at + 10] == bytes.fromhex("83 c4 04"):
                 observed.append(("recruit", [raw[at + 1]]))
                 at += 10
-            elif call_target(at) == 0x22750:
+            elif call_target(raw, at) == 0x22750:
                 observed.append(("deploy", []))
                 at += 5
             else:
                 raise ValueError(f"unknown chapter {stage} setup at {at:#x}")
         name = 0x60000 + unpack_from("<I", raw, at + 1)[0]
         script = raw[name:raw.index(b"\0", name)].decode("ascii").upper()
-        if script != f"ICON{stage:02}.DAT" or raw[at + 5] != 0x50 or call_target(at + 6) != 0x21650:
+        if script != f"ICON{stage:02}.DAT" or raw[at + 5] != 0x50 or call_target(raw, at + 6) != 0x21650:
             raise ValueError(f"chapter {stage} script dispatch at {at:#x} differs")
         for op, args in observed:
             if (node["op"], node["args"]) != (op, args):
@@ -592,9 +600,9 @@ def verify_deployments(raw, document):
             node = nodes[node["on"]["next"]]
         if node["op"] != "script":
             raise ValueError(f"chapter {stage} deployment did not reach the script")
-        if call_target(at + 19) == 0x2db50:
-            if (call_target(at + 14) != 0x20c60 or raw[at + 24:at + 26] != b"\x6a\x00" or
-                    call_target(at + 26) != 0x2da50 or raw[0x2db8a:0x2db8e] != bytes.fromhex("80 60 05 7f") or
+        if call_target(raw, at + 19) == 0x2db50:
+            if (call_target(raw, at + 14) != 0x20c60 or raw[at + 24:at + 26] != b"\x6a\x00" or
+                    call_target(raw, at + 26) != 0x2da50 or raw[0x2db8a:0x2db8e] != bytes.fromhex("80 60 05 7f") or
                     nodes[node["on"]["next"]]["op"] != "clear_actions"):
                 raise ValueError(f"chapter {stage} action reset before focusing the leader differs")
         elif node["on"]:
@@ -603,8 +611,8 @@ def verify_deployments(raw, document):
     # sub_22600：两次 sub_17990 返回非零分别跳到另一房间和放弃。三路都显示同一末段对白。
     rooms = flows["rooms.11"]
     nodes = {node["id"]: node for node in rooms["nodes"]}
-    if (call_target(0x21dad) != 0x22600 or raw[0x21db2:0x21db5] != bytes.fromhex("89 45 ec") or
-            raw[0x2192d:0x21931] != bytes.fromhex("8b 45 ec 50") or call_target(0x21937) != 0x23830):
+    if (call_target(raw, 0x21dad) != 0x22600 or raw[0x21db2:0x21db5] != bytes.fromhex("89 45 ec") or
+            raw[0x2192d:0x21931] != bytes.fromhex("8b 45 ec 50") or call_target(raw, 0x21937) != 0x23830):
         raise ValueError("FDPS.EXE room selection or dynamic group dispatch differs")
     if (raw[0x22724] != 0x6a or raw[0x22651:0x22653] != bytes.fromhex("75 2f") or raw[0x226c0:0x226c2] != bytes.fromhex("75 2c") or
             raw[0x2267d:0x22682] != bytes.fromhex("e9 8f 00 00 00") or raw[0x226ec:0x226ee] != b"\xeb\x23"):
@@ -613,7 +621,7 @@ def verify_deployments(raw, document):
                                    (("no", "yes"), 0x226d5, 0x226e5), (("no", "no"), 0x22701, 0x2260c)):
         node = nodes[rooms["entry"]]
         for answer, (portrait, fragment, call) in zip(answers, ((0x22613, 0x22630, 0x22640), (0x22682, 0x2269f, 0x226af))):
-            if (raw[portrait] != 0x6a or raw[fragment] != 0x6a or call_target(call) != 0x17990 or
+            if (raw[portrait] != 0x6a or raw[fragment] != 0x6a or call_target(raw, call) != 0x17990 or
                     (node["op"], node["args"]) != ("question", [raw[fragment + 1], raw[portrait + 1]])):
                 raise ValueError(f"room choice differs at {call:#x}")
             node = nodes[node["on"][answer]]
@@ -624,10 +632,10 @@ def verify_deployments(raw, document):
             node = nodes[node["on"]["next"]]
         if node["op"] != "script" or node["on"]:
             raise ValueError("room dialogue must return to ICON11")
-    verify_scripted_ray(raw, flows["ray.14"], call_target)
+    verify_scripted_ray(raw, flows["ray.14"])
 
 
-def verify_scripted_ray(raw, flow, call_target):
+def verify_scripted_ray(raw, flow):
     # ICON 62 的 AI 在 sub_27180 中演出直线道具，效果 30 在 sub_262A0 中结算。
     calls = ((0x21d9f, 0x10010), (0x105fa, 0x27180), (0x2721a, 0x2da50), (0x27269, 0x13670),
              (0x272ad, 0x3d370), (0x272f9, 0x1c2e0), (0x27306, 0x3d370), (0x2733e, 0x22f40),
@@ -636,8 +644,7 @@ def verify_scripted_ray(raw, flow, call_target):
              (0x1f4f7, 0x3d370), (0x26dd8, 0x1d6c0), (0x1d7ba, 0x2beb0), (0x1d82d, 0x39cf0),
              (0x10749, 0x2beb0))
     for site, target in calls:
-        if call_target(site) != target:
-            raise ValueError(f"scripted ray call differs at {site:#x}")
+        check_call(raw, site, target, "scripted ray call")
     name = 0x60000 + unpack_from("<I", raw, 0x1d822)[0]
     if (raw[name:name + 10] != b"Explo.Saf\0" or raw[0x26a5e:0x26a61] != bytes.fromhex("83 f8 1e") or
             raw[0x1d727:0x1d72e] != bytes.fromhex("66 83 78 40 00 74 02") or
@@ -668,8 +675,7 @@ def verify_scripted_ray(raw, flow, call_target):
 
 def verify_village_services(raw, shops, document, growth_fragments):
     def call(site, target):
-        if raw[site] != 0xe8 or site + 5 + unpack_from("<i", raw, site + 1)[0] != target:
-            raise ValueError(f"original village service call differs at {site:#x}")
+        check_call(raw, site, target, "original village service call")
 
     def fragment(site, chapter=False):
         width = 1 if chapter else 4
@@ -683,7 +689,7 @@ def verify_village_services(raw, shops, document, growth_fragments):
 
     sites = ((0x35929, 0x359bd, 0x35a44), (0x36099, 0x3612d, 0x361b7), (0x362d9, 0x36371, 0x36409),
              (0x35b66, 0x35bf5, 0x35c6b), (0x35d8b, 0x35e1d, 0x35f7c))
-    for shop, (hello, talk, back) in zip(shops, sites, strict=True):
+    for shop, (hello, talk, back) in zip_strict(shops, sites):
         if [shop[k] for k in ("greeting", "talk", "returning")] != [fragment(hello), fragment(talk, True), fragment(back)]:
             raise ValueError(f"original shop text differs at {hello:#x}")
 
@@ -845,7 +851,7 @@ def verify_village_services(raw, shops, document, growth_fragments):
                 prefixes.append(([has,exchange,("quote_item",[1])], ["yes","yes","next"]))
         for prefix, ports in prefixes:
             node = nodes[flow["entry"]]
-            for expected, edge in zip([*prefix,*steps], [*ports,*edges,None], strict=True):
+            for expected, edge in zip_strict([*prefix,*steps], [*ports,*edges,None]):
                 if (node["op"], node["args"]) != expected or (edge is None and node["on"]):
                     raise ValueError(f"village service {name} differs at {node['id']}")
                 if edge is not None:
@@ -873,8 +879,8 @@ def verify(executable, tables):
         raise ValueError("original portrait motion bounds differ")
     thresholds.append(thresholds[-1] + (ground-top)//-rise)
     offsets = [0, *(raw[at] // 4 for at in (0x173aa, 0x1740b, 0x17467))]
-    for phase, begin, end, pose, mode in zip(scene["inspect_motion"], [0,*thresholds[:-1]], thresholds,
-                                               offsets, (0x1734f,0x173b0,0x17411,0x1746d), strict=True):
+    for phase, begin, end, pose, mode in zip_strict(scene["inspect_motion"], [0,*thresholds[:-1]], thresholds,
+                                                    offsets, (0x1734f,0x173b0,0x17411,0x1746d)):
         expected = dict(ticks=end-begin, y=ground, dy=rise if end==thresholds[-1] else 0,
                         pose=pose, inverted=int(raw[mode+1] == 8))
         if raw[mode] != 0x6a or phase != expected:
@@ -893,8 +899,7 @@ def verify(executable, tables):
     if supported != duels or raw[name:name+len(pattern)].lower() != pattern:
         raise ValueError("original duel backdrop selection differs")
     for selector, call in ((0x1ae89, 0x1aea5), (0x28e7c, 0x28e90)):
-        if (raw[selector:selector+4] != bytes.fromhex("837d180d") or raw[call] != 0xe8 or
-                call + 5 + unpack_from("<i", raw, call+1)[0] != 0x28ee0):
+        if raw[selector:selector+4] != bytes.fromhex("837d180d") or call_target(raw, call) != 0x28ee0:
             raise ValueError("original spell 13 status dispatch differs")
     # sub_27C20 高射程分支先调用逐格射线，再播放 Chess.wav。
     ray_cue = 0x60000 + unpack_from("<I", raw, 0x27ebe)[0]
@@ -905,12 +910,11 @@ def verify(executable, tables):
         raise ValueError("original spell ray scan or selection sound differs")
     for draw, advance in ((0x1af88,0x1af9a), (0x1b2f9,0x1b30b), (0x1b57c,0x1b58e)):
         if (raw[draw-10:draw-7] != bytes.fromhex("31c050") or raw[advance-10:advance-7] != bytes.fromhex("31c050") or
-                raw[draw] != 0xe8 or draw+5+unpack_from("<i", raw, draw+1)[0] != 0x14140 or
-                raw[advance] != 0xe8 or advance+5+unpack_from("<i", raw, advance+1)[0] != 0x14550):
+                call_target(raw, draw) != 0x14140 or call_target(raw, advance) != 0x14550):
             raise ValueError(f"original silent duel backdrop draw or loop at {draw:#x} differs")
     if raw[0x615F4:0x61600].rstrip(b"\0").decode("ascii").upper() != scene["information_images"]["panel"]:
         raise ValueError("original information panel resource differs")
-    for label, address in zip(scene["settings_menu_frames"], (0x183F8, 0x18411, 0x1842A, 0x18443), strict=True):
+    for label, address in zip_strict(scene["settings_menu_frames"], (0x183F8, 0x18411, 0x1842A, 0x18443)):
         if unpack_from("<I", raw, address+3)[0] != label or unpack_from("<I", raw, address+12)[0] != label+36:
             raise ValueError(f"original setting icon pair differs at {address:#x}")
     village = read("fdps_village")
@@ -963,8 +967,8 @@ def verify(executable, tables):
     focus_sites = (0x20edb, 0x20f1e, 0x20f5e, 0x20f9e, 0x20fd4, 0x21014, 0x2105e, 0x2109e, 0x210e8, 0x21124,
                    0x2116e, 0x211a4, 0x211e4, 0x21224, 0x21273, 0x212b4, 0x212f4, 0x21334, 0x2137e, 0x213b4,
                    0x213f4, 0x21434, 0x21474, 0x214be, 0x214f4, 0x21534, 0x21574, 0x215b4, 0x215f4, 0x21634)
-    for stage, (site, slot) in enumerate(zip(focus_sites, scene_scripts["chapter_focus_slots"], strict=True)):
-        if raw[site:site + 3] != bytes((0x6a, slot, 0xe8)) or site + 7 + unpack_from("<i", raw, site + 3)[0] != 0x2da50:
+    for stage, (site, slot) in enumerate(zip_strict(focus_sites, scene_scripts["chapter_focus_slots"])):
+        if raw[site:site + 2] != bytes((0x6a, slot)) or call_target(raw, site + 2) != 0x2da50:
             raise ValueError(f"chapter {stage} focus slot differs from FDPS.EXE at {site:#x}")
     routes = scene_scripts["victory_scripts"]
     verify_victory_routes(raw, campaign, routes)

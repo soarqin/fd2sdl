@@ -13,6 +13,7 @@ if (-not $uv) {
         $temp = Join-Path $dir ([IO.Path]::GetRandomFileName())
         try {
             Write-Host "Downloading uv $version for Windows x64..."
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
             Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile "$temp.whl"
             if ((Get-FileHash -LiteralPath "$temp.whl" -Algorithm SHA256).Hash -ine $sha) {
                 throw 'uv SHA-256 mismatch'
@@ -25,7 +26,11 @@ if (-not $uv) {
             } finally {
                 $zip.Dispose()
             }
-            [IO.File]::Move($temp, $uv)
+            try {
+                [IO.File]::Move($temp, $uv)
+            } catch [IO.IOException] {
+                if (-not (Test-Path -LiteralPath $uv -PathType Leaf)) { throw }
+            }
         } finally {
             [IO.File]::Delete("$temp.whl")
             [IO.File]::Delete($temp)
@@ -35,12 +40,36 @@ if (-not $uv) {
 
 $run = @('run', '--no-config', '--no-project', '--managed-python', '--python', '3.12', '--no-build')
 $tool = @('python', '-I', (Join-Path $PSScriptRoot 'dump_cd_audio.py'))
-$ffmpeg = Get-Command ffmpeg.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-if (-not ($ffmpeg -and ((& $ffmpeg.Source -hide_banner -encoders) -match '\blibvorbis\b'))) {
-    if (Get-Command oggenc.exe -CommandType Application -ErrorAction SilentlyContinue) {
-        $tool += @('--encoder', 'oggenc')
-    } else {
-        $run += @('--with-requirements', (Join-Path $PSScriptRoot 'ffmpeg.txt'))
+$helpRequested = $false
+$requestedEncoder = $null
+for ($i = 0; $i -lt $args.Count; $i++) {
+    $arg = [string]$args[$i]
+    if ($arg -eq '--') { break }
+    if ($arg -eq '-h' -or $arg -eq '--help') { $helpRequested = $true }
+    elseif ($arg -eq '--encoder' -and $i + 1 -lt $args.Count) { $requestedEncoder = [string]$args[++$i] }
+    elseif ($arg -like '--encoder=*') { $requestedEncoder = $arg.Substring('--encoder='.Length) }
+}
+if (-not $helpRequested -and $requestedEncoder -ne 'oggenc') {
+    $hasSystemFfmpeg = $false
+    $ffmpeg = Get-Command ffmpeg.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($ffmpeg) {
+        $prevErrorAction = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $encoders = & $ffmpeg.Source -hide_banner -encoders 2>$null
+            $hasSystemFfmpeg = ($LASTEXITCODE -eq 0) -and (($encoders -join "`n") -match '\blibvorbis\b')
+        } catch {
+            $hasSystemFfmpeg = $false
+        } finally {
+            $ErrorActionPreference = $prevErrorAction
+        }
+    }
+    if (-not $hasSystemFfmpeg) {
+        if (-not $requestedEncoder -and (Get-Command oggenc.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+            $tool += @('--encoder', 'oggenc')
+        } else {
+            $run += @('--with-requirements', (Join-Path $PSScriptRoot 'ffmpeg.txt'))
+        }
     }
 }
 & $uv @run @tool @args

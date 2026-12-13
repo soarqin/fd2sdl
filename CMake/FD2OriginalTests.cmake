@@ -7,7 +7,6 @@ add_executable(fd2_bgm_test
 )
 target_link_libraries(fd2_bgm_test PRIVATE ${FD2SDL_SDL3_TARGET})
 add_test(NAME bgm COMMAND fd2_bgm_test)
-set_tests_properties(bgm PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 
 add_executable(fd2_field_game_attack_test
     tests/fd2/field_game_attack_test.c
@@ -17,43 +16,14 @@ target_link_libraries(fd2_field_game_attack_test PRIVATE
     ${FD2SDL_SDL3_TARGET}
 )
 add_test(NAME field_game_attack COMMAND fd2_field_game_attack_test)
-set_tests_properties(field_game_attack PROPERTIES WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
-# 由 tools/verify_fd2_growth.py 与本地验证过的 LE 镜像配对，常规测试不需要 Unicorn。
-add_executable(fd2_growth_probe EXCLUDE_FROM_ALL
-    tests/fd2/growth_probe.c
-    $<TARGET_OBJECTS:fd2sdl_core>)
-target_link_libraries(fd2_growth_probe PRIVATE ${FD2SDL_SDL3_TARGET})
-
-add_executable(fd2_strike_probe EXCLUDE_FROM_ALL
-    tests/fd2/strike_probe.c
-    $<TARGET_OBJECTS:fd2sdl_core>)
-target_link_libraries(fd2_strike_probe PRIVATE ${FD2SDL_SDL3_TARGET})
-
-add_executable(fd2_result_probe EXCLUDE_FROM_ALL
-    tests/fd2/result_probe.c
-    $<TARGET_OBJECTS:fd2sdl_core>)
-target_link_libraries(fd2_result_probe PRIVATE ${FD2SDL_SDL3_TARGET})
-
-add_executable(fd2_ending_probe EXCLUDE_FROM_ALL
-    tests/fd2/ending_probe.c
-    $<TARGET_OBJECTS:fd2sdl_core>)
-target_link_libraries(fd2_ending_probe PRIVATE ${FD2SDL_SDL3_TARGET})
-
-add_executable(fd2_prepare_probe EXCLUDE_FROM_ALL
-    tests/fd2/prepare_probe.c
-    $<TARGET_OBJECTS:fd2sdl_core>)
-target_link_libraries(fd2_prepare_probe PRIVATE ${FD2SDL_SDL3_TARGET})
-
-add_executable(fd2_event_probe EXCLUDE_FROM_ALL
-    tests/fd2/event_probe.c
-    $<TARGET_OBJECTS:fd2sdl_core>)
-target_link_libraries(fd2_event_probe PRIVATE ${FD2SDL_SDL3_TARGET})
-
-add_executable(fd2_bgm_probe EXCLUDE_FROM_ALL
-    tests/fd2/bgm_probe.c
-    $<TARGET_OBJECTS:fd2sdl_core>)
-target_link_libraries(fd2_bgm_probe PRIVATE ${FD2SDL_SDL3_TARGET})
+# 由 tools/verify_fd2_*.py 与本地验证过的 LE 镜像配对，常规测试不需要 Unicorn。
+foreach(probe IN ITEMS growth strike result ending prepare event bgm)
+    add_executable(fd2_${probe}_probe EXCLUDE_FROM_ALL
+        tests/fd2/${probe}_probe.c
+        $<TARGET_OBJECTS:fd2sdl_core>)
+    target_link_libraries(fd2_${probe}_probe PRIVATE ${FD2SDL_SDL3_TARGET})
+endforeach()
 
 add_executable(fd2_field_magic_commit_test
     tests/fd2/field_magic_commit_test.c
@@ -62,7 +32,6 @@ target_link_libraries(fd2_field_magic_commit_test PRIVATE ${FD2SDL_SDL3_TARGET})
 add_test(NAME field_magic_commit COMMAND fd2_field_magic_commit_test)
 add_test(NAME field_ai_magic_matrix COMMAND fd2_field_magic_commit_test --ai-matrix)
 add_test(NAME field_ai_magic_immunity COMMAND fd2_field_magic_commit_test --ai-immunity)
-set_tests_properties(field_magic_commit PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 
 add_executable(fd2_field_turn_test
     tests/fd2/field_turn_test.c
@@ -70,7 +39,6 @@ add_executable(fd2_field_turn_test
 )
 target_link_libraries(fd2_field_turn_test PRIVATE ${FD2SDL_SDL3_TARGET})
 add_test(NAME field_turn COMMAND fd2_field_turn_test)
-set_tests_properties(field_turn PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 
 add_executable(fd2_field_save_test
     tests/fd2/field_save_test.c
@@ -84,7 +52,6 @@ add_test(NAME field_active_rejection COMMAND fd2_field_save_test --active-reject
 if(WIN32)
     add_test(NAME field_locked_recovery COMMAND fd2_field_save_test --locked-recovery)
 endif()
-set_tests_properties(field_save PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 
 add_executable(fd2_field_chest_test tests/fd2/field_chest_test.c $<TARGET_OBJECTS:fd2sdl_core>)
 target_link_libraries(fd2_field_chest_test PRIVATE ${FD2SDL_SDL3_TARGET})
@@ -107,8 +74,7 @@ target_link_libraries(fd2_field_prepare_play_test PRIVATE ${FD2SDL_SDL3_TARGET})
 add_test(NAME field_prepare_play COMMAND fd2_field_prepare_play_test)
 add_test(NAME field_prepare_changed_slot COMMAND fd2_field_prepare_play_test --changed-slot)
 add_test(NAME field_prepare_notown_slots COMMAND fd2_field_prepare_play_test --notown-slots)
-set_tests_properties(field_prepare_play field_prepare_changed_slot field_prepare_notown_slots PROPERTIES
-    TIMEOUT 30 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(field_prepare_play field_prepare_changed_slot field_prepare_notown_slots PROPERTIES TIMEOUT 30)
 
 add_executable(fd2_scene_handoff_test
     tests/fd2/scene_handoff_test.c
@@ -116,15 +82,12 @@ add_executable(fd2_scene_handoff_test
 target_link_libraries(fd2_scene_handoff_test PRIVATE ${FD2SDL_SDL3_TARGET})
 add_test(NAME scene_handoff COMMAND fd2_scene_handoff_test)
 add_test(NAME scene_transition COMMAND fd2_scene_handoff_test --b5)
-set_tests_properties(scene_transition PROPERTIES
-    TIMEOUT 30 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
-set_tests_properties(scene_handoff PROPERTIES
-    TIMEOUT 30 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(scene_handoff scene_transition PROPERTIES TIMEOUT 30)
 
 add_executable(fd2_scene_cinematic_test tests/fd2/scene_cinematic_test.c $<TARGET_OBJECTS:fd2sdl_core>)
 target_link_libraries(fd2_scene_cinematic_test PRIVATE ${FD2SDL_SDL3_TARGET})
 add_test(NAME scene_cinematic COMMAND fd2_scene_cinematic_test)
-set_tests_properties(scene_cinematic PROPERTIES TIMEOUT 30 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(scene_cinematic PROPERTIES TIMEOUT 30)
 
 # 正式快速入口：无效音频后端不得使玩法初始化失败；dummy video不算窗口验收。
 add_test(NAME audio_unavailable_field_quick_entry
@@ -137,8 +100,7 @@ set_tests_properties(audio_unavailable_field_quick_entry PROPERTIES
 add_test(NAME title_animation_owner COMMAND fd2_main_title_resource_test --animation-owner)
 add_test(NAME resource COMMAND fd2_resource_test)
 add_test(NAME save COMMAND fd2_save_test)
-set_tests_properties(resource save battle_animation PROPERTIES
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 30)
+set_tests_properties(resource save battle_animation PROPERTIES TIMEOUT 30)
 
 # 仅该测试重新编译正式循环并替换依赖，兼容 MSVC，不给生产代码增加钩子。
 add_executable(fd2_field_play_result_test
@@ -194,8 +156,7 @@ target_compile_definitions(fd2_field_play_result_test PRIVATE
     fd2_bgm_current_track=__wrap_fd2_bgm_current_track
     fd2_bgm_set_music_enabled=__wrap_fd2_bgm_set_music_enabled)
 add_test(NAME field_play_result COMMAND fd2_field_play_result_test)
-set_tests_properties(field_play_result PROPERTIES TIMEOUT 10
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(field_play_result PROPERTIES TIMEOUT 10)
 
 add_executable(fd2_bgm_native_sequence_test tests/fd2/bgm_native_sequence_test.cpp
     src/fd2/archive.c src/third_party/nukedopl3.c src/third_party/model_ail.c)
@@ -217,9 +178,11 @@ set(fd2_save_tests field_save field_active_rejection field_prepare_play field_pr
 if(WIN32)
     list(APPEND fd2_save_tests field_locked_recovery)
 endif()
-set_tests_properties(bgm bgm_native_sequence bgm_bank_resource_failure field_game_attack field_magic_commit
+set(fd2_original_tests bgm bgm_native_sequence bgm_bank_resource_failure field_game_attack field_magic_commit
     field_ai_magic_matrix field_ai_magic_immunity field_turn
     ${fd2_save_tests} field_chest battle_animation scene_handoff scene_transition scene_cinematic
-    audio_unavailable_field_quick_entry resource save field_play_result title_animation_owner PROPERTIES
+    audio_unavailable_field_quick_entry resource save field_play_result title_animation_owner)
+set_tests_properties(${fd2_original_tests} PROPERTIES
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-    LABELS original-resources REQUIRED_FILES "${fd2_original_files}")
+    REQUIRED_FILES "${fd2_original_files}")
+set_property(TEST ${fd2_original_tests} APPEND PROPERTY LABELS original-resources)

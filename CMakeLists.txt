@@ -87,7 +87,7 @@ if(BUILD_TESTING AND fd_desktop)
     # 测试中的 assert 包含实际调用，Release 不得空跑。
     get_directory_property(fd_all_targets BUILDSYSTEM_TARGETS)
     foreach(target IN LISTS fd_all_targets)
-        if(target MATCHES "^(fd|fd2|fdps)_.*_test$")
+        if(target MATCHES "^(fd|fd2|fdps)_.*_(test|probe)$")
             if(MSVC)
                 target_compile_options(${target} PRIVATE /W4 "/FI${PROJECT_SOURCE_DIR}/tests/test_asserts.h")
             else()

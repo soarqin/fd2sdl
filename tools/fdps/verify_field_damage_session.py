@@ -10,6 +10,13 @@ from fd2_save_checks import decode_save
 from fdps.index_inputs import iter_resources
 
 
+def zip_strict(*iterables):
+    lists = [list(it) for it in iterables]
+    if lists and any(len(seq) != len(lists[0]) for seq in lists[1:]):
+        raise ValueError("mismatched sequence lengths")
+    return zip(*lists)
+
+
 def random_chain(start, end):
     chain = [start]
     while chain[-1] != end and len(chain) <= 4096:
@@ -105,7 +112,7 @@ def backdrop_seed(base, install, state):
     powers = [rule[0] for rule in rules]
     for i in range(len(chain)-ticks-4):
         if all(9*power//10+power*((chain[pos]>>16 & 32767)%100)//1000 == amount
-               for power, pos, amount in zip(powers,(i+2,i+ticks+4),state["amounts"],strict=True)):
+               for power, pos, amount in zip_strict(powers,(i+2,i+ticks+4),state["amounts"])):
             return chain[i], ticks
     raise ValueError("No original clock phase reproduces both spell impacts")
 
@@ -165,7 +172,7 @@ def main(executable, install, disc, scenario, directory):
                     check("popup-raster.json")
                     rows = json.loads((base / "popup-raster.json").read_bytes())
                     cast = dict(cast)
-                    for (label, queue), frames in zip(queues.items(), rows, strict=True):
+                    for (label, queue), frames in zip_strict(queues.items(), rows):
                         assert [frame["tick"] for frame in frames] == list(range(22))
                         copies = [frame["times"]["0x1f4cb"] for frame in frames]
                         # 70 Hz 显示下的每三次回扫，原版提交一帧浮字；时钟中断最多多用约 32 µs。
@@ -265,7 +272,7 @@ def main(executable, install, disc, scenario, directory):
         fields = [int(name.removeprefix("ITEM")), state["caster"], state["slot"], *state["cell"],
                   effect, saf, replay_seed(state["random_at_aim"], state["random_at_result"], state["power"], state["amounts"]),
                   len(state["targets"])]
-        for target, amount in zip(state["targets"], state["amounts"], strict=True):
+        for target, amount in zip_strict(state["targets"], state["amounts"]):
             fields.extend((target, amount))
         cases.append(" ".join(map(str, fields)))
     assert len(cases) == {"field-damage-c": 3, "field-quake-rays": 5}.get(scenario, 6)

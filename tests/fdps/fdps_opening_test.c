@@ -447,13 +447,13 @@ static bool check_first_hp_recovery(fdps_session *session) {
         return SDL_SetError("Cannot select the field herb and target the hero");
     session->field_random_state = seed;
     fdps_session_cancel_targets(session);
-    if (fdps_session_apply_field_hp_recovery(session, &amount) || session->field_random_state != seed ||
+    if (fdps_session_apply_field_item_result(session, FDPS_FIELD_CURE_HP, &amount) || session->field_random_state != seed ||
         SDL_memcmp(hero, &before, sizeof(*hero))) return SDL_SetError("Cancelling the herb changed the field state");
     if (!fdps_session_begin_field_cure(session, 2) || !fdps_session_select_target(session, cell.x, cell.y) ||
-        fdps_session_commit_field_cure(session) || !fdps_session_apply_field_hp_recovery(session, &amount) ||
+        fdps_session_commit_field_cure(session) || !fdps_session_apply_field_item_result(session, FDPS_FIELD_CURE_HP, &amount) ||
         amount != 45 || fdps_save_unit_hp(hero) != max_hp || hero->items[2].id != 180 ||
         hero->flags != before.flags || fdps_session_can_save(session, 0) ||
-        fdps_session_apply_field_hp_recovery(session, &amount) || session->field_random_state != next)
+        fdps_session_apply_field_item_result(session, FDPS_FIELD_CURE_HP, &amount) || session->field_random_state != next)
         return SDL_SetError("The field herb did not apply one capped recovery before consumption");
     fdps_session_cancel_targets(session);
     if (!fdps_session_commit_field_cure(session) || !(hero->flags & FDPS_SAVED_UNIT_ACTED) ||
@@ -487,7 +487,7 @@ static bool check_first_ai_herb(fdps_session *session) {
         return SDL_SetError("The wounded first-battle opponent did not prepare a stationary herb action");
     unsigned amount;
     session->field_random_state = UINT32_C(1608860600);
-    if (!fdps_session_apply_field_hp_recovery(session, &amount) || amount != 46 ||
+    if (!fdps_session_apply_field_item_result(session, FDPS_FIELD_CURE_HP, &amount) || amount != 46 ||
         fdps_save_unit_hp(actor) != maximum || !fdps_session_commit_field_cure(session) ||
         actor->flags != (before.flags | FDPS_SAVED_UNIT_ACTED) ||
         SDL_memcmp(&actor->cell, &before.cell, sizeof(actor->cell)) || actor->items[2].id == 180 ||
@@ -536,10 +536,10 @@ static bool check_first_round(fdps_session *session) {
         return SDL_SetError("The ally should lose 96 HP before moving with poison duration 10");
     if (!(snapshot->actors[2].flags & FDPS_SAVED_UNIT_ACTED) || !(snapshot->actors[0].flags & FDPS_SAVED_UNIT_ACTED))
         return SDL_SetError("The enemy banner should begin before clearing the action flags");
-    fdps_session_clear_field_actions(session);
+    fdps_save_clear_actions(&session->active.snapshot);
     if (!fdps_session_finish_field_status(session, 0) || !commit_first_round_moves(session, 0)) return false;
     ++snapshot->header.turn;
-    fdps_session_clear_field_actions(session);
+    fdps_save_clear_actions(&session->active.snapshot);
     if (!fdps_session_finish_field_status(session, FDPS_PLAYER_SIDE)) return false;
     /* 原版首关向东一格后待机，从第 1 回合自然进入第 2 回合时读出的格坐标。 */
     static const fdps_saved_cell expected[] = {
@@ -738,7 +738,7 @@ static bool check_first_computer_attack(fdps_session *session) {
     fdps_session_remove_field_fallen(session, fallen, 1);
     if (!finish_field_encounter(session, &exchange) || ally->flags != FDPS_SAVED_UNIT_ACTED)
         return SDL_SetError("The ally is marked after the collapse even when there is no experience");
-    fdps_session_clear_field_actions(session);
+    fdps_save_clear_actions(&session->active.snapshot);
     fdps_combat_stats weak = fdps_save_unit_combat_stats(enemy);
     const fdps_combat_stats original = weak;
     weak.attack = 1;
@@ -1314,7 +1314,7 @@ static bool match_field_item_result(fdps_disc *disc, const char *save, const cha
             !fdps_session_select_target(&session, aim.x, aim.y) || !fdps_session_field_cure(&session, &cure) ||
             cure.id != cases[i].id || cure.target != cases[i].target || cure.kind != cases[i].kind ||
             cure.missed != (cases[i].amount == 0) || fdps_session_commit_field_cure(&session) ||
-            fdps_session_apply_field_hp_recovery(&session, &amount) ||
+            fdps_session_apply_field_item_result(&session, FDPS_FIELD_CURE_HP, &amount) ||
             !fdps_session_apply_field_item_result(&session, cure.kind, &amount) || amount != cases[i].amount ||
             session.field_random_state != (boosts || cure.missed ? seed : next) ||
             fdps_session_apply_field_item_result(&session, cure.kind, &amount) || fdps_session_can_save(&session, 0)) {
@@ -2350,6 +2350,12 @@ static bool match_field_give(fdps_disc *disc, const char *save, const char *dire
         !read_reward_sample(directory, "EXCHANGE", "-ACTORS", expected, sizeof(expected)) ||
         SDL_memcmp(expected, snapshot->actors, sizeof(expected)) || !fdps_session_field_gave_item(&session)) {
         SDL_SetError("Field transfer: cancelled or completed exchange differs from DOSBox-X");
+        goto done;
+    }
+    fdps_session_cancel_route(&session);
+    if (!fdps_session_field_gave_item(&session) || fdps_session_move_field_cursor(&session, 1, 0) ||
+        fdps_session_can_save(&session, 0) || SDL_memcmp(expected, snapshot->actors, sizeof(expected))) {
+        SDL_SetError("Field transfer: committed exchange must keep its landing until the action ends");
         goto done;
     }
     if (!fdps_session_begin_field_give(&session, 0) || !fdps_session_select_target(&session, 11, 18) ||
@@ -4346,7 +4352,7 @@ static bool match_herb_presentation(fdps_disc *disc, const char *save, const cha
         !fdps_session_begin_field_route(&session) || !fdps_session_begin_field_cure(&session, 2) ||
         !fdps_session_select_target(&session, hero.x, hero.y)) goto done;
     session.field_random_state = SDL_Swap32LE(seed);
-    if (!fdps_session_apply_field_hp_recovery(&session, &amount) ||
+    if (!fdps_session_apply_field_item_result(&session, FDPS_FIELD_CURE_HP, &amount) ||
         !read_reward_sample(directory, "HEAL-APPLIED", "-ACTORS", expected, bytes)) goto done;
     if (amount != SDL_Swap32LE(number[0]) || SDL_Swap32LE(number[1]) != 39 || SDL_Swap32LE(number[2]) != 0 ||
         SDL_memcmp(snapshot->actors, expected, bytes)) {
@@ -4393,7 +4399,7 @@ static bool match_ai_herb(fdps_disc *disc, const char *save, const char *directo
     }
     unsigned amount;
     session.field_random_state = SDL_Swap32LE(seed);
-    if (!fdps_session_apply_field_hp_recovery(&session, &amount) || !fdps_session_commit_field_cure(&session) ||
+    if (!fdps_session_apply_field_item_result(&session, FDPS_FIELD_CURE_HP, &amount) || !fdps_session_commit_field_cure(&session) ||
         !read_reward_sample(directory, "AI-ITEM-0-AFTER", "-ACTORS", expected, bytes)) goto done;
     if (amount != SDL_Swap32LE(number[0]) || SDL_Swap32LE(number[1]) != 39 || SDL_Swap32LE(number[2]) != target ||
         SDL_memcmp(snapshot->actors, expected, bytes)) {
@@ -5464,7 +5470,7 @@ static bool match_event_loss_frame(fdps_session *session, fdps_opening_scene *sc
         return SDL_SetError("Original loss frame must include the restored cursor and a single drawing tick");
     const unsigned tile = FDPS_TILE_PREVIEW_SIDE;
     session->active.snapshot.header.cursor = (fdps_saved_cell){before[CURSOR_X] / tile, before[CURSOR_Y] / tile};
-    fdps_session_clear_field_actions(session);
+    fdps_save_clear_actions(&session->active.snapshot);
     const fdps_field_view field = {.mode = FDPS_FIELD_FREE, .camera_x = (int)before[CAMERA_X],
                                   .camera_y = (int)before[CAMERA_Y]};
     fdps_opening_frame_time time = {before[GAME_CLOCK], before[ACTOR_STEPS], (SDL_Swap32LE(terrain[0]) & 255u) != 0};

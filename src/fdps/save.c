@@ -65,11 +65,20 @@ static size_t manual_slot_offset(unsigned slot) {
 #define read_le_i16 fdps_read_le_i16
 #define write_le16 fdps_write_le16
 
+void fdps_save_remove_item(fdps_saved_unit *unit, unsigned slot) {
+    /* sub_25CC0 @0x25cc0 后续原始槽位前移，末槽只写空槽标志。 */
+    if (slot >= FDPS_SAVED_ITEM_SLOTS) return;
+    if (slot + 1u < FDPS_SAVED_ITEM_SLOTS)
+        SDL_memmove(&unit->items[slot], &unit->items[slot + 1],
+                    (FDPS_SAVED_ITEM_SLOTS - 1u - slot) * sizeof(unit->items[0]));
+    unit->items[FDPS_SAVED_ITEM_SLOTS - 1].flags = FDPS_SAVED_ITEM_EMPTY;
+}
+
 /* sub_25240 @0x25240 按八个槽各自的空位标志计数，允许中间有空格。 */
 unsigned fdps_save_unit_item_count(const fdps_saved_unit *unit) {
     unsigned count = 0;
     for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i)
-        if (!(unit->items[i].flags & FDPS_SAVED_ITEM_EMPTY)) ++count;
+        if (fdps_save_item_occupied(unit, i)) ++count;
     return count;
 }
 

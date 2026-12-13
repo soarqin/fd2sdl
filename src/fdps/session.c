@@ -108,10 +108,18 @@ static void release_route(fdps_session *session) {
     session->route = NULL;
 }
 
+/* 道具和地图法术可能先改写单位，再结束行动。期间不能撤销或保存半次效果。 */
+static bool effect_in_progress(const fdps_scene_route *route) {
+    return route->field_recovery_target || route->item_flow || (route->field_spell && route->field_spell->effect_started);
+}
+
+/* sub_15D00 @0x16071 转交后仍能换目标，退出菜单时必须在原定落点结束行动。 */
+static bool route_locked(const fdps_scene_route *route) {
+    return route && (route->field_gave_item || effect_in_progress(route));
+}
+
 void fdps_session_cancel_route(fdps_session *session) {
-    fdps_scene_route *route = session->route;
-    if (route && !route->field_recovery_target && !route->item_flow && !(route->field_spell && route->field_spell->effect_started))
-        release_route(session);
+    if (!route_locked(session->route)) release_route(session);
 }
 
 bool fdps_session_begin_active(fdps_session *session, const fdps_active_snapshot *snapshot) {
@@ -232,7 +240,7 @@ bool fdps_session_move_cursor(fdps_session *session, int dx, int dy) {
     const fdps_resume_detail *grid = &session->active.detail;
     const fdps_saved_cell cursor = fdps_session_cursor(session);
     int64_t x = (int64_t)cursor.x + dx, y = (int64_t)cursor.y + dy;
-    if (session->pending || fdps_session_target_count(session) ||
+    if (session->pending || fdps_session_target_count(session) || route_locked(session->route) ||
         (session->route && (session->route->field_cure_kind || session->route->field_spell)) || !grid->cells ||
         x < 0 || y < 0 || x > UINT8_MAX || y > UINT8_MAX ||
         x >= grid->width || y >= grid->height) return false;
@@ -456,7 +464,10 @@ static bool can_commit_route(const fdps_session *session) {
     const fdps_saved_cell start = route->cells[route->length - 1];
     const fdps_saved_unit *actor = &snapshot->actors[route->actor_index];
     const fdps_resume_layer *base = &scene->layers[0];
-    if (actor != fdps_session_actor_at(session, start.x, start.y) || actor->side != route->command_side ||
+    /* sub_288F0 @0x28b9c 可将队友传送到施法者刚离开的格子。施法者的存档
+     * 坐标要等 commit_route 才改变，按路线持有的槽位复核，不能在原格重新选人。 */
+    if (!actor_on_grid(actor, &scene->detail) || actor->cell.x != start.x || actor->cell.y != start.y ||
+        actor->side != route->command_side ||
         (actor->flags & FDPS_SAVED_UNIT_ACTED) || actor->action_lock ||
         !base->tiles || start.x >= base->width || start.y >= base->height) return false;
     return route->length == 1 || (route->budget != UINT_MAX && scene->has_movement_costs &&
@@ -553,17 +564,9 @@ bool fdps_session_commit_player_field_wait(fdps_session *session, bool *restored
     return commit_field_wait(session, restored_hp, chest_actor);
 }
 
-static void remove_item_slot(fdps_saved_unit *unit, unsigned slot) {
-    /* 后续原始槽位前移，末槽只写空槽标志。 */
-    if (slot + 1u < FDPS_SAVED_ITEM_SLOTS)
-        SDL_memmove(&unit->items[slot], &unit->items[slot + 1],
-                    (FDPS_SAVED_ITEM_SLOTS - 1u - slot) * sizeof(unit->items[0]));
-    unit->items[FDPS_SAVED_ITEM_SLOTS - 1].flags = FDPS_SAVED_ITEM_EMPTY;
-}
-
 static unsigned first_empty_item_slot(const fdps_saved_unit *unit) {
     unsigned slot = 0;
-    while (slot < FDPS_SAVED_ITEM_SLOTS && !(unit->items[slot].flags & FDPS_SAVED_ITEM_EMPTY)) ++slot;
+    while (fdps_save_item_occupied(unit, slot)) ++slot;
     return slot;
 }
 
@@ -714,7 +717,7 @@ bool fdps_session_field_can_give(const fdps_session *session) {
 
 bool fdps_session_begin_field_give(fdps_session *session, unsigned slot) {
     const fdps_saved_unit *actor = fdps_session_route_actor(session);
-    if (!actor || slot >= first_empty_item_slot(actor)) return SDL_SetError("Select an occupied item to give");
+    if (!actor || !fdps_save_item_occupied(actor, slot)) return SDL_SetError("Select an occupied item to give");
     uint8_t targets[FDPS_SAVE_ACTOR_CAPACITY];
     fdps_scene_route *reach = NULL;
     const unsigned count = field_give_targets(session, targets, &reach);
@@ -757,10 +760,10 @@ bool fdps_session_commit_field_give(fdps_session *session, int exchange_slot) {
     fdps_scene_route *route = session->route;
     fdps_saved_unit *actors = session->active.snapshot.actors;
     fdps_saved_unit next[2] = {actors[route->actor_index], *recipient};
-    remove_item_slot(&next[0], route->item_slot);
+    fdps_save_remove_item(&next[0], route->item_slot);
     if (full) {
         next[0].items[first_empty_item_slot(&next[0])] = (fdps_saved_item){.id = recipient->items[exchange_slot].id};
-        remove_item_slot(&next[1], (unsigned)exchange_slot);
+        fdps_save_remove_item(&next[1], (unsigned)exchange_slot);
     }
     next[1].items[first_empty_item_slot(&next[1])] = (fdps_saved_item){.id = route->item_id};
     if (!fdps_resume_refresh_combat_stats_batch(session->disc, next, full ? 2 : 1)) return false;
@@ -788,10 +791,10 @@ bool fdps_session_discard_field_item(fdps_session *session, int slot) {
     if (!fdps_session_can_commit_wait(session) || !session->route->original_field)
         return SDL_SetError("Select a field unit and landing cell");
     fdps_saved_unit *actor = &session->active.snapshot.actors[session->route->actor_index];
-    if (slot < -1 || slot >= (int)first_empty_item_slot(actor))
+    if (slot != -1 && !fdps_save_item_occupied(actor, (unsigned)slot))
         return SDL_SetError("Invalid field discard slot %d", slot);
     fdps_saved_unit next = *actor;
-    if (slot >= 0) remove_item_slot(&next, (unsigned)slot);
+    if (slot >= 0) fdps_save_remove_item(&next, (unsigned)slot);
     if (!fdps_resume_refresh_combat_stats(session->disc, &next)) return false;
     *actor = next;
     return true;
@@ -824,11 +827,10 @@ static uint8_t field_item_targets(const fdps_session *session, const fdps_scene_
 bool fdps_session_begin_field_cure(fdps_session *session, unsigned slot) {
     const fdps_saved_unit *actor = fdps_session_route_actor(session);
     if (!actor || !fdps_session_can_commit_wait(session) || !session->route->original_field ||
-        slot >= FDPS_SAVED_ITEM_SLOTS || (actor->items[slot].flags & FDPS_SAVED_ITEM_EMPTY))
+        !fdps_save_item_occupied(actor, slot))
         return SDL_SetError("Select an occupied item slot and valid landing cell");
-    fdps_item_parameters rows[FDPS_SAVED_ITEM_SLOTS];
-    if (!fdps_resume_read_items(session->disc, actor, rows)) return false;
-    const fdps_item_parameters item = rows[slot];
+    fdps_item_parameters item;
+    if (!fdps_resume_read_item(session->disc, actor->items[slot].id, &item)) return false;
     const bool reusable = item.effect == FDPS_FIELD_REUSABLE_HP;
     const bool recovery = item.effect == FDPS_FIELD_CURE_HP || item.effect == FDPS_FIELD_CURE_MP || reusable;
     const bool no_effect = fdps_field_item_without_effect(item.effect);
@@ -1048,7 +1050,7 @@ static bool apply_field_stat_item(fdps_session *session, const fdps_field_cure *
     fdps_saved_unit *actors = session->active.snapshot.actors;
     fdps_saved_unit *caster = &actors[session->route->actor_index], *target = &actors[cure->target];
     fdps_saved_unit next = *target;
-    if (caster == target) remove_item_slot(&next, cure->slot);
+    if (caster == target) fdps_save_remove_item(&next, cure->slot);
     const fdps_field_cure_kind kind = cure->kind;
     if (kind == FDPS_FIELD_BOOST_MAX_HP || kind == FDPS_FIELD_BOOST_MAX_MP) {
         *amount = 15;
@@ -1066,7 +1068,7 @@ static bool apply_field_stat_item(fdps_session *session, const fdps_field_cure *
         if (!fdps_resume_refresh_combat_stats(session->disc, &next)) return false;
         *amount = 7;
     }
-    if (caster != target) remove_item_slot(caster, cure->slot);
+    if (caster != target) fdps_save_remove_item(caster, cure->slot);
     *target = next;
     return true;
 }
@@ -1123,7 +1125,7 @@ bool fdps_session_settle_damage_item(fdps_session *session) {
     const bool consume = node && !strcmp(node->op, "consume");
     if (consume) node = fd2_static_flow_at(route->item_flow, fd2_static_flow_edge(route->item_flow, node, FD2_FLOW_NEXT));
     if (!node || strcmp(node->op, "resolve_fallen")) return false;
-    if (consume) remove_item_slot(&session->active.snapshot.actors[route->actor_index], action.slot);
+    if (consume) fdps_save_remove_item(&session->active.snapshot.actors[route->actor_index], action.slot);
     route->item_pc = fd2_static_flow_edge(route->item_flow, node, FD2_FLOW_NEXT);
     return true;
 }
@@ -1174,13 +1176,9 @@ bool fdps_session_apply_field_item_result(fdps_session *session, fdps_field_cure
         else fdps_save_set_unit_hp(unit, result);
     }
     /* 0x26a4c 先压紧 MP 道具槽，再进入浮字；HP 道具在浮字返回后扣除。 */
-    if (mp) remove_item_slot(&session->active.snapshot.actors[session->route->actor_index], cure.slot);
+    if (mp) fdps_save_remove_item(&session->active.snapshot.actors[session->route->actor_index], cure.slot);
     session->route->field_recovery_target = (uint8_t)(cure.target + 1u);
     return true;
-}
-
-bool fdps_session_apply_field_hp_recovery(fdps_session *session, unsigned *amount) {
-    return fdps_session_apply_field_item_result(session, FDPS_FIELD_CURE_HP, amount);
 }
 
 /* sub_262A0 @0x262a0 清除指定状态，sub_25CC0 @0x25cc0 在演出结束后压紧库存。 */
@@ -1217,7 +1215,7 @@ bool fdps_session_commit_field_cure(fdps_session *session) {
     if (cure.kind == FDPS_FIELD_CURE_POISON) actors[cure.target].poison_turns = 0;
     else if (cure.kind == FDPS_FIELD_CURE_LOCK) actors[cure.target].action_lock = 0;
     if (cure.kind != FDPS_FIELD_CURE_MP && cure.kind != FDPS_FIELD_REUSABLE_HP && !boost && !story)
-        remove_item_slot(&actors[session->route->actor_index], cure.slot);
+        fdps_save_remove_item(&actors[session->route->actor_index], cure.slot);
     /* sub_252B0 @0x252b0 成功使用后直接返回，玩家的自由光标停在选中的目标格。 */
     const bool player = session->route->command_side == FDPS_PLAYER_SIDE;
     commit_field_item_route(session);
@@ -1236,8 +1234,7 @@ static uint32_t spell_damage_base(const fdps_resume_state *scene, int32_t power,
 }
 
 void fdps_session_cancel_targets(fdps_session *session) {
-    if (!session->route || session->route->field_recovery_target || session->route->item_flow ||
-        (session->route->field_spell && session->route->field_spell->effect_started)) return;
+    if (!session->route || effect_in_progress(session->route)) return;
     session->route->target_count = 0;
     SDL_free(session->route->field_spell);
     session->route->field_spell = NULL;
@@ -1911,7 +1908,7 @@ static bool give_victory_item(fdps_saved_unit *unit, unsigned item) {
 static bool remove_victory_item(fdps_saved_unit *unit, unsigned item) {
     unsigned slot = find_item_slot(unit, item);
     if (slot == FDPS_SAVED_ITEM_SLOTS) return SDL_SetError("Victory item missing");
-    remove_item_slot(unit, slot);
+    fdps_save_remove_item(unit, slot);
     return true;
 }
 
@@ -1984,7 +1981,7 @@ bool fdps_session_apply_story_item(fdps_session *session) {
         } else if (!strcmp(node->op, "raise_max_hp")) {
             fdps_save_set_unit_max_hp(&next, (uint16_t)(fdps_save_unit_max_hp(&next) + args[0]));
         } else if (!strcmp(node->op, "consume")) {
-            remove_item_slot(&next, choice.slot);
+            fdps_save_remove_item(&next, choice.slot);
         } else if (!strcmp(node->op, "remove_item")) {
             if (!remove_victory_item(&next, (unsigned)args[0])) return false;
         } else if (!strcmp(node->op, "give_item")) {
@@ -2424,7 +2421,7 @@ static bool advance_field_landing(fdps_session *session, fdps_field_event_action
             if (slot == FDPS_SAVED_ITEM_SLOTS)
                 return SDL_SetError("Landing event %d lost item %u", (int)action->code, (unsigned)step->a);
             fdps_saved_unit next = *actor;
-            remove_item_slot(&next, slot);
+            fdps_save_remove_item(&next, slot);
             if (step->op == LANDING_EXCHANGE) {
                 next.items[first_empty_item_slot(&next)] = (fdps_saved_item){.id = step->b};
                 if (!fdps_resume_refresh_combat_stats(session->disc, &next)) return false;
@@ -2968,10 +2965,6 @@ bool fdps_session_finish_field_status(fdps_session *session, uint8_t side) {
     return true;
 }
 
-void fdps_session_clear_field_actions(fdps_session *session) {
-    fdps_save_clear_actions(&session->active.snapshot);
-}
-
 /* sub_119E0 @0x119e0 先找远程路线中最后可达格，再按距离、轴差和行列次序选落点。 */
 static bool approach_field_cell(const fdps_resume_state *scene, const fdps_saved_unit *actor,
                                 fdps_scene_route *route, fdps_saved_cell goal) {
@@ -3220,7 +3213,7 @@ bool fdps_session_begin_field_spell(fdps_session *session, unsigned id, fdps_spe
     route->attack_weapon = (fdps_weapon_range){.maximum = (uint8_t)aim};
     for (unsigned i = 0; spell.range && i < scene->snapshot.header.actor_count; ++i) {
         const fdps_saved_unit *target = &scene->snapshot.actors[i];
-        const fdps_saved_cell cell = i == route->actor_index ? route->target : target->cell;
+        const fdps_saved_cell cell = target_position(session, i);
         if (actor_on_grid(target, &scene->detail) && table_side_matches(spell.side_mode, target->side) &&
             in_attack_range(route->attack_weapon, route->attack_reach, route->target, cell))
             route->targets[route->target_count++] = (uint8_t)i;
@@ -3241,7 +3234,7 @@ static bool teleport_destination(const fdps_session *session, fdps_saved_cell ce
     if (!cell_in_base_map(scene, cell) || !scene->has_movement_costs) return false;
     for (unsigned i = 0; i < scene->snapshot.header.actor_count; ++i) {
         const fdps_saved_unit *unit = &scene->snapshot.actors[i];
-        const fdps_saved_cell occupied = i == route->actor_index ? route->target : unit->cell;
+        const fdps_saved_cell occupied = target_position(session, i);
         if (!(unit->flags & FDPS_SAVED_UNIT_ABSENT) && occupied.x == cell.x && occupied.y == cell.y) return false;
     }
     const fdps_saved_unit *target = &scene->snapshot.actors[route->field_spell->choice.targets[0]];
@@ -3276,7 +3269,7 @@ bool fdps_session_select_field_spell(fdps_session *session, fdps_saved_cell cent
     if (!build_target_reach(scene, center, spell.area, &area)) return false;
     for (unsigned i = 0; i < scene->snapshot.header.actor_count; ++i) {
         const fdps_saved_unit *unit = &scene->snapshot.actors[i];
-        const fdps_saved_cell cell = i == route->actor_index ? route->target : unit->cell;
+        const fdps_saved_cell cell = target_position(session, i);
         if (actor_on_grid(unit, &scene->detail) && table_side_matches(spell.side_mode, unit->side) &&
             reachable_cell(area, cell))
             cast->choice.targets[cast->choice.count++] = (uint8_t)i;
@@ -4152,24 +4145,18 @@ fdps_village_trade_result fdps_session_village_trade(const fdps_disc *disc, fdps
                                                      unsigned member, unsigned selection, bool sell,
                                                      bool trade_in, bool commit, int *price) {
     if (!price || member >= party->header.roster_count || member >= FDPS_SAVE_ROSTER_CAPACITY ||
-        selection >= (sell ? FDPS_SAVED_ITEM_SLOTS : FDPS_ITEM_COUNT) || (sell && trade_in)) {
+        selection >= FDPS_ITEM_COUNT || (sell && trade_in)) {
         SDL_SetError("Invalid village trade selection");
         return FDPS_VILLAGE_TRADE_ERROR;
     }
     fdps_saved_unit *unit = &party->roster[member];
-    const unsigned space = first_empty_item_slot(unit);
-    if (sell && selection >= space) {
+    if (sell && !fdps_save_item_occupied(unit, selection)) {
         SDL_SetError("Cannot sell an empty item slot");
         return FDPS_VILLAGE_TRADE_ERROR;
     }
-    fdps_saved_unit held = *unit;
-    if (!sell) {
-        for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i) held.items[i].flags = FDPS_SAVED_ITEM_EMPTY;
-        held.items[0] = (fdps_saved_item){.id = (uint8_t)selection};
-    }
-    fdps_item_parameters items[FDPS_SAVED_ITEM_SLOTS];
-    if (!fdps_resume_read_items(disc, &held, items)) return FDPS_VILLAGE_TRADE_ERROR;
-    const fdps_item_parameters item = items[sell ? selection : 0];
+    const unsigned id = sell ? unit->items[selection].id : selection;
+    fdps_item_parameters item;
+    if (!fdps_resume_read_item(disc, id, &item)) return FDPS_VILLAGE_TRADE_ERROR;
     fdps_village_equipment equipment = {.replace_slot = FDPS_SAVED_ITEM_SLOTS};
     if (!sell && !fdps_resume_village_equipment(disc, unit, &item, &equipment))
         return FDPS_VILLAGE_TRADE_ERROR;
@@ -4179,18 +4166,18 @@ fdps_village_trade_result fdps_session_village_trade(const fdps_disc *disc, fdps
     }
     *price = sell ? item.price * 3 / 4 : (int)item.price - (trade_in ? equipment.old_price * 3 / 4 : 0);
     const uint32_t funds = fdps_session_village_funds(party);
-    if (!sell && !trade_in && space == FDPS_SAVED_ITEM_SLOTS) return FDPS_VILLAGE_TRADE_FULL;
+    if (!sell && !trade_in && first_empty_item_slot(unit) == FDPS_SAVED_ITEM_SLOTS) return FDPS_VILLAGE_TRADE_FULL;
     if (!sell && *price > 0 && ((uint32_t)*price > funds || funds > INT32_MAX)) return FDPS_VILLAGE_TRADE_FUNDS;
     if (!commit) return FDPS_VILLAGE_TRADE_READY;
 
     fdps_saved_unit next = *unit;
     if (sell) {
-        remove_item_slot(&next, selection);
+        fdps_save_remove_item(&next, selection);
     } else {
         /* sub_26070 @0x26070 清除同类装备的标志，再设置新物品的装备位。 */
-        for (unsigned i = 0; i < space; ++i)
+        for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i)
             if (equipment.replace_mask & (1u << i)) next.items[i].flags = 0;
-        if (trade_in) remove_item_slot(&next, equipment.replace_slot);
+        if (trade_in) fdps_save_remove_item(&next, equipment.replace_slot);
         next.items[first_empty_item_slot(&next)] =
             (fdps_saved_item){.flags = equipment.eligible ? FDPS_SAVED_ITEM_EQUIPPED : 0, .id = (uint8_t)selection};
     }
@@ -4211,7 +4198,7 @@ fdps_village_trade_result fdps_session_village_transfer(const fdps_disc *disc, f
                                                         unsigned sender, unsigned slot, unsigned recipient) {
     const unsigned count = party->header.roster_count;
     if (count > FDPS_SAVE_ROSTER_CAPACITY || sender >= count || recipient >= count ||
-        slot >= first_empty_item_slot(&party->roster[sender])) {
+        !fdps_save_item_occupied(&party->roster[sender], slot)) {
         SDL_SetError("Invalid village transfer selection");
         return FDPS_VILLAGE_TRADE_ERROR;
     }
@@ -4220,9 +4207,9 @@ fdps_village_trade_result fdps_session_village_transfer(const fdps_disc *disc, f
     if (space == FDPS_SAVED_ITEM_SLOTS) return FDPS_VILLAGE_TRADE_FULL;
     fdps_saved_unit next = *source;
     const fdps_saved_item item = {.id = source->items[slot].id};
-    remove_item_slot(&next, slot);
+    fdps_save_remove_item(&next, slot);
     if (!fdps_resume_refresh_combat_stats(disc, &next)) return FDPS_VILLAGE_TRADE_ERROR;
-    if (source == target) next.items[space - 1] = item;
+    if (source == target) next.items[first_empty_item_slot(&next)] = item;
     else target->items[space] = item;
     *source = next;
     return FDPS_VILLAGE_TRADE_READY;
@@ -4266,7 +4253,7 @@ bool fdps_session_replace_field_loot(fdps_session *session, unsigned actor, unsi
         return SDL_SetError("Field loot replacement needs a present player with a full inventory");
     fdps_saved_unit next = *unit;
     const bool dropped_equipped = (next.items[slot].flags & FDPS_SAVED_ITEM_EQUIPPED) != 0;
-    remove_item_slot(&next, slot);
+    fdps_save_remove_item(&next, slot);
     next.items[FDPS_SAVED_ITEM_SLOTS - 1] = (fdps_saved_item){.id = (uint8_t)item};
     if (dropped_equipped && !fdps_resume_refresh_combat_stats(session->disc, &next)) return false;
     *unit = next;
@@ -4284,7 +4271,7 @@ bool fdps_session_commit_field_chest(fdps_session *session, unsigned actor, int 
     if (chest.full) {
         const unsigned replaced = unit->items[exchange_slot].id;
         /* 原版只压缩背包并写入新物品，保留队员已缓存的战斗属性。 */
-        remove_item_slot(unit, (unsigned)exchange_slot);
+        fdps_save_remove_item(unit, (unsigned)exchange_slot);
         unit->items[FDPS_SAVED_ITEM_SLOTS - 1] = (fdps_saved_item){.id = (uint8_t)chest.value};
         fdps_write_le16(active->snapshot.stage_metadata + 84u + 3u * chest.index, (uint16_t)replaced);
         return true;
@@ -4317,7 +4304,7 @@ bool fdps_session_toggle_field_setting(fdps_session *session, unsigned choice, u
 }
 
 bool fdps_session_can_save(const fdps_session *session, unsigned entry) {
-    if (session->pending || session->field_attack_actor || (session->route && session->route->field_recovery_target) ||
+    if (session->pending || session->field_attack_actor || route_locked(session->route) ||
         entry > FDPS_SAVE_MANUAL_SLOTS) return false;
     return entry ? session->loaded_slot != 0 : session->active.detail.cells && !fdps_session_has_acted_unit(session);
 }

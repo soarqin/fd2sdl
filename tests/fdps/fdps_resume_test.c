@@ -712,6 +712,84 @@ static int check_scene_targets(void) {
     return 0;
 }
 
+/* 21 号法术可把队友送回施法者刚离开的格子。行动者不能由重叠时的槽序决定。 */
+static int check_moving_teleport(void) {
+    fdps_disc disc = {0};
+    fdps_session session = {.disc = &disc};
+    CHECK(fdps_disc_init(&disc, "target-install", "cd1", "cd2") == 0);
+    CHECK(fdps_session_begin_load(&session, "targets.sav", 0));
+    CHECK(fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK);
+    fdps_active_snapshot *snapshot = &session.active.snapshot;
+    snapshot->header.actor_count = 2;
+    const fdps_saved_cell origin = {0, 0}, landing = {1, 0}, ally = {2, 0};
+    const fdps_spell_parameters teleport = {.range = 1, .hit_chance = 100, .mp_cost = 50, .side_mode = 1};
+    for (unsigned i = 0; i < 2; ++i) {
+        fdps_saved_unit *caster = &snapshot->actors[i], *target = &snapshot->actors[1 - i];
+        snapshot->header.cursor = origin;
+        *caster = (fdps_saved_unit){.cell = origin, .side = FDPS_PLAYER_SIDE, .character_id = 3, .movement_points = 3};
+        *target = (fdps_saved_unit){.cell = ally, .side = FDPS_PLAYER_SIDE};
+        caster->learned_spells[21 / 8] = 1u << (21 % 8);
+        fdps_save_set_unit_mp(caster, 60);
+        fdps_save_set_unit_hp(caster, 20);
+        fdps_save_set_unit_hp(target, 20);
+        CHECK(fdps_session_begin_field_route(&session) && fdps_session_move_field_cursor(&session, 1, 0));
+        CHECK(fdps_session_begin_field_spell(&session, 21, teleport));
+        CHECK(fdps_session_select_field_spell(&session, ally));
+        CHECK(!fdps_session_select_field_spell(&session, landing));
+        CHECK(fdps_session_select_field_spell(&session, origin));
+        uint16_t mp;
+        CHECK(fdps_session_charge_field_spell(&session, &mp) && mp == 10);
+        fdps_map_spell_result results[FDPS_SAVE_ACTOR_CAPACITY];
+        CHECK(fdps_session_resolve_map_spell(&session, results) && results[0].kind == FDPS_MAP_SPELL_MOVE);
+        CHECK(fdps_session_route_actor(&session) == caster);
+        CHECK(!fdps_session_can_save(&session, 0));
+        fdps_session_cancel_targets(&session);
+        fdps_session_cancel_route(&session);
+        CHECK(fdps_session_resolve_map_spell(&session, results) && results[0].kind == FDPS_MAP_SPELL_REPEAT);
+        CHECK(fdps_session_resolve_map_spell(&session, results) && !fdps_session_map_spell_pending(&session));
+        CHECK(fdps_session_commit_field_spell(&session));
+        fdps_session_finish_field_attack(&session);
+        CHECK(fdps_session_actor_at(&session, 0, 0) == target && fdps_session_actor_at(&session, 1, 0) == caster);
+        CHECK(fdps_save_unit_mp(caster) == 10 && caster->flags == FDPS_SAVED_UNIT_ACTED && !target->flags);
+    }
+    fdps_session_close(&session);
+    fdps_disc_close(&disc);
+    return 0;
+}
+
+static int check_sparse_inventory(void) {
+    fdps_disc disc = {0};
+    CHECK(fdps_disc_init(&disc, "target-install", "cd1", "cd2") == 0);
+    fdps_active_snapshot party = {.header = {.roster_count = 2}};
+    fdps_saved_unit *sender = &party.roster[0], *recipient = &party.roster[1];
+    for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i)
+        sender->items[i] = recipient->items[i] = (fdps_saved_item){FDPS_SAVED_ITEM_EMPTY, 255};
+    sender->items[2] = (fdps_saved_item){FDPS_SAVED_ITEM_EQUIPPED, 1};
+    sender->items[4] = (fdps_saved_item){0, 7};
+    sender->items[7] = (fdps_saved_item){0, 4};
+    fdps_item_parameters items[FDPS_SAVED_ITEM_SLOTS];
+    CHECK(fdps_resume_read_items(&disc, sender, items));
+    CHECK(!items[0].type && items[2].attack == 22 && items[4].attack == -153);
+    const fdps_active_snapshot before = party;
+    bool equipped;
+    CHECK(!fdps_resume_equip_item(&disc, sender, 7, &equipped) && !equipped);
+    int price;
+    CHECK(fdps_session_village_trade(&disc, &party, 0, 1, true, false, true, &price) == FDPS_VILLAGE_TRADE_ERROR);
+    CHECK(fdps_session_village_transfer(&disc, &party, 0, 0, 1) == FDPS_VILLAGE_TRADE_ERROR);
+    CHECK(!memcmp(&before, &party, sizeof(party)));
+    CHECK(fdps_session_village_trade(&disc, &party, 0, 7, false, false, true, &price) == FDPS_VILLAGE_TRADE_READY);
+    CHECK(sender->items[0].id == 7 && sender->items[0].flags == FDPS_SAVED_ITEM_EQUIPPED && !sender->items[2].flags);
+    party = before;
+    CHECK(fdps_session_village_trade(&disc, &party, 0, 7, true, false, true, &price) == FDPS_VILLAGE_TRADE_READY);
+    CHECK(sender->items[7].flags == FDPS_SAVED_ITEM_EMPTY && sender->items[7].id == 4);
+    CHECK(fdps_session_village_transfer(&disc, &party, 0, 2, 1) == FDPS_VILLAGE_TRADE_READY);
+    CHECK(recipient->items[0].id == 1 && !recipient->items[0].flags && sender->items[3].id == 7);
+    CHECK(fdps_session_village_transfer(&disc, &party, 0, 3, 0) == FDPS_VILLAGE_TRADE_READY);
+    CHECK(fdps_save_unit_item_count(sender) == 1 && sender->items[0].id == 7 && !sender->items[0].flags);
+    fdps_disc_close(&disc);
+    return 0;
+}
+
 static int check_funds_effect(void) {
     fdps_disc disc = {0};
     fdps_session session = {.disc = &disc};
@@ -1256,7 +1334,8 @@ int main(int argc, char **argv) {
     fdps_disc_close(&disc);
     if (check_manual() != 0) return 1;
     if (check_pending() != 0 || check_session() != 0 || check_route_bounds() != 0 || check_weighted_route() != 0) return 1;
-    if (check_route_occupancy() != 0 || check_scene_targets() != 0 || check_funds_effect() != 0) return 1;
+    if (check_route_occupancy() != 0 || check_scene_targets() != 0 || check_moving_teleport() != 0 ||
+        check_sparse_inventory() != 0 || check_funds_effect() != 0) return 1;
     if (check_active_write() != 0) return 1;
     if (check_manual_write() != 0) return 1;
     if (check_field_mp_recovery() != 0) return 1;

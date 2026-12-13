@@ -120,6 +120,10 @@ bool fdps_save_load_active(const char *path, fdps_active_snapshot *snapshot);
 bool fdps_save_validate_active(const fdps_active_snapshot *snapshot);
 void fdps_save_clear_actions(fdps_active_snapshot *snapshot);
 
+static inline bool fdps_save_item_occupied(const fdps_saved_unit *unit, unsigned slot) {
+    return slot < FDPS_SAVED_ITEM_SLOTS && !(unit->items[slot].flags & FDPS_SAVED_ITEM_EMPTY);
+}
+void fdps_save_remove_item(fdps_saved_unit *unit, unsigned slot);
 unsigned fdps_save_unit_item_count(const fdps_saved_unit *unit);
 fdps_base_stats fdps_save_unit_base_stats(const fdps_saved_unit *unit);
 void fdps_save_set_unit_base_stats(fdps_saved_unit *unit, fdps_base_stats stats);

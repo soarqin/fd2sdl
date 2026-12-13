@@ -177,6 +177,20 @@ static fdps_item_parameters item_parameters(const uint8_t row[ITEM_BYTES]) {
                                   .side_mode = row[21]};
 }
 
+bool fdps_resume_read_item(const fdps_disc *disc, unsigned id, fdps_item_parameters *item) {
+    fdps_vfs index = {0};
+    SDL_IOStream *file = open_misc(disc, &index);
+    if (!file) return false;
+    const fdps_vfs_entry *table = item_table(&index, true);
+    uint8_t row[ITEM_BYTES];
+    const bool ok = table && read_item(file, table, id, row);
+    if (ok) *item = item_parameters(row);
+    else if (table) SDL_SetError("Cannot read item %u", id);
+    fdps_vfs_close(&index);
+    SDL_CloseIO(file);
+    return ok;
+}
+
 bool fdps_resume_read_items(const fdps_disc *disc, const fdps_saved_unit *unit,
                             fdps_item_parameters parameters[FDPS_SAVED_ITEM_SLOTS]) {
     fdps_vfs index = {0};
@@ -187,7 +201,7 @@ bool fdps_resume_read_items(const fdps_disc *disc, const fdps_saved_unit *unit,
     bool ok = table != NULL;
     for (size_t i = 0; ok && i < SDL_arraysize(unit->items); ++i) {
         const fdps_saved_item *item = &unit->items[i];
-        if (item->flags & FDPS_SAVED_ITEM_EMPTY) break;
+        if (item->flags & FDPS_SAVED_ITEM_EMPTY) continue;
         uint8_t row[ITEM_BYTES];
         ok = read_item(file, table, item->id, row);
         if (ok) next[i] = item_parameters(row);
@@ -318,7 +332,7 @@ static bool inspect_equipment(SDL_IOStream *file, const fdps_vfs *index, const f
         preview->eligible = true;
         preview->stats = (fdps_combat_stats){base.attack + item->attack, base.defense + item->defense,
                                              base.accuracy + item->accuracy, base.accuracy + item->evasion};
-        const bool weapon = item->type <= WEAPON_TYPE_MAX;
+        const bool weapon = weapon_category(item->type);
         for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i) {
             const fdps_saved_item held = unit->items[i];
             if (!(held.flags & FDPS_SAVED_ITEM_EQUIPPED)) continue;
@@ -328,7 +342,7 @@ static bool inspect_equipment(SDL_IOStream *file, const fdps_vfs *index, const f
                 break;
             }
             const fdps_item_parameters equipped = item_parameters(row);
-            if ((equipped.type <= 21) != weapon) {
+            if (weapon_category(equipped.type) != weapon) {
                 preview->stats.attack += equipped.attack;
                 preview->stats.defense += equipped.defense;
                 preview->stats.accuracy += equipped.accuracy;
@@ -348,8 +362,10 @@ static bool inspect_equipment(SDL_IOStream *file, const fdps_vfs *index, const f
 /* sub_33570 @0x33570 只为类别 1–39 的商品计算试装属性与折价槽。 */
 bool fdps_resume_village_equipment(const fdps_disc *disc, const fdps_saved_unit *unit,
                                    const fdps_item_parameters *item, fdps_village_equipment *preview) {
-    *preview = (fdps_village_equipment){.replace_slot = FDPS_SAVED_ITEM_SLOTS};
-    if (!item->type || item->type > 39) return true;
+    if (!item->type || item->type > 39) {
+        *preview = (fdps_village_equipment){.replace_slot = FDPS_SAVED_ITEM_SLOTS};
+        return true;
+    }
     fdps_vfs index = {0};
     SDL_IOStream *file = open_misc(disc, &index);
     if (!file) return false;
@@ -362,7 +378,7 @@ bool fdps_resume_village_equipment(const fdps_disc *disc, const fdps_saved_unit 
 /* sub_25DA0 @0x25da0 在清单内换装。同类旧槽的整字节置零，所选槽写 0x40。 */
 bool fdps_resume_equip_item(const fdps_disc *disc, fdps_saved_unit *unit, unsigned slot, bool *equipped) {
     *equipped = false;
-    if (slot >= FDPS_SAVED_ITEM_SLOTS || (unit->items[slot].flags & FDPS_SAVED_ITEM_EMPTY))
+    if (!fdps_save_item_occupied(unit, slot))
         return SDL_SetError("Equipment needs an occupied inventory slot");
     fdps_vfs index = {0};
     SDL_IOStream *file = open_misc(disc, &index);
@@ -370,7 +386,9 @@ bool fdps_resume_equip_item(const fdps_disc *disc, fdps_saved_unit *unit, unsign
     const fdps_vfs_entry *table = item_table(&index, true);
     uint8_t row[ITEM_BYTES];
     bool ok = table && read_item(file, table, unit->items[slot].id, row);
-    if (ok) {
+    if (ok && weapon_category(row[0]) && !valid_weapon_range(row)) {
+        ok = SDL_SetError("Invalid range on weapon %u", (unsigned)unit->items[slot].id);
+    } else if (ok) {
         fdps_village_equipment preview;
         const fdps_item_parameters item = item_parameters(row);
         ok = inspect_equipment(file, &index, table, unit, &item, &preview);
@@ -605,11 +623,7 @@ bool fdps_resume_project_church_rank(const fdps_disc *disc, const fdps_saved_uni
               read_at(file, (uint64_t)entry->offset + character * sizeof(ranks), ranks, sizeof(ranks));
     if (!ok) SDL_SetError("Missing or invalid RANKUP.DAT in MISC.VFS");
     if (ok) {
-        if (slot && ranks[0][0] != ranks[slot][0]) {
-            memmove(&next.items[item_slot], &next.items[item_slot + 1],
-                    (FDPS_SAVED_ITEM_SLOTS - item_slot - 1) * sizeof(next.items[0]));
-            next.items[FDPS_SAVED_ITEM_SLOTS - 1].flags = FDPS_SAVED_ITEM_EMPTY;
-        }
+        if (slot && ranks[0][0] != ranks[slot][0]) fdps_save_remove_item(&next, item_slot);
         ok = read_growth_row(file, &index, ranks[slot][0], growth) &&
              project_promotion_unit(&next, ranks[slot], growth, file, item_table(&index, false));
     }

@@ -13,20 +13,19 @@ target_link_libraries(fdps_input_test PRIVATE fdps_media)
 add_test(NAME fdps_input COMMAND fdps_input_test)
 set_tests_properties(fdps_input PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy" TIMEOUT 15)
 
-add_executable(fdps_render_reset_test tests/fdps/render_reset_test.c)
 if(MSVC AND FDPSSDL_TEST_ORIGINAL)
     add_executable(fdps_tavern_clock_test tests/fdps/tavern_clock.c)
     target_link_libraries(fdps_tavern_clock_test PRIVATE fdps_app)
 endif()
-target_include_directories(fdps_render_reset_test PRIVATE "${fdps_data_dir}")
-target_link_libraries(fdps_render_reset_test PRIVATE fdps_app)
-add_test(NAME fdps_render_reset COMMAND fdps_render_reset_test)
+add_executable(fdps_launcher_test tests/fdps/launcher_test.c)
+target_include_directories(fdps_launcher_test PRIVATE "${fdps_data_dir}")
+target_link_libraries(fdps_launcher_test PRIVATE fdps_app)
+foreach(case IN ITEMS render_reset terrain_timing inventory_menu)
+    add_test(NAME fdps_${case} COMMAND fdps_launcher_test ${case})
+endforeach()
 set_tests_properties(fdps_render_reset PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy" TIMEOUT 15)
-
-add_executable(fdps_terrain_timing_test tests/fdps/terrain_timing_test.c)
-target_include_directories(fdps_terrain_timing_test PRIVATE "${fdps_data_dir}")
-target_link_libraries(fdps_terrain_timing_test PRIVATE fdps_app)
-add_test(NAME fdps_terrain_timing COMMAND fdps_terrain_timing_test)
+# Use a known non-save file so both tavern commands exercise the read failure.
+set_tests_properties(fdps_inventory_menu PROPERTIES ENVIRONMENT "FDPSSDL_SAVE_PATH=$<TARGET_FILE:fdps_launcher_test>")
 
 target_link_libraries(fdps_disc_test PRIVATE fdps_wav)
 add_test(NAME fdps_disc COMMAND ${Python3_EXECUTABLE} -B

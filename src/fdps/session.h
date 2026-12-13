@@ -286,7 +286,6 @@ bool fdps_session_answer_field_landing(fdps_field_event_action *action, bool ref
 bool fdps_session_commit_field_march(fdps_session *session, fdps_field_event_action *arrival);
 bool fdps_session_commit_field_ai_wait(fdps_session *session, fdps_field_event_action *arrival);
 bool fdps_session_finish_field_status(fdps_session *session, uint8_t side);
-void fdps_session_clear_field_actions(fdps_session *session);
 bool fdps_session_field_can_give(const fdps_session *session);
 bool fdps_session_begin_field_give(fdps_session *session, unsigned slot);
 const fdps_saved_unit *fdps_session_field_give_recipient(const fdps_session *session, bool *full);
@@ -302,7 +301,6 @@ bool fdps_session_next_field_effect(fdps_session *session, fdps_field_effect_ste
 bool fdps_session_field_cure(const fdps_session *session, fdps_field_cure *cure);
 bool fdps_session_face_field_item_ray(fdps_session *session);
 /* 闪白结束时写入 HP 或 MP，返回浮字显示的未截顶数值。MP 道具在浮字前扣除。 */
-bool fdps_session_apply_field_hp_recovery(fdps_session *session, unsigned *amount);
 bool fdps_session_apply_field_item_result(fdps_session *session, fdps_field_cure_kind kind, unsigned *amount);
 bool fdps_session_apply_reusable_hp(fdps_session *session, unsigned amounts[FDPS_SAVE_ACTOR_CAPACITY]);
 bool fdps_session_begin_damage_item(fdps_session *session, unsigned *saf);

@@ -94,6 +94,7 @@ typedef struct {
     uint8_t type, effect, range, ai_side_mode, area, side_mode;
 } fdps_item_parameters;
 /* sub_252B0 @0x252b0 和 sub_13040 @0x13040 按持有的物品编号读表。 */
+bool fdps_resume_read_item(const fdps_disc *disc, unsigned id, fdps_item_parameters *item);
 bool fdps_resume_read_items(const fdps_disc *disc, const fdps_saved_unit *unit,
                             fdps_item_parameters parameters[FDPS_SAVED_ITEM_SLOTS]);
 enum { FDPS_SHOP_ITEM, FDPS_SHOP_WEAPON, FDPS_SHOP_HIDDEN, FDPS_SHOP_COUNT,

@@ -442,7 +442,7 @@ typedef struct {
     fdps_field_event walk_event;
     const fdps_saved_unit *panel_actor;
     fdps_item_parameters inventory[FDPS_SAVED_ITEM_SLOTS];
-    unsigned item_slot, item_count;
+    unsigned item_slot;
     fdps_spell_parameters spells[FDPS_SAVE_SPELL_COUNT];
     uint8_t spell_ids[FDPS_SAVE_SPELL_COUNT];
     unsigned spell_slot, spell_first, spell_count;
@@ -4116,9 +4116,7 @@ static void queue_field_arrival(setup *ui, const fdps_saved_unit *mover) {
 }
 
 static const fdps_saved_unit *route_mover(const fdps_session *session) {
-    const fdps_saved_cell *cells;
-    const size_t length = fdps_session_route_cells(session, &cells);
-    return length > 1 ? fdps_session_actor_at(session, cells[length - 1].x, cells[length - 1].y) : NULL;
+    return fdps_session_route_cells(session, NULL) > 1 ? fdps_session_route_actor(session) : NULL;
 }
 
 static bool confirm_field_attack(setup *ui) {
@@ -4237,7 +4235,7 @@ static bool restore_field_after_defeat(setup *ui) {
         const fdps_saved_cell cursor = {(uint8_t)(field->frame.cursor_x / tile),
                                        (uint8_t)(field->frame.cursor_y / tile)};
         session->active.snapshot.header.cursor = cursor;
-        fdps_session_clear_field_actions(session);
+        fdps_save_clear_actions(&session->active.snapshot);
         field->frame.mode = FDPS_FIELD_FREE;
         fdps_field_follow_cursor(&session->active.layers[0], cursor, &field->frame.camera_x, &field->frame.camera_y);
         sync_field_camera(ui);
@@ -5543,7 +5541,7 @@ next_action:
         round->banner_draw_ns = 0;
         round->cue = false;
         /* sub_1E3F0 @0x1e3f0 在两方的阶段提示后均调用 sub_2DB50 清除行动位。 */
-        fdps_session_clear_field_actions(session);
+        fdps_save_clear_actions(&session->active.snapshot);
         if (show_turn) {
             play_scene_music(ui, FDPS_PHASE_PLAYER);
             /* sub_1E3F0 @0x1e609 至 @0x1e821：首关最后一帧回扫后，原版播放 CD 曲目、检查状态，
@@ -5881,15 +5879,14 @@ static void start_field_menu(setup *ui, fdps_field_mode mode) {
     view->selected = view->disabled = 0;
     if (mode == FDPS_FIELD_UNIT_MENU) {
         const fdps_saved_unit *actor = view->walking;
-        bool items = false, spells = false;
-        for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i) items |= !(actor->items[i].flags & FDPS_SAVED_ITEM_EMPTY);
+        bool spells = false;
         for (size_t i = 0; i < sizeof(actor->learned_spells); ++i) spells |= actor->learned_spells[i] != 0;
         if (!fdps_session_has_attack_target(&ui->session)) view->disabled |= 1u << FIELD_UP;
         /* sub_15470 @0x15470 只允许编号 3、7 在移动后施法。 */
         const bool moved = fdps_session_route_cells(&ui->session, NULL) > 1;
         if (!spells || actor->bytes_27_36[0] || (moved && actor->character_id != 3 && actor->character_id != 7))
             view->disabled |= 1u << FIELD_LEFT;
-        if (!items) view->disabled |= 1u << FIELD_RIGHT;
+        if (!fdps_save_unit_item_count(actor)) view->disabled |= 1u << FIELD_RIGHT;
         while (view->disabled & (1u << view->selected)) ++view->selected;
     } else if (mode == FDPS_FIELD_ITEM_MENU && !fdps_session_field_can_give(&ui->session)) {
         view->disabled |= 1u << FIELD_LEFT;
@@ -5920,18 +5917,28 @@ static bool prepare_field_inventory_background(setup *ui) {
     return true;
 }
 
+/* 清单按原槽号绘制。打开时从当前槽起找，方向键只在有物品的槽之间循环。 */
+static unsigned inventory_slot(const fdps_saved_unit *unit, unsigned slot, SDL_Scancode key) {
+    const unsigned step = key == SDL_SCANCODE_UP ? FDPS_SAVED_ITEM_SLOTS - 1 : 1;
+    if (key == SDL_SCANCODE_UNKNOWN && fdps_save_item_occupied(unit, slot)) return slot;
+    for (unsigned i = 0; i < FDPS_SAVED_ITEM_SLOTS; ++i) {
+        slot = (slot + step) % FDPS_SAVED_ITEM_SLOTS;
+        if (fdps_save_item_occupied(unit, slot)) return slot;
+    }
+    return FDPS_SAVED_ITEM_SLOTS;
+}
+
 /* sub_259C0 @0x259c0 打开道具清单，选中槽号随目标取消返回。 */
 static bool start_field_inventory(setup *ui, const fdps_saved_unit *actor, unsigned slot) {
     original_field *field = &ui->field;
-    unsigned count = 0;
-    while (count < FDPS_SAVED_ITEM_SLOTS && !(actor->items[count].flags & FDPS_SAVED_ITEM_EMPTY)) ++count;
-    if (slot >= count || !fdps_resume_read_items(&ui->disc, actor, field->inventory) ||
-        !fdps_opening_scene_inventory(field->scene, actor, field->inventory, 0) ||
+    const unsigned first = inventory_slot(actor, 0, SDL_SCANCODE_UNKNOWN);
+    if (!slot) slot = first;
+    if (!fdps_save_item_occupied(actor, slot) || !fdps_resume_read_items(&ui->disc, actor, field->inventory) ||
+        !fdps_opening_scene_inventory(field->scene, actor, field->inventory, (int)first) ||
         !prepare_field_inventory_background(ui)) return false;
     field->frame.mode = FDPS_FIELD_ITEM_LIST;
     field->panel_actor = actor;
     field->item_slot = slot;
-    field->item_count = count;
     field->menu_motion = FIELD_MENU_OPENING;
     field->menu_step = 0;
     field->next_motion = SDL_GetTicks() + 2 * FIELD_RETRACE_MS;
@@ -6687,7 +6694,8 @@ static bool finish_map_spell(setup *ui, Uint64 now) {
     original_field *field = &ui->field;
     fdps_session *session = &ui->session;
     const fdps_saved_unit *actor = fdps_session_route_actor(session);
-    const fdps_saved_unit *mover = field->round ? NULL : route_mover(session);
+    if (!actor) return SDL_SetError("Original map spell lost its caster");
+    const fdps_saved_unit *mover = route_mover(session);
     const unsigned caster = (unsigned)(actor - session->active.snapshot.actors);
     const unsigned experience = fdps_session_field_spell_experience(session);
     if (!fdps_session_commit_field_spell(session)) return false;
@@ -7101,8 +7109,7 @@ static bool advance_field_inventory(setup *ui, Uint64 now) {
         int slot = field->menu_confirmed ? (int)field->item_slot : -1;
         if (!fdps_session_discard_field_item(&ui->session, slot)) return false;
         SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field discard slot=%d", slot);
-        start_field_menu(ui, view->walking->items[0].flags & FDPS_SAVED_ITEM_EMPTY ?
-                         FDPS_FIELD_UNIT_MENU : FDPS_FIELD_ITEM_MENU);
+        start_field_menu(ui, fdps_save_unit_item_count(view->walking) ? FDPS_FIELD_ITEM_MENU : FDPS_FIELD_UNIT_MENU);
         return true;
     }
     if (!field->menu_confirmed) {
@@ -7379,8 +7386,7 @@ static bool field_target_key(setup *ui, SDL_Scancode key, bool confirm, bool can
                 if (full) return start_field_inventory(ui, recipient, 0);
                 if (!fdps_session_commit_field_give(session, -1)) return false;
                 SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field transfer given to (%u,%u)", recipient->cell.x, recipient->cell.y);
-                start_field_menu(ui, view->walking->items[0].flags & FDPS_SAVED_ITEM_EMPTY ?
-                                 FDPS_FIELD_UNIT_MENU : FDPS_FIELD_ITEM_MENU);
+                start_field_menu(ui, fdps_save_unit_item_count(view->walking) ? FDPS_FIELD_ITEM_MENU : FDPS_FIELD_UNIT_MENU);
                 return true;
             }
             if (!fdps_field_damage_item(ui->field.inventory[ui->field.item_slot].effect)) {
@@ -7478,8 +7484,8 @@ static bool field_inventory_key(setup *ui, SDL_Scancode key, bool confirm, bool 
         return begin_field_panel_close(ui, confirm, true);
     }
     if (key != SDL_SCANCODE_UP && key != SDL_SCANCODE_DOWN) return false;
-    const unsigned delta = key == SDL_SCANCODE_DOWN ? 1 : field->item_count - 1;
-    const unsigned slot = (field->item_slot + delta) % field->item_count;
+    const unsigned slot = inventory_slot(field->panel_actor, field->item_slot, key);
+    if (slot == FDPS_SAVED_ITEM_SLOTS) return SDL_SetError("Empty field inventory selection");
     if (!fdps_opening_scene_inventory(field->scene, field->panel_actor, field->inventory, slot)) return false;
     field->item_slot = slot;
     play_field_sfx(ui, preview_wav, "inventory cursor");
@@ -7926,8 +7932,14 @@ static void start_slot_transition(setup *ui, original_village *village, slot_tra
     village->next_frame = village->slot_started;
 }
 
+static bool advance_village_service(setup *ui, unsigned port);
+
 static bool open_manual_slots(setup *ui, original_village *village, bool loading) {
-    if (!fdps_save_read_slots(fdps_save_path(&ui->paths), !loading, village->saves)) return false;
+    if (!fdps_save_read_slots(fdps_save_path(&ui->paths), !loading, village->saves)) {
+        if (!village->service) return false;
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot open tavern slots: %s", SDL_GetError());
+        return advance_village_service(ui, FD2_FLOW_CANCEL);
+    }
     if (!village->slot_background) village->slot_background = SDL_malloc(VGA_W * VGA_H);
     if (!village->slot_background) return SDL_OutOfMemory();
     if (!fdps_opening_scene_draw_slots(village->scene, loading, village->saves, village->slot_background)) {
@@ -8198,7 +8210,6 @@ static void village_inventory_ready(original_village *village) {
                  village->sender, village->item_slot);
 }
 
-static bool advance_village_service(setup *ui, unsigned port);
 static bool start_church_film(setup *ui);
 static bool collect_church_ranks(setup *ui);
 
@@ -8392,9 +8403,9 @@ static bool run_village_service(setup *ui, int pc) {
         const fdps_saved_unit *unit = &v->party.roster[v->sender];
         const bool equip = !SDL_strcmp(node->op, "equip_open");
         if (!equip && !unit_has_inspection(unit)) return advance_village_service(ui, FD2_FLOW_NO);
-        if (!prepare_shop_item(ui, equip ? 0 : -1)) return false;
-        if (equip) v->item_slot = 0;
+        if (equip) v->item_slot = inventory_slot(unit, 0, SDL_SCANCODE_UNKNOWN);
         else v->spell_count = learned_spell_ids(unit, v->spell_ids);
+        if (!prepare_shop_item(ui, equip ? (int)v->item_slot : -1)) return false;
         v->trade = equip ? SHOP_EQUIP_ITEM : SHOP_INSPECT_STATUS;
         v->phase = VILLAGE_INVENTORY_OPEN;
         v->inventory_step = 0;
@@ -9045,17 +9056,15 @@ static bool village_trade_key(setup *ui, SDL_Scancode key) {
                              village->quoted_item, village->sender, member);
                 return true;
             }
-            if (village->party.roster[member].items[0].flags & FDPS_SAVED_ITEM_EMPTY) {
-                return start_village_service(ui, "inventory.0");
-            } else {
-                village->sender = member;
-                village->item_slot = village->inventory_step = 0;
-                if (!prepare_shop_item(ui, (int)village->item_slot)) return false;
-                village->trade = SHOP_PICK_ITEM;
-                village->phase = VILLAGE_INVENTORY_OPEN;
-                village->next_frame = SDL_GetTicks();
-                play_field_sfx(ui, "OPWIN1.WAV", "shop inventory");
-            }
+            village->item_slot = inventory_slot(&village->party.roster[member], 0, SDL_SCANCODE_UNKNOWN);
+            if (village->item_slot == FDPS_SAVED_ITEM_SLOTS) return start_village_service(ui, "inventory.0");
+            village->sender = member;
+            village->inventory_step = 0;
+            if (!prepare_shop_item(ui, (int)village->item_slot)) return false;
+            village->trade = SHOP_PICK_ITEM;
+            village->phase = VILLAGE_INVENTORY_OPEN;
+            village->next_frame = SDL_GetTicks();
+            play_field_sfx(ui, "OPWIN1.WAV", "shop inventory");
         } else if (move_shop_selection(key, count, 3, 6, &village->recipient, &village->first_recipient)) {
             play_field_sfx(ui, preview_wav, "shop member");
             if (village->trade == SHOP_TRANSFER_TO)
@@ -9079,10 +9088,8 @@ static bool village_trade_key(setup *ui, SDL_Scancode key) {
                 village->after_inventory = sell ? SHOP_QUOTE : SHOP_MEMBER_MESSAGE;
             }
         } else if (key == SDL_SCANCODE_UP || key == SDL_SCANCODE_DOWN) {
-            const unsigned occupied = fdps_save_unit_item_count(sender);
-            if (!occupied) return SDL_SetError("Empty shop inventory selection");
-            const unsigned step = key == SDL_SCANCODE_UP ? occupied - 1 : 1;
-            village->item_slot = (village->item_slot + step) % occupied;
+            village->item_slot = inventory_slot(sender, village->item_slot, key);
+            if (village->item_slot == FDPS_SAVED_ITEM_SLOTS) return SDL_SetError("Empty shop inventory selection");
             if (!prepare_shop_item(ui, (int)village->item_slot)) return false;
             play_field_sfx(ui, preview_wav, "shop inventory cursor");
             village_inventory_ready(village);

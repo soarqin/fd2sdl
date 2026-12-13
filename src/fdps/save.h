@@ -38,6 +38,13 @@ typedef struct {
     uint8_t x, y;
 } fdps_saved_cell;
 
+/* sub_1C2E0 @0x1c2e0 在横向与纵向位移相等时优先采用纵向朝向。 */
+static inline uint8_t fdps_saved_cell_facing(fdps_saved_cell from, fdps_saved_cell to) {
+    const int dx = (int)to.x - from.x, dy = (int)to.y - from.y;
+    const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+    return (uint8_t)(ax > ay ? (dx > 0 ? 3 : 1) : (dy < 0 ? 2 : 0));
+}
+
 /* FDPS.EXE sub_14EA0（LE VA 0x14ea0）检查活动单位记录的 +5。 */
 enum { FDPS_SAVED_UNIT_ABSENT = 0x01, FDPS_SAVED_UNIT_ACTED = 0x80 };
 enum { FDPS_SAVED_ITEM_EQUIPPED = 0x40, FDPS_SAVED_ITEM_EMPTY = 0x80, FDPS_SAVED_ITEM_SLOTS = 8 };

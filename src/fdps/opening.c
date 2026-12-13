@@ -1009,9 +1009,7 @@ static bool advance_item_flow(fdps_opening *opening, fdps_opening_step *step, bo
             next_item_node(opening, FD2_FLOW_NEXT);
             return true;
         } else if (!SDL_strcmp(op, "face_target")) {
-            const int dx = (int)target->cell.x - source->cell.x, dy = (int)target->cell.y - source->cell.y;
-            source->bytes_03_04[0] = SDL_abs(dx) > SDL_abs(dy) ? (dx < 0 ? WALK_LEFT : WALK_RIGHT) :
-                                                                    (dy < 0 ? WALK_UP : WALK_DOWN);
+            source->bytes_03_04[0] = fdps_saved_cell_facing(source->cell, target->cell);
         } else if (!SDL_strcmp(op, "flash_white")) {
             if (frame <= (unsigned)node->args[0]) {
                 step->kind = FDPS_OPENING_BRIGHTEN;
@@ -1069,13 +1067,19 @@ bool fdps_opening_next(fdps_opening *opening, fdps_opening_step *step) {
     for (;;) {
         if (opening->item_flow) {
             bool emitted;
-            if (!advance_item_flow(opening, step, &emitted)) return false;
+            if (!advance_item_flow(opening, step, &emitted)) {
+                opening->failed = true;
+                return false;
+            }
             if (emitted) return true;
             continue;
         }
         if (opening->rooms) {
             const fd2_static_flow_node *node = opening->room_node;
-            if (!node) return SDL_SetError("Invalid room selection in %s", opening->script_name);
+            if (!node) {
+                opening->failed = true;
+                return SDL_SetError("Invalid room selection in %s", opening->script_name);
+            }
             if (!SDL_strcmp(node->op, "question")) {
                 opening->room_waiting = true;
                 *step = (fdps_opening_step){.kind = FDPS_OPENING_DIALOGUE, .value = (unsigned)node->args[0],
@@ -1089,7 +1093,10 @@ bool fdps_opening_next(fdps_opening *opening, fdps_opening_step *step) {
             }
             if (!SDL_strcmp(node->op, "select_group")) opening->room_group = (unsigned)node->args[0];
             else if (!SDL_strcmp(node->op, "script")) opening->rooms = NULL;
-            else return SDL_SetError("Invalid room operation %s", node->op);
+            else {
+                opening->failed = true;
+                return SDL_SetError("Invalid room operation %s", node->op);
+            }
             continue;
         }
         if (opening->stage26_awards) {
@@ -1103,7 +1110,10 @@ bool fdps_opening_next(fdps_opening *opening, fdps_opening_step *step) {
             opening->stage26_awards = 0;
         }
         if (opening->stage26_sync) {
-            if (!fdps_resume_sync_victory(opening->disc, &opening->scene.snapshot)) return false;
+            if (!fdps_resume_sync_victory(opening->disc, &opening->scene.snapshot)) {
+                opening->failed = true;
+                return false;
+            }
             opening->stage26_sync = false;
         }
         if (opening->frame < opening->frames) {

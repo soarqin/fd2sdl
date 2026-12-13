@@ -2805,7 +2805,18 @@ static bool read_scene_saf(const install_archive *archive, const char *bank, con
     const fdps_vfs_entry *entry = fdps_vfs_find(&archive->entries, name);
     if (entry && (*bytes = read_archive_entry(archive->file, entry)) &&
         fdps_saf_open(clip, *bytes, entry->size) == 0 && clip->info.entries[FDPS_SAF_FRAMES]) return true;
+    SDL_free(*bytes);
+    *bytes = NULL;
     return SDL_SetError("Cannot load %s from %s", name, bank);
+}
+
+static bool read_install_saf(const fdps_disc *disc, const char *bank, const char *name,
+                             fdps_saf *clip, uint8_t **bytes) {
+    install_archive archive = {0};
+    const bool loaded = open_install_archive(&archive, disc, bank) &&
+                        read_scene_saf(&archive, bank, name, clip, bytes);
+    (void)close_install_archive(&archive);
+    return loaded;
 }
 
 _Static_assert(SDL_arraysize(round_clips) == FIELD_TURN_SAF, "fixed field round clips");
@@ -2950,7 +2961,11 @@ static bool prepare_original_duel(setup *ui, const fdps_saved_unit *attacker, co
                  " retrace_us=%" PRIu64 " ready_us=%" PRIu64,
                  (unsigned)attacker->icon_id, (unsigned)defender->icon_id, (unsigned)counter,
                  SDL_NS_TO_US(started), SDL_NS_TO_US(retrace), SDL_NS_TO_US(ready));
-    return show_original_duel_palette(ui);
+    if (!show_original_duel_palette(ui)) {
+        stop_scene_phase(ui);
+        return false;
+    }
+    return true;
 }
 
 /* sub_1A4C0 @0x1a4c0 读取施法姿态、对手待机及本阵营的 B/L/E 动画，部分法术另有 S 段背景。 */
@@ -3143,8 +3158,6 @@ static bool draw_spell_target(scene_phase *phase, duel_spell_target *target) {
 static bool draw_spell_switch(scene_phase *phase, duel_spell_target *target) {
     original_spell_duel *spell = phase->duel->spell;
     fdps_saf_frame outgoing;
-    draw_duel_bars(phase, &phase->duel->actors[0]);
-    draw_duel_bars(phase, &spell->targets[0].actor);
     if (!draw_duel_saf(phase, &phase->duel->back[0], 0, 0, 0, NULL, NULL) || !draw_spell_backdrop(phase) ||
         fdps_saf_read_frame(&target->stand, target->idle.frame, &outgoing) != 0 ||
         fdps_saf_blit_frame_mixed(&target->stand, &outgoing, phase->pixels, VGA_W, VGA_H, VGA_W,
@@ -3430,6 +3443,7 @@ static void close_field_round(original_field *field) {
 }
 
 static void close_field_fall(original_field *field) {
+    if (!field->fall) return;
     SDL_free(field->fall->bytes);
     SDL_free(field->fall);
     field->fall = NULL;
@@ -3460,6 +3474,20 @@ static void close_map_spell(original_field *field) {
         SDL_free(field->map_spell);
         field->map_spell = NULL;
     }
+}
+
+static void close_field_overlays(original_field *field) {
+    close_field_fall(field);
+    close_field_defeat(field);
+    close_field_cure(field);
+    close_map_spell(field);
+    close_field_round(field);
+    SDL_free(field->confirmation);
+    field->confirmation = NULL;
+    SDL_free(field->inspection);
+    field->inspection = NULL;
+    field->chest = (field_chest){0};
+    field->reward = (field_reward){0};
 }
 
 static void phase_error(setup *ui) {
@@ -3713,10 +3741,7 @@ static void return_to_title(setup *ui) {
             return;
         }
     }
-    close_field_round(&ui->field);
-    close_field_cure(&ui->field);
-    close_map_spell(&ui->field);
-    ui->field.reward = (field_reward){0};
+    close_field_overlays(&ui->field);
     fdps_session_close(&ui->session);
     enter_original_title(ui);
     if (ui->scene_track) stop_desktop_music(ui);
@@ -3725,17 +3750,32 @@ static void return_to_title(setup *ui) {
         play_menu_music(ui);
 }
 
+static void close_disc_prompt(setup *ui) {
+    if (!ui->disc_prompt) return;
+    SDL_free(ui->disc_prompt->directory);
+    SDL_free(ui->disc_prompt);
+    ui->disc_prompt = NULL;
+}
+
 /* sub_23E20 @0x23e20 先绘制地形及回合演出，再调 sub_30CC0 @0x30cc0 检查盘号。 */
 static bool start_disc_prompt(setup *ui, const fdps_resume_state *pending) {
     original_field *field = &ui->field;
     ui->disc_prompt = SDL_calloc(1, sizeof(*ui->disc_prompt));
-    if (!ui->disc_prompt || !initialize_original_field(ui, pending, ui->page == DESKTOP_TITLE) ||
-        !start_field_resume_banner(ui, false)) return false;
+    if (!ui->disc_prompt) return SDL_OutOfMemory();
+    if (!initialize_original_field(ui, pending, ui->page == DESKTOP_TITLE) ||
+        !start_field_resume_banner(ui, false)) {
+        close_field_round(field);
+        close_disc_prompt(ui);
+        return false;
+    }
     const unsigned stage = pending->snapshot.header.stage;
     world_raster raster = {field, SDL_GetTicksNS()};
     if (!fdps_opening_scene_draw_resume(field->scene, pending, (unsigned)raster_tick(field, raster.started),
-                                       sample_scheduled_raster, &raster, FDPS_RESUME_TERRAIN, NULL, field->view.framebuffer))
+                                       sample_scheduled_raster, &raster, FDPS_RESUME_TERRAIN, NULL, field->view.framebuffer)) {
+        close_field_round(field);
+        close_disc_prompt(ui);
         return false;
+    }
     prepare_world_copy(ui, &field->view, stage, true, raster.started + SDL_US_TO_NS(raster.raster_us + 260u));
     SDL_memcpy(field->round->background, field->view.framebuffer, sizeof(field->round->background));
     return true;
@@ -3791,13 +3831,6 @@ static bool draw_disc_prompt_slide(original_field *field, field_disc_prompt *pro
                  " copy_us=%" PRIu64,
                  opening ? "open" : "close", step, SDL_NS_TO_US(started), SDL_NS_TO_US(copied));
     return true;
-}
-
-static void close_disc_prompt(setup *ui) {
-    if (!ui->disc_prompt) return;
-    SDL_free(ui->disc_prompt->directory);
-    SDL_free(ui->disc_prompt);
-    ui->disc_prompt = NULL;
 }
 
 /* sub_31210 @0x31522 在退出标志置位后仍检盘并播放本关玩家曲目，随后回到主程序。 */
@@ -4262,11 +4295,7 @@ static bool check_field_outcome(setup *ui) {
     field_defeat *defeat = SDL_calloc(1, sizeof(*defeat));
     if (!defeat) return SDL_OutOfMemory();
     field->defeat = defeat;
-    install_archive misc = {0};
-    const bool loaded = open_install_archive(&misc, &ui->disc, "MISC.VFS") &&
-        read_scene_saf(&misc, "MISC.VFS", "GAMEOVER.SAF", &defeat->clip, &defeat->bytes);
-    (void)close_install_archive(&misc);
-    if (!loaded) return false;
+    if (!read_install_saf(&ui->disc, "MISC.VFS", "GAMEOVER.SAF", &defeat->clip, &defeat->bytes)) return false;
     if (defeat->clip.info.entries[FDPS_SAF_FRAMES] != FIELD_GAMEOVER_FRAMES)
         return SDL_SetError("Unexpected GAMEOVER.SAF frame count");
     field->frame.mode = FDPS_FIELD_PHASE_CURSOR;
@@ -4460,7 +4489,13 @@ static bool begin_field_reward(setup *ui, Uint64 now, Uint64 started) {
             if (!fdps_session_commit_field_cure(&ui->session)) return false;
             SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field item committed id=%u", reward->damage_item);
             *reward = (field_reward){0};
-            if (field->round) return finish_field_encounter(ui, now, started);
+            if (field->round) {
+                if (ui->session.field_ai_after_item) return finish_field_encounter(ui, now, started);
+                field->frame.walking = NULL;
+                ++field->round->actor;
+                field->frame.mode = FDPS_FIELD_PHASE;
+                return check_field_outcome(ui);
+            }
             return finish_player_field_item(ui, mover);
         }
         if (reward->phase != FIELD_REWARD_QUEUED) {
@@ -4572,10 +4607,12 @@ static bool advance_field_loot(setup *ui, Uint64 now) {
             return start_field_loot(ui, loot, now, 0);
         }
         const fdps_saved_unit *actor = &ui->session.active.snapshot.actors[reward->loot_actor];
-        field->frame.walking = actor;
-        field->frame.walking_cell = actor->cell;
-        field->frame.facing = actor->bytes_03_04[0];
-        field->frame.substep = actor->bytes_03_04[1];
+        if (!reward->damage_item) {
+            field->frame.walking = actor;
+            field->frame.walking_cell = actor->cell;
+            field->frame.facing = actor->bytes_03_04[0];
+            field->frame.substep = actor->bytes_03_04[1];
+        }
         reward->phase = FIELD_REWARD_LOOT_SELECT;
         return start_field_inventory(ui, actor, 0);
     }
@@ -5469,8 +5506,7 @@ next_action:
             }
             /* sub_12E50 @0x12eb8 在聚焦目标后请求等待 100 ms，再进入 sub_18D60。 */
             const fdps_saved_cell from = field->frame.walking_cell;
-            const int dx = (int)defender->cell.x - from.x, dy = (int)defender->cell.y - from.y;
-            field->frame.facing = SDL_abs(dx) > SDL_abs(dy) ? (dx > 0 ? 3 : 1) : (dy < 0 ? 2 : 0);
+            field->frame.facing = fdps_saved_cell_facing(from, defender->cell);
             const Uint64 focus_done = world_raster_start(round->world_draw_ns);
             round->attack_ready_ns = focus_done + animation_duration(field, SDL_MS_TO_NS(100));
             SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION,
@@ -6608,11 +6644,8 @@ static bool start_field_cure(setup *ui) {
         SDL_snprintf(cure->source, sizeof(cure->source), "MISC.VFS/%s", name);
     }
     const char *asset = cure->source + sizeof("MISC.VFS/") - 1;
-    install_archive misc = {0};
-    const bool loaded = open_install_archive(&misc, &ui->disc, "MISC.VFS") &&
-                        read_scene_saf(&misc, "MISC.VFS", asset, &cure->clip, &cure->bytes);
-    close_install_archive(&misc);
-    if (!loaded || !play_field_saf_sample(ui, &cure->clip, 0, cure->source)) {
+    if (!read_install_saf(&ui->disc, "MISC.VFS", asset, &cure->clip, &cure->bytes) ||
+        !play_field_saf_sample(ui, &cure->clip, 0, cure->source)) {
         if (fdps_field_damage_item(action.kind)) fdps_session_abort_item_presentation(&ui->session);
         SDL_free(cure->bytes);
         SDL_free(cure);
@@ -6637,12 +6670,7 @@ static bool start_original_spell(setup *ui, const fdps_field_spell_choice *spell
     char asset[16];
     const unsigned hit = spell->id == spell_hit_saf_alias[0] ? spell_hit_saf_alias[1] : spell->id;
     SDL_snprintf(asset, sizeof(asset), "EMG%02u.SAF", hit);
-    install_archive misc = {0};
-    const bool loaded = open_install_archive(&misc, &ui->disc, "MISC.VFS") &&
-                        read_scene_saf(&misc, "MISC.VFS", asset, &effect->clip, &effect->bytes);
-    (void)close_install_archive(&misc);
-    if (!loaded) {
-        SDL_free(effect->bytes);
+    if (!read_install_saf(&ui->disc, "MISC.VFS", asset, &effect->clip, &effect->bytes)) {
         SDL_free(effect);
         return false;
     }
@@ -6732,11 +6760,7 @@ static bool start_spell_film(setup *ui, field_map_spell *spell) {
     spell->film = film;
     char asset[16];
     SDL_snprintf(asset, sizeof(asset), overlay ? "EMG%02u-1.SAF" : "MAG%02u.SAF", spell->intro.resource);
-    install_archive misc = {0};
-    const bool loaded = open_install_archive(&misc, &ui->disc, "MISC.VFS") &&
-                        read_scene_saf(&misc, "MISC.VFS", asset, &film->clip, &film->bytes);
-    (void)close_install_archive(&misc);
-    if (!loaded) return false;
+    if (!read_install_saf(&ui->disc, "MISC.VFS", asset, &film->clip, &film->bytes)) return false;
     if (!film->clip.info.entries[FDPS_SAF_FRAMES]) return SDL_SetError("Empty original spell animation %s", asset);
     if (overlay) {
         SDL_snprintf(film->source, sizeof(film->source), "MISC.VFS/%s", asset);
@@ -7052,7 +7076,7 @@ static bool advance_field_inventory(setup *ui, Uint64 now) {
     if (field->reward.phase == FIELD_REWARD_LOOT_SELECT) {
         field_reward *reward = &field->reward;
         const fdps_field_loot *loot = &reward->loot[reward->loot_next];
-        view->walking = NULL;
+        if (!reward->damage_item) view->walking = NULL;
         view->mode = FDPS_FIELD_PHASE;
         if (field->menu_confirmed) {
             if (!fdps_session_replace_field_loot(&ui->session, reward->loot_actor, field->item_slot,
@@ -7403,6 +7427,20 @@ static bool field_target_key(setup *ui, SDL_Scancode key, bool confirm, bool can
 }
 
 /* sub_25B20 @0x25b20 循环选择已有槽位，普通装备没有使用效果。 */
+static bool begin_field_panel_close(setup *ui, bool confirm, bool play_sfx) {
+    original_field *field = &ui->field;
+    if (!prepare_field_inventory_background(ui)) {
+        fdps_session_cancel_targets(&ui->session);
+        return false;
+    }
+    field->menu_confirmed = confirm;
+    field->menu_motion = FIELD_MENU_CLOSING;
+    field->menu_step = FIELD_INVENTORY_CLOSE;
+    field->next_motion = SDL_GetTicks() + 2 * FIELD_RETRACE_MS;
+    if (play_sfx) play_field_sfx(ui, "OPWIN1.WAV", "inventory");
+    return true;
+}
+
 static bool field_inventory_key(setup *ui, SDL_Scancode key, bool confirm, bool cancel) {
     original_field *field = &ui->field;
     if (field->menu_motion != FIELD_MENU_WAITING) return false;
@@ -7437,16 +7475,7 @@ static bool field_inventory_key(setup *ui, SDL_Scancode key, bool confirm, bool 
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "%s", SDL_GetError());
             return false;
         }
-        if (!prepare_field_inventory_background(ui)) {
-            fdps_session_cancel_targets(&ui->session);
-            return false;
-        }
-        field->menu_confirmed = confirm;
-        field->menu_motion = FIELD_MENU_CLOSING;
-        field->menu_step = FIELD_INVENTORY_CLOSE;
-        field->next_motion = SDL_GetTicks() + 2 * FIELD_RETRACE_MS;
-        play_field_sfx(ui, "OPWIN1.WAV", "inventory");
-        return true;
+        return begin_field_panel_close(ui, confirm, true);
     }
     if (key != SDL_SCANCODE_UP && key != SDL_SCANCODE_DOWN) return false;
     const unsigned delta = key == SDL_SCANCODE_DOWN ? 1 : field->item_count - 1;
@@ -7469,15 +7498,7 @@ static bool field_spell_key(setup *ui, SDL_Scancode key, bool confirm, bool canc
             SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field spell %u not selected: %s", id, SDL_GetError());
             return false;
         }
-        if (!prepare_field_inventory_background(ui)) {
-            fdps_session_cancel_targets(&ui->session);
-            return false;
-        }
-        field->menu_confirmed = confirm;
-        field->menu_motion = FIELD_MENU_CLOSING;
-        field->menu_step = FIELD_INVENTORY_CLOSE;
-        field->next_motion = SDL_GetTicks() + 2 * FIELD_RETRACE_MS;
-        return true;
+        return begin_field_panel_close(ui, confirm, false);
     }
     if (key == SDL_SCANCODE_UP && field->spell_slot) --field->spell_slot;
     else if (key == SDL_SCANCODE_DOWN && field->spell_slot + 1 < field->spell_count) ++field->spell_slot;
@@ -8239,12 +8260,9 @@ static bool open_tavern_wheel(setup *ui, int weight) {
     original_village *v = ui->village;
     tavern_wheel *wheel = SDL_calloc(1, sizeof(*wheel));
     if (!wheel) return SDL_OutOfMemory();
-    install_archive misc = {0};
-    bool ok = open_install_archive(&misc, &ui->disc, "MISC.VFS") &&
-              read_scene_saf(&misc, "MISC.VFS", "BONUS-1.SAF", &wheel->clip, &wheel->bytes) &&
+    bool ok = read_install_saf(&ui->disc, "MISC.VFS", "BONUS-1.SAF", &wheel->clip, &wheel->bytes) &&
               wheel->clip.info.entries[FDPS_SAF_FRAMES] == SDL_arraysize(bonus_message_offsets) &&
               fdps_saf_palette_init(&wheel->palette, v->palette, sizeof(v->palette)) == 0;
-    close_install_archive(&misc);
     v->wheel = wheel;
     if (!ok) {
         close_tavern_wheel(v);
@@ -8814,6 +8832,8 @@ static bool read_interlude_party(setup *ui) {
     party->header.stage = slot.header.stage;
     party->header.roster_count = slot.header.roster_count;
     if (village->member >= party->header.roster_count) village->member = 0;
+    village->recipient = village->first_recipient = village->equipment_recipient = village->first_equipment_recipient =
+        village->sender = village->offer = village->first_offer = 0;
     SDL_memcpy(party->header.funds_le, slot.header.bytes_02_09, sizeof(party->header.funds_le));
     party->header.show_terrain_info = slot.header.bytes_02_09[4];
     party->header.battle_animations = slot.header.bytes_02_09[5];
@@ -9227,13 +9247,9 @@ static bool load_cast_member(setup *ui) {
     const unsigned numbers[] = {icon, icon, 3 * cast->slot};
     free_cast_clips(cast);
     for (unsigned i = 0; i < CAST_CLIPS; ++i) {
-        install_archive archive = {0};
         char entry[16];
         SDL_snprintf(entry, sizeof(entry), formats[i], numbers[i]);
-        const bool loaded = open_install_archive(&archive, &ui->disc, names[i]) &&
-                            read_scene_saf(&archive, names[i], entry, &cast->clips[i], &cast->bytes[i]);
-        (void)close_install_archive(&archive);
-        if (!loaded) return false;
+        if (!read_install_saf(&ui->disc, names[i], entry, &cast->clips[i], &cast->bytes[i])) return false;
     }
     const bool bad = opening->flow == BAD_ENDING;
     if (!fdps_opening_scene_dialogue(opening->scene, bad ? 26u : 29u,
@@ -10719,13 +10735,7 @@ done:
     close_village(ui.village);
     close_opening(ui.opening);
     close_disc_prompt(&ui);
-    if (ui.field.fall) close_field_fall(&ui.field);
-    close_field_defeat(&ui.field);
-    close_field_cure(&ui.field);
-    close_map_spell(&ui.field);
-    close_field_round(&ui.field);
-    SDL_free(ui.field.confirmation);
-    SDL_free(ui.field.inspection);
+    close_field_overlays(&ui.field);
     fdps_opening_scene_close(ui.field.scene);
     fd_vga_core_close(&ui.field.view);
     fdps_session_close(&ui.session);

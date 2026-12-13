@@ -565,62 +565,16 @@ bool fdps_resume_sync_victory(const fdps_disc *disc, fdps_active_snapshot *snaps
 }
 
 static bool project_promotion_unit(fdps_saved_unit *unit, const uint8_t rank[3], const uint8_t growth[GROWTH_BYTES],
-                                   SDL_IOStream *file, const fdps_vfs_entry *items, const uint8_t categories[EQUIPMENT_CATEGORIES]) {
+                                   SDL_IOStream *file, const fdps_vfs_entry *items) {
     const unsigned movement = unit->movement_points + rank[2];
     if (movement > UINT8_MAX || !apply_growth(unit, growth, GROWTH_UPPER))
         return SDL_SetError("Promotion stats are out of range");
 
-    for (unsigned i = 0; categories && i < FDPS_SAVED_ITEM_SLOTS; ++i) {
-        fdps_saved_item *item = &unit->items[i];
-        if (!(item->flags & FDPS_SAVED_ITEM_EQUIPPED)) continue;
-        uint8_t row[ITEM_BYTES];
-        if (!items) return SDL_SetError("Missing or invalid ITEM.DAT in MISC.VFS");
-        if ((item->flags & FDPS_SAVED_ITEM_EMPTY) || !read_item(file, items, item->id, row))
-            return SDL_SetError("Invalid equipped item %u in slot %u", (unsigned)item->id, i + 1);
-        if (!memchr(categories, row[0], EQUIPMENT_CATEGORIES)) item->flags &= (uint8_t)~FDPS_SAVED_ITEM_EQUIPPED;
-    }
     unit->icon_id = rank[0];
     unit->class_id = rank[1];
     unit->level = 1;
     unit->movement_points = (uint8_t)movement;
     return refresh_combat_stats(file, items, unit);
-}
-
-bool fdps_resume_project_promotion(const fdps_disc *disc, unsigned slot,
-                                   const fdps_saved_unit before[2], fdps_saved_unit after[2]) {
-    enum { RANK_ROWS = 9 };
-    const unsigned character = before[0].character_id;
-    if (slot >= FDPS_PROMOTION_SLOT_COUNT || character >= RANK_ROWS || before[1].character_id != character)
-        return SDL_SetError("The unit has no such promotion slot");
-    fdps_vfs index = {0};
-    SDL_IOStream *file = open_misc(disc, &index);
-    if (!file) return false;
-    bool ok = false;
-    uint8_t rank[3], growth[GROWTH_BYTES], categories[EQUIPMENT_CATEGORIES];
-    const fdps_vfs_entry *ranks = fdps_vfs_find(&index, "RANKUP.DAT");
-    if (!ranks || ranks->size != RANK_ROWS * FDPS_PROMOTION_SLOT_COUNT * sizeof(rank) ||
-        !read_at(file, (uint64_t)ranks->offset + (character * FDPS_PROMOTION_SLOT_COUNT + slot) * sizeof(rank),
-                 rank, sizeof(rank))) {
-        SDL_SetError("Missing or invalid RANKUP.DAT in MISC.VFS");
-        goto done;
-    }
-    if ((!rank[0] && !rank[1] && !rank[2]) || rank[0] == character || rank[0] >= FDPS_GROWTH_RECORD_COUNT ||
-        rank[1] >= EQUIPMENT_CLASSES) {
-        SDL_SetError("The unit has no valid promotion in slot %u", slot);
-        goto done;
-    }
-    if (!read_growth_row(file, &index, rank[0], growth)) goto done;
-    if (!read_class_categories(file, &index, rank[1], categories)) goto done;
-    const fdps_vfs_entry *items = item_table(&index, false);
-    fdps_saved_unit projected[2] = {before[0], before[1]};
-    if (!project_promotion_unit(&projected[0], rank, growth, file, items, categories) ||
-        !project_promotion_unit(&projected[1], rank, growth, file, items, categories)) goto done;
-    SDL_memcpy(after, projected, sizeof(projected));
-    ok = true;
-done:
-    fdps_vfs_close(&index);
-    SDL_CloseIO(file);
-    return ok;
 }
 
 /* sub_345A0 @0x345a0、sub_34C10 @0x34c10：道具按顺序择职，保留装备和已获经验。 */
@@ -657,7 +611,7 @@ bool fdps_resume_project_church_rank(const fdps_disc *disc, const fdps_saved_uni
             next.items[FDPS_SAVED_ITEM_SLOTS - 1].flags = FDPS_SAVED_ITEM_EMPTY;
         }
         ok = read_growth_row(file, &index, ranks[slot][0], growth) &&
-             project_promotion_unit(&next, ranks[slot], growth, file, item_table(&index, false), NULL);
+             project_promotion_unit(&next, ranks[slot], growth, file, item_table(&index, false));
     }
     fdps_vfs_close(&index);
     SDL_CloseIO(file);
@@ -770,30 +724,15 @@ done:
     return ok;
 }
 
-static bool refresh_actor_icons(fdps_resume_state *state, const fdps_disc *disc, const fdps_saved_unit *units) {
+bool fdps_resume_refresh_actor_icons(fdps_resume_state *state, const fdps_disc *disc) {
+    if (state->snapshot.header.actor_count > FDPS_SAVE_ACTOR_CAPACITY) return SDL_SetError("Invalid icon actor count");
     fdps_resume_icons icons = {0};
-    if (!prepare_unit_icons(disc, units, state->snapshot.header.actor_count, "Actor", state->palette, &icons)) {
+    if (!prepare_unit_icons(disc, state->snapshot.actors, state->snapshot.header.actor_count, "Actor", state->palette, &icons)) {
         SDL_free(icons.previews);
         return false;
     }
     SDL_free(state->icons.previews);
     state->icons = icons;
-    return true;
-}
-
-bool fdps_resume_refresh_actor_icons(fdps_resume_state *state, const fdps_disc *disc) {
-    if (state->snapshot.header.actor_count > FDPS_SAVE_ACTOR_CAPACITY) return SDL_SetError("Invalid icon actor count");
-    return refresh_actor_icons(state, disc, state->snapshot.actors);
-}
-
-bool fdps_resume_replace_actor(fdps_resume_state *state, const fdps_disc *disc, unsigned index, const fdps_saved_unit *actor) {
-    const unsigned count = state->snapshot.header.actor_count;
-    if (index >= count || count > FDPS_SAVE_ACTOR_CAPACITY) return SDL_SetError("Invalid actor for icon replacement");
-    fdps_saved_unit units[FDPS_SAVE_ACTOR_CAPACITY];
-    SDL_memcpy(units, state->snapshot.actors, count * sizeof(*units));
-    units[index] = *actor;
-    if (!refresh_actor_icons(state, disc, units)) return false;
-    state->snapshot.actors[index] = *actor;
     return true;
 }
 

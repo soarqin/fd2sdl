@@ -1183,11 +1183,13 @@ void fdps_opening_scene_field_short_bar(const fdps_opening_scene *scene, int x, 
                                          const uint8_t *filled, const uint8_t *empty, unsigned step, uint8_t *pixels) {
     const int left = SDL_max(x, VIEW_X), right = SDL_min(x + FDPS_SHORT_BAR_WIDTH, VIEW_X + VIEW_WIDTH);
     if (left >= right) return;
+    if (width > FDPS_SHORT_BAR_FILL) width = FDPS_SHORT_BAR_FILL;
     for (int dy = SDL_max(0, VIEW_Y - y); dy < SDL_min(FDPS_SHORT_BAR_HEIGHT, VIEW_Y + VIEW_HEIGHT - y); ++dy) {
         const unsigned row = (unsigned)dy * FDPS_SHORT_BAR_WIDTH;
         uint8_t bar[FDPS_SHORT_BAR_WIDTH];
         SDL_memcpy(bar, filled + row, 2 + width);
-        SDL_memcpy(bar + 2 + width, empty + row + 2 + width, FDPS_SHORT_BAR_FILL - width);
+        if (width < FDPS_SHORT_BAR_FILL)
+            SDL_memcpy(bar + 2 + width, empty + row + 2 + width, FDPS_SHORT_BAR_FILL - width);
         SDL_memcpy(bar + FDPS_SHORT_BAR_FILL, filled + row + FDPS_SHORT_BAR_FILL, 2);
         uint8_t *dst = pixels + (y + dy) * VGA_STRIDE + left;
         const uint8_t *src = bar + (left - x);

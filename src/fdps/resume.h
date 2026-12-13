@@ -115,12 +115,7 @@ typedef struct {
 bool fdps_resume_village_equipment(const fdps_disc *disc, const fdps_saved_unit *unit,
                                    const fdps_item_parameters *item, fdps_village_equipment *preview);
 bool fdps_resume_equip_item(const fdps_disc *disc, fdps_saved_unit *unit, unsigned slot, bool *equipped);
-/* 从安装表投影活动单位和名册记录。两个输出全部成功后才写回。 */
-bool fdps_resume_project_promotion(const fdps_disc *disc, unsigned slot,
-                                   const fdps_saved_unit before[2], fdps_saved_unit after[2]);
 bool fdps_resume_project_church_rank(const fdps_disc *disc, const fdps_saved_unit *before, fdps_saved_unit *after);
-/* 重建图标索引，成功后与单位记录一起替换。 */
-bool fdps_resume_replace_actor(fdps_resume_state *state, const fdps_disc *disc, unsigned index, const fdps_saved_unit *actor);
 bool fdps_resume_refresh_actor_icons(fdps_resume_state *state, const fdps_disc *disc);
 
 typedef struct fdps_resume_pending fdps_resume_pending;

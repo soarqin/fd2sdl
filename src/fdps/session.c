@@ -966,8 +966,7 @@ bool fdps_session_face_field_item_ray(fdps_session *session) {
     fdps_saved_unit *actors = session->active.snapshot.actors;
     fdps_saved_unit *source = &actors[session->route->actor_index];
     const fdps_saved_cell target = actors[item.target].cell;
-    const int dx = (int)target.x - source->cell.x, dy = (int)target.y - source->cell.y;
-    source->bytes_03_04[0] = SDL_abs(dx) > SDL_abs(dy) ? (dx < 0 ? 1 : 3) : (dy < 0 ? 2 : 0);
+    source->bytes_03_04[0] = fdps_saved_cell_facing(source->cell, target);
     return true;
 }
 
@@ -1313,7 +1312,6 @@ static bool check_selected_attack(const fdps_session *session, const fdps_saved_
 
 typedef struct {
     unsigned normal_base, critical_base;
-    uint16_t target_hp;
     uint8_t hit_chance, critical_chance;
 } fdps_stat_strike;
 
@@ -1367,7 +1365,6 @@ static bool stat_strike_parameters(const fdps_session *session, const fdps_saved
     *strike = (fdps_stat_strike){
         .normal_base = (unsigned)SDL_max(0, attack - guard) * 9 / 10,
         .critical_base = (unsigned)SDL_max(0, attack - guard / 2) * 9 / 10,
-        .target_hp = fdps_save_unit_hp(defender),
         .hit_chance = (uint8_t)SDL_clamp(hit, 0, 100),
         .critical_chance = (uint8_t)SDL_min(critical, 100u),
     };
@@ -1601,8 +1598,7 @@ bool fdps_session_commit_field_encounter(fdps_session *session, fdps_attack_anim
         (result.counterstrikes && !field_experience(session, &defender, &attacker,
             result.hits[1][result.counterstrikes - 1u].damage, target, &result))) return false;
     /* sub_1C2E0 @0x1c2e0 在平手时优先采用纵向。倒下单位由 sub_1D6C0 演出后移除。 */
-    const int dx = (int)defender.cell.x - route->target.x, dy = (int)defender.cell.y - route->target.y;
-    attacker.bytes_03_04[0] = SDL_abs(dx) > SDL_abs(dy) ? (dx > 0 ? 3 : 1) : (dy < 0 ? 2 : 0);
+    attacker.bytes_03_04[0] = fdps_saved_cell_facing(route->target, defender.cell);
     const bool player_turn = route->command_side == FDPS_PLAYER_SIDE;
     /* sub_12E50 @0x12f13：简短演出在出手前转动可反击的相邻目标。 */
     if (!player_turn && !session->active.snapshot.header.battle_animations && attack->can_counter)
@@ -2155,7 +2151,7 @@ bool fdps_session_finish_victory_dialogue(fdps_session *session, unsigned fragme
 
 /* sub_34520 @0x34520 在 sub_25240 返回的已用槽位中按物品编号查找。 */
 static unsigned find_item_slot(const fdps_saved_unit *unit, unsigned id) {
-    const unsigned count = first_empty_item_slot(unit);
+    const unsigned count = fdps_save_unit_item_count(unit);
     for (unsigned i = 0; i < count; ++i)
         if (unit->items[i].id == id) return i;
     return FDPS_SAVED_ITEM_SLOTS;
@@ -2584,8 +2580,7 @@ bool fdps_session_continue_field_event(fdps_session *session, fdps_field_event_a
         if (action->strategy_actor >= snapshot->header.actor_count)
             return SDL_SetError("Turn event %d requires actor slot %u", (int)action->code, action->strategy_actor);
         /* sub_372D0 @0x372d0 在 ICON7-2 返回后改写策略的低半字节。 */
-        uint8_t *strategy = &snapshot->actors[action->strategy_actor].bytes_27_36[0x34 - 0x27];
-        *strategy = (uint8_t)((*strategy & 0xf0u) | action->strategy_mode);
+        set_field_strategy(snapshot, action->strategy_actor, action->strategy_actor + 1u, action->strategy_mode);
     }
     action->script = 0;
     if (action->group) {
@@ -2621,10 +2616,8 @@ bool fdps_session_continue_field_event(fdps_session *session, fdps_field_event_a
         }
         if (followup) {
             /* sub_36F70 @0x36f70 和 sub_39190 @0x39190 在对白结束后清除指定槽位的策略低半字节。 */
-            for (unsigned i = followup->release_first; i < followup->release_end; ++i)
-                snapshot->actors[i].bytes_27_36[0x34 - 0x27] &= 0xf0u;
-            for (unsigned i = followup->release_second_first; i < followup->release_second_end; ++i)
-                snapshot->actors[i].bytes_27_36[0x34 - 0x27] &= 0xf0u;
+            set_field_strategy(snapshot, followup->release_first, followup->release_end, 0);
+            set_field_strategy(snapshot, followup->release_second_first, followup->release_second_end, 0);
             action->followup = NULL;
         }
         if (action->result == 1) {
@@ -4028,7 +4021,7 @@ bool fdps_session_plan_script_item(const fdps_session *owner, const fdps_resume_
     fdps_session planning = {.disc = owner->disc, .rule_options = owner->rule_options, .active = *scene};
     fdps_item_shot next = {0};
     bool ok = plan_field_ai(&planning, actor, false, NULL, &next);
-    fdps_session_cancel_route(&planning);
+    release_route(&planning);
     if (!ok) return false;
     if (!next.power) return SDL_SetError("Unresolved scripted AI action for actor %u", actor);
     *shot = next;
@@ -4112,8 +4105,13 @@ static bool adjust_funds(fdps_session *session, int32_t delta, bool commit) {
     return true;
 }
 
+/* 伤害道具倒地结算结束前仍持有到 end 节点的路线，此时允许领取掉落资金或物品。 */
+static bool route_blocks_loot(const fdps_session *session) {
+    return session->route && !damage_item_node(session, "end");
+}
+
 bool fdps_session_adjust_funds(fdps_session *session, int32_t delta) {
-    if (!delta || session->pending || session->route || !session->active.detail.cells)
+    if (!delta || session->pending || route_blocks_loot(session) || !session->active.detail.cells)
         return SDL_SetError("Cannot adjust funds without a committed scene and a nonzero amount");
     return adjust_funds(session, delta, true);
 }
@@ -4232,7 +4230,7 @@ fdps_village_trade_result fdps_session_village_transfer(const fdps_disc *disc, f
 
 bool fdps_session_unit_alive(const fdps_session *session, unsigned index, bool *alive) {
     const fdps_resume_state *scene = &session->active;
-    if (session->pending || session->route || !scene->detail.cells || !scene->layers[0].tiles)
+    if (session->pending || route_blocks_loot(session) || !scene->detail.cells || !scene->layers[0].tiles)
         return SDL_SetError("Unit events require a committed scene");
     if (scene->snapshot.header.actor_count > FDPS_SAVE_ACTOR_CAPACITY || index >= scene->snapshot.header.actor_count)
         return SDL_SetError("Unit index %u is outside the active snapshot", index);
@@ -4257,7 +4255,8 @@ bool fdps_session_award_item(fdps_session *session, unsigned index, unsigned ite
 
 /* sub_25CC0 @0x25cc0 前移余下物品，再由 sub_25D20 @0x25d20 填入末槽。 */
 bool fdps_session_replace_field_loot(fdps_session *session, unsigned actor, unsigned slot, unsigned item) {
-    if (!session->field_attack_actor || session->pending || session->route ||
+    if ((!session->field_attack_actor && !damage_item_node(session, "end")) || session->pending ||
+        route_blocks_loot(session) ||
         actor >= session->active.snapshot.header.actor_count || slot >= FDPS_SAVED_ITEM_SLOTS ||
         item >= FDPS_ITEM_COUNT || !session->active.has_item_table)
         return SDL_SetError("Invalid field item replacement");

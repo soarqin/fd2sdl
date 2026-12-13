@@ -78,18 +78,6 @@ static bool matches_snapshot(const fdps_active_snapshot *snapshot, unsigned stag
     return true;
 }
 
-static int fingerprint_snapshot(const char *file) {
-    fdps_active_snapshot snapshot;
-    CHECK(fdps_save_load_active(file, &snapshot));
-    printf("%08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
-           SDL_crc32(0, &snapshot.header, sizeof(snapshot.header)),
-           SDL_crc32(0, snapshot.stage_metadata, sizeof(snapshot.stage_metadata)),
-           SDL_crc32(0, snapshot.roster, sizeof(snapshot.roster)),
-           SDL_crc32(0, snapshot.actors, sizeof(snapshot.actors)),
-           SDL_crc32(0, snapshot.terrain_state, sizeof(snapshot.terrain_state)));
-    return 0;
-}
-
 static int fingerprint_slot(const char *file, unsigned slot) {
     fdps_manual_slot saved;
     CHECK(fdps_save_load_manual(file, slot, &saved));
@@ -107,75 +95,6 @@ static uint32_t fingerprint_layer(const fdps_resume_layer *layer) {
         crc = SDL_crc32(crc, bytes, sizeof(bytes));
     }
     return crc;
-}
-
-static int fingerprint_terrain(const char *install, const char *cd1, const char *cd2, const char *file) {
-    fdps_disc disc = {0};
-    fdps_resume_state resume = {0};
-    CHECK(fdps_disc_init(&disc, install, cd1, cd2) == 0);
-    bool ok = fdps_resume_load(&disc, file, &resume, NULL, NULL);
-    if (ok) {
-        for (unsigned i = 0; i < resume.layer_count; ++i) {
-            const fdps_resume_layer *layer = &resume.layers[i];
-            printf("%ux%u=%08" PRIx32 "\n", layer->width, layer->height, fingerprint_layer(layer));
-        }
-        const fdps_resume_detail *detail = &resume.detail;
-        printf("DTL %ux%u=%08" PRIx32 "\n", detail->width, detail->height,
-               SDL_crc32(0, detail->cells, (size_t)detail->width * detail->height));
-    }
-    fdps_resume_close(&resume);
-    fdps_disc_close(&disc);
-    CHECK(ok);
-    return 0;
-}
-
-static int fingerprint_actors(const char *install, const char *cd1, const char *cd2, const char *file) {
-    fdps_disc disc = {0};
-    fdps_resume_state resume = {0};
-    CHECK(fdps_disc_init(&disc, install, cd1, cd2) == 0);
-    bool ok = fdps_resume_load(&disc, file, &resume, NULL, NULL);
-    if (ok) {
-        unsigned count = resume.snapshot.header.actor_count;
-        printf("actors=%u icons=%u raw=%08" PRIx32 " slots=", count, resume.icons.count,
-               SDL_crc32(0, resume.snapshot.actors, count * sizeof(resume.snapshot.actors[0])));
-        for (unsigned i = 0; i < count; ++i) printf("%02x", (unsigned)resume.icons.actor_slots[i]);
-        printf(" ids=");
-        for (unsigned i = 0; i < resume.icons.count; ++i) printf("%02x", (unsigned)resume.icons.ids[i]);
-        putchar('\n');
-    }
-    fdps_resume_close(&resume);
-    fdps_disc_close(&disc);
-    CHECK(ok);
-    return 0;
-}
-
-static int check_cross_disc(const char *install, const char *cd1, const char *cd2,
-                            const char *first, const char *second) {
-    fdps_disc disc = {0};
-    fdps_resume_state resume = {0};
-    release_state state = {.disc = &disc};
-    CHECK(fdps_disc_init(&disc, install, cd1, cd2) == 0);
-    const char *saves[] = {first, second, first};
-    const int discs[] = {1, 2, 1};
-    for (int i = 0; i < 3; ++i) {
-        state.expected_disc = disc.active;
-        SDL_IOStream *pack = disc.pack;
-        if (pack) CHECK(SDL_SeekIO(pack, 7, SDL_IO_SEEK_SET) >= 0);
-        int target = 0;
-        fdps_resume_pending *pending = fdps_resume_begin(&disc, saves[i], &target);
-        CHECK(pending && target == discs[i] && disc.active == state.expected_disc && disc.pack == pack);
-        if (pack) CHECK(SDL_TellIO(pack) == 7);
-        CHECK(fdps_resume_commit(&pending, &resume, release_disc, &state) == FDPS_DISC_OK && !pending);
-        CHECK(disc.active == target && state.calls == i && SDL_TellIO(disc.pack) == 0);
-        const fdps_saved_active_header *header = &resume.snapshot.header;
-        printf("stage=%u turn=%u units=%u roster=%u disc=CD%d releases=%d actors=%08" PRIx32 "\n",
-               (unsigned)header->stage, (unsigned)header->turn, (unsigned)header->actor_count,
-               (unsigned)header->roster_count, disc.active, state.calls,
-               SDL_crc32(0, resume.snapshot.actors, header->actor_count * sizeof(resume.snapshot.actors[0])));
-    }
-    fdps_resume_close(&resume);
-    fdps_disc_close(&disc);
-    return 0;
 }
 
 static int copy_active(const char *install, const char *cd1, const char *cd2,
@@ -221,16 +140,6 @@ static int check_active_write(void) {
     snapshot.header.stage = 0xff;
     CHECK(!fdps_save_write_active("stage17.sav", &snapshot, "empty-active.sav", &policy));
     CHECK(strstr(SDL_GetError(), "is empty"));
-    return 0;
-}
-
-static int copy_manual(const char *install, const char *cd1, const char *cd2, const char *base,
-                       const char *source, unsigned slot, const char *output) {
-    const char *roots[] = {cd1, cd2};
-    const fd2_output_policy policy = {install, fdps_hdd_assets, FDPS_HDD_ASSET_COUNT, roots, 2};
-    fdps_manual_slot saved;
-    CHECK(fdps_save_load_manual(source, slot, &saved));
-    CHECK(fdps_save_write_manual(base, slot, &saved, output, &policy));
     return 0;
 }
 
@@ -954,6 +863,21 @@ static int check_field_mp_recovery(void) {
     CHECK(slot == UINT_MAX && amount == UINT_MAX && session.field_random_state == 0x5656211a);
     CHECK(fdps_save_unit_mp(&actors[4]) == 146);
 
+    /* sub_34520 @0x34520 按 sub_25240 的非空槽总数扫描前 count 个槽位编号。 */
+    actors[0].items[0] = (fdps_saved_item){.flags = FDPS_SAVED_ITEM_EMPTY, .id = 179};
+    actors[0].items[1] = (fdps_saved_item){.flags = 0, .id = 1};
+    fdps_save_set_unit_mp(&actors[0], 100);
+    next = 0;
+    CHECK(fdps_session_next_field_mp_recovery(&session, &next, &slot, &amount) && slot == 0 && amount > 0);
+
+    /* sub_1C2E0 @0x1c2e0 朝向计算：平手时优先纵向。 */
+    CHECK(fdps_saved_cell_facing((fdps_saved_cell){5, 5}, (fdps_saved_cell){5, 8}) == 0);
+    CHECK(fdps_saved_cell_facing((fdps_saved_cell){5, 5}, (fdps_saved_cell){2, 5}) == 1);
+    CHECK(fdps_saved_cell_facing((fdps_saved_cell){5, 5}, (fdps_saved_cell){5, 2}) == 2);
+    CHECK(fdps_saved_cell_facing((fdps_saved_cell){5, 5}, (fdps_saved_cell){8, 5}) == 3);
+    CHECK(fdps_saved_cell_facing((fdps_saved_cell){5, 5}, (fdps_saved_cell){7, 7}) == 0);
+    CHECK(fdps_saved_cell_facing((fdps_saved_cell){5, 5}, (fdps_saved_cell){3, 3}) == 2);
+
     fdps_session_close(&session);
     fdps_disc_close(&disc);
     return 0;
@@ -1257,22 +1181,9 @@ int main(int argc, char **argv) {
         fd2_unlock_file(lock);
         return 0;
     }
-    if (argc == 3 && !strcmp(argv[1], "--fingerprint")) return fingerprint_snapshot(argv[2]);
     if (argc == 4 && !strcmp(argv[1], "--fingerprint-slot")) return fingerprint_slot(argv[3], (unsigned)SDL_atoi(argv[2]));
-    if (argc == 6 && !strcmp(argv[1], "--fingerprint-terrain"))
-        return fingerprint_terrain(argv[2], argv[3], argv[4], argv[5]);
-    if (argc == 6 && !strcmp(argv[1], "--fingerprint-actors"))
-        return fingerprint_actors(argv[2], argv[3], argv[4], argv[5]);
-    if (argc == 7 && !strcmp(argv[1], "--check-cross-disc"))
-        return check_cross_disc(argv[2], argv[3], argv[4], argv[5], argv[6]);
     if (argc == 8 && !strcmp(argv[1], "--copy-active"))
         return copy_active(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
-    if (argc == 7 && !strcmp(argv[1], "--first-active"))
-        return copy_active(argv[2], argv[3], argv[4], NULL, argv[5], argv[6]);
-    if (argc == 9 && !strcmp(argv[1], "--copy-manual"))
-        return copy_manual(argv[2], argv[3], argv[4], argv[5], argv[6], (unsigned)SDL_atoi(argv[7]), argv[8]);
-    if (argc == 8 && !strcmp(argv[1], "--first-manual"))
-        return copy_manual(argv[2], argv[3], argv[4], NULL, argv[5], (unsigned)SDL_atoi(argv[6]), argv[7]);
     CHECK(argc == 1);
     fdps_disc disc = {0};
     fdps_active_snapshot snapshot = {0};

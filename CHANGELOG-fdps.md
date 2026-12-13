@@ -4,6 +4,22 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-13
+
+### Fixed
+
+- 用攻击道具击倒敌人后，可正常领取金钱和物品。背包已满时可替换物品，角色保持在本次移动的落点。
+- 修复敌军使用直线攻击道具后，回合有时无法继续的问题。
+- 施法者移动后，可用 21 号法术将队友送回自己刚离开的格子，结算不再受队伍排列顺序影响。
+- 修复背包中间有空格时，战场和商店无法正确显示、选择或转交后续物品的问题。武器射程数据异常时，换装会保留原装备。
+- 酒馆无法读取存档时返回原来的命令菜单并保留队伍。读档成功后重置商店的选择位置。
+- 双盘打包脚本会使用 `--encoder` 指定的编码器，查看 `--help` 时跳过编码器安装。
+
+### Internal
+
+- 统一背包选槽和移除逻辑，防止传送、转交等行动在结算途中被撤销或写入存档。
+- 修复原版道具调用位置核验和伤害随机数重放，合并重复的桌面测试入口和测试注册逻辑。
+
 ## [0.1.0] - 2026-12-12
 
 《风之纹章》首次发布。用自备的原版双盘数据开始新游戏，或从原版手工槽、活动存档继续战役。Windows、Linux、macOS 和 Android 提供安装包或压缩包。iOS 和 Web 可从源码构建。移动端的验收范围为模拟器。发行包不含原版游戏数据。
@@ -119,5 +135,6 @@
 - 实机回归使用本地双盘、原版存档和目标窗口的 WGC 全帧，对照输入结果、存档、曲目及音效来源。已登记 30 关的胜负和过关分派。[窗口用例](docs/tools/gui-testing.md#fdps-原版窗口) · [逐关分派](docs/fdps/campaign-outcomes.md)
 - 本作独立编号、打包，Android 沿用 FD2SDL 的发行证书。早期逐项修复、图像取时和原版格式的调查可按当时的候选版本查阅。[历史验证记录](docs/history.md#风之纹章)
 
-[Unreleased]: https://github.com/soarqin/fd2sdl/compare/fdpssdl-v0.1.0...HEAD
+[Unreleased]: https://github.com/soarqin/fd2sdl/compare/fdpssdl-v0.1.1...HEAD
+[0.1.1]: https://github.com/soarqin/fd2sdl/releases/tag/fdpssdl-v0.1.1
 [0.1.0]: https://github.com/soarqin/fd2sdl/releases/tag/fdpssdl-v0.1.0

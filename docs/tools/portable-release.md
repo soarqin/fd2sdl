@@ -2,7 +2,7 @@
 
 ## 发行包
 
-两款游戏独立编号。新发行包以 `fd2sdl-vX.Y.Z` 或 `fdpssdl-vX.Y.Z` 开头，同名的 `.sha256` 文件可用于核对下载内容。FD2SDL 的历史版本保留原有 `v0.2.1` 和 `v0.3.0` 标签。《风之纹章》请从 [FDPSSDL 0.1.0](https://github.com/soarqin/fd2sdl/releases/tag/fdpssdl-v0.1.0) 下载，仓库的 Latest 保留给 FD2SDL。[发行记录](https://github.com/soarqin/fd2sdl/releases) · [原版数据与使用方法](../../README.md#使用方法)
+两款游戏独立编号。新发行包以 `fd2sdl-vX.Y.Z` 或 `fdpssdl-vX.Y.Z` 开头，同名的 `.sha256` 文件可用于核对下载内容。FD2SDL 的历史版本保留原有 `v0.2.1` 和 `v0.3.0` 标签。《风之纹章》请从 [FDPSSDL 0.1.1](https://github.com/soarqin/fd2sdl/releases/tag/fdpssdl-v0.1.1) 下载，仓库的 Latest 保留给 FD2SDL。[发行记录](https://github.com/soarqin/fd2sdl/releases) · [原版数据与使用方法](../../README.md#使用方法)
 
 | 发行包后缀 | 游戏 | 使用方法 |
 |---|---|---|
@@ -45,7 +45,7 @@ Android 使用项目指定的 SDK、NDK、CMake 与 JDK。Windows PowerShell 将
 | FDPSSDL | `CMake/FDPS.cmake` 的 `FDPSSDL_VERSION` | [CHANGELOG-fdps.md](../../CHANGELOG-fdps.md) | [Release fdpssdl](../../.github/workflows/release-fdps.yml) | `fdpssdl-vX.Y.Z` |
 
 1. 准备期间，在对应工作流手动运行 `Run workflow`。手动运行只生成候选附件，可以在功能验收前检查打包流程。Windows 包须通过全部文件的 SHA-256、解包启动和随包 SDK 离线重建检查。Linux 与 macOS 用同一源码包重建，并从发行包运行 `--version`。
-2. 确认该游戏功能完整后，设置其正式版本，在对应更新日志中增加 `## [X.Y.Z] - YYYY-MM-DD` 条目。在本作的 Android 模块中同步 `versionName`，并为后续更新递增本作的 `versionCode`。FDPSSDL 0.1.0 使用 `versionCode 1`。
+2. 确认该游戏功能完整后，设置其正式版本，在对应更新日志中增加 `## [X.Y.Z] - YYYY-MM-DD` 条目。在本作的 Android 模块中同步 `versionName`，并为后续更新递增本作的 `versionCode`。FD2SDL 0.5.1 使用 `versionCode 5`，FDPSSDL 0.1.1 使用 `versionCode 2`。
 3. 验收通过后，才向已验收的提交推送该游戏的版本标签。工作流核对标签、程序版本、带日期的更新日志和提交，并只上传本作列出的附件及 SHA-256。旧式 `vX.Y.Z` 标签不触发新工作流。
 
 两款游戏都从各自的源码包构建并校验 Android APK。源码包逐项列出平台文件，APK 的 `assets/` 文件清单必须与构建生成的许可清单一致。FD2SDL 在发布前更新 GitHub Pages，仓库的 `github-pages` 环境需允许 `fd2sdl-v*.*.*` 部署。FDPSSDL 发布桌面包、Android APK、双盘工具和源码包，保留仓库现有的 Latest 指向。

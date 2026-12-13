@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-13
+
+### Fixed
+
+- 读入战场存档时，清除上次展开行动菜单时留下的命令禁用标记。
+
+### Internal
+
+- 统一行动菜单和物品子菜单的图标选择和动画初始化，补充读档后的菜单状态回归测试。
+- 修正原版对照工具的结果判定和测试注册。纯逻辑测试无需安装 Pillow 或 NumPy。
+
 ## [0.5.0] - 2026-12-13
 
 ### Fixed
@@ -133,7 +144,8 @@
 
 - 默认节奏和规则沿用原版流程，启用第 23 章罗德曼招募条件和 30 级经验归零修正。
 
-[Unreleased]: https://github.com/soarqin/fd2sdl/compare/fd2sdl-v0.5.0...HEAD
+[Unreleased]: https://github.com/soarqin/fd2sdl/compare/fd2sdl-v0.5.1...HEAD
+[0.5.1]: https://github.com/soarqin/fd2sdl/releases/tag/fd2sdl-v0.5.1
 [0.5.0]: https://github.com/soarqin/fd2sdl/releases/tag/fd2sdl-v0.5.0
 [0.4.0]: https://github.com/soarqin/fd2sdl/releases/tag/fd2sdl-v0.4.0
 [0.3.0]: https://github.com/soarqin/fd2sdl/releases/tag/v0.3.0

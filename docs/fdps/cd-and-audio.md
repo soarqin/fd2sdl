@@ -2,7 +2,7 @@
 
 [双盘打包工具](../../tools/fdps/README.md) 直接读取自备的两张 CUE/BIN，生成 FDPSSDL 可用的安装目录，将 CD 音轨转成 Ogg Vorbis，也可以生成 ZIP。整个过程无需挂载光盘。
 
-从发行页单独下载 `fdpssdl-v0.1.0-tools.zip` 并解压，在脚本目录打开终端。使用源码包时，脚本位于 `tools/fdps/`。首次运行会在需要时下载并校验 uv，用 uv 准备 Python 3.12。优先使用系统中带 `libvorbis` 的 FFmpeg，其次使用已有的 `oggenc`。两者都不可用时，uv 从 PyPI 下载固定版本的 `imageio-ffmpeg`。工具 ZIP 不内置运行环境或编码器。
+从发行页单独下载 `fdpssdl-v0.1.1-tools.zip` 并解压，在脚本目录打开终端。使用源码包时，脚本位于 `tools/fdps/`。首次运行会在需要时下载并校验 uv，用 uv 准备 Python 3.12。优先使用系统中带 `libvorbis` 的 FFmpeg，其次使用已有的 `oggenc`。两者都不可用时，uv 从 PyPI 下载固定版本的 `imageio-ffmpeg`。工具 ZIP 不内置运行环境或编码器。
 
 以下 `python` 示例适用于已有 Python 3.9 或更新版本、并自行提供编码器的用户。使用启动脚本时可以直接传入相同参数。
 

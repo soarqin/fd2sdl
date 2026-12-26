@@ -9,8 +9,8 @@ execute_process(
         --unset=FD2SDL_APP_PCM_CAPTURE_QUIET
         --unset=FD2SDL_FIELD_RNG_SEED
         --unset=FD2SDL_SAVE_PATH
-        SDL_VIDEODRIVER=dummy
-        SDL_AUDIODRIVER=fd2-a8-intentionally-unavailable
+        SDL_VIDEO_DRIVER=dummy
+        SDL_AUDIO_DRIVER=fd2-a8-intentionally-unavailable
         FD2SDL_TEST_AUDIO_QUIET=1
         "${APP}" --field-play-once
     WORKING_DIRECTORY "${ROOT}"

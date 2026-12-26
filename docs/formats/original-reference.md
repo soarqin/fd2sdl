@@ -33,6 +33,8 @@ SDL 在现有规则入口实现下表的对应行为。表中的地址和原字�
 
 当前锁定 DOSBox-X `2026.10.01` 的 Windows x64 本地二进制摘要。版本标签依据已安装包 manifest 与 PE 元数据，工具不会调用 `--help` 或启动模拟器。
 
+[无窗口显存对照](../tools/replay.md#原版显存对照)核对同一份 SDL2 二进制和版本化用户配置，在独立目录使用专用配置与 `-silent`。该组单独记录虚拟驱动、模拟键盘输入、显示模式及 VGA 帧。原生窗口、声音和完整 LE 对象验收各自保留原判据。
+
 `create` 必须传入 `--bootstrap-config`、实际使用的有序最终 `--config` 文件和 `--set` 覆盖。工具保留每个文件的完整摘要、显式 section／key、autoexec 命令，并检查现有验收的 `svga_s3`、16 MiB、normal core、fixed 20000 cycles、surface／normal2x 等显式合同。静音覆盖为本进程 `mixer nosound=true`，保留声音仿真，不改变系统混音器。
 
 同 tag 官方源码证明，即使指定 `-conf`，该二进制仍先读取版本化用户配置。`Cross::GetPlatformConfigDir/Name` 在本机经同一 Windows API 核得 `C:/Users/Soar/AppData/Local/DOSBox-X/dosbox-x-2026.10.01.conf`，124,891 字节，摘要已固定在 JSON 的 `configuration_source.bootstrap`。该文件与安装目录的 `dosbox-x.conf` 是不同对象。成功读取显式 `-conf` 后不走安装目录的 fallback；不能用安装目录配置替代实际 bootstrap 文件。

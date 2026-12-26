@@ -11,17 +11,20 @@ import tempfile
 import time
 
 from PIL import ImageGrab
+from private_display import require_xvfb
 
+require_xvfb()
 game, original, artifacts = map(lambda value: Path(value).resolve(), sys.argv[1:4])
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 from run_original_comparison import compare, normalize, title_templates
 
-assert original not in (artifacts, *artifacts.parents)
+if artifacts.is_relative_to(original):
+    raise ValueError("artifact path inside original resources")
 artifacts.mkdir(parents=True, exist_ok=True)
 work = Path(tempfile.mkdtemp(prefix="run-", dir=artifacts))
 config = work / "fd2sdl.cfg"
 save = work / "FD2.SAV"
-environment = dict(os.environ, SDL_VIDEO_DRIVER="x11", SDL_AUDIODRIVER="dummy",
+environment = dict(os.environ, SDL_VIDEO_DRIVER="x11", SDL_AUDIO_DRIVER="dummy",
                    FD2SDL_SAVE_PATH=str(save), FD2SDL_TEST_AUDIO_QUIET="1")
 xdotool = sys.argv[4]
 zenity = shutil.which("zenity")

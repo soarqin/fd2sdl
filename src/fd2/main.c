@@ -747,6 +747,10 @@ title_screen:
                                         draw_title_menu_item, &title_draw);
         fd2_vga_upload_current_frame(vga);
         if(title_owner_failed(vga))goto resource_error;
+#ifdef FD2SDL_TEST_REPLAY
+        if (!replay_frame(SDL_GetTicksNS(), "title/%d", selection)) goto resource_error;
+        fd2_input_poll_host_events(&vga->input);
+#endif
 
         if (fd2_input_take_quit(&vga->input)) {
             selection = FD2_TITLE_ACTION_HOST_QUIT;

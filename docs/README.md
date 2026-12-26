@@ -59,7 +59,8 @@ FD2SDL 的默认配置沿用原版节奏，启用第 23 章罗德曼招募、30 
 - [工具速查](tools/README.md)：构建、测试、调试入口和常用数据工具。
 - [冷定义工具](tools/static-data.md) · 从 FD2.EXE 导出冷表、构建期生成、消费契约和原字节校验。
 - [跨平台命令约定](tools/platforms.md)：Windows PowerShell／Linux Bash、构建输出、Python、环境变量和只读二进制检查。
-- [图形自动化测试](tools/gui-testing.md)：SDL 原生窗口、真实按键、截图、退出与隔离存档的验证流程。
+- [离屏输入回放](tools/replay.md)覆盖两作标题和 FD2 首战。[原版显存对照](tools/replay.md#原版显存对照)说明如何无窗口运行 DOSBox-X、核对标题和普攻画面、复用原版记录。
+- [原生窗口测试](tools/gui-testing.md)用于验证窗口、宿主输入、截图、退出与隔离存档。
 - [IDA Domain API／idalib](tools/ida.md)：环境、只读查询、授权发布流程与陷阱。
 - [跨平台发布](tools/portable-release.md)：发行包、发布流程与对应源码的重建。
 - [Windows Release](tools/windows-release.md)：本地包、实际依赖清单与离线重建。

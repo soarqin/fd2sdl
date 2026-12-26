@@ -21,7 +21,7 @@ import time
 
 from PIL import Image
 
-from fd2_display_requirement import windows_display_requirement
+from fd2_display_requirement import display_restored, windows_display_requirement
 from audit_g4_render_source import archive_entries
 from fd2_item_list_oracle import inventory_templates
 from fd2_magic_list_oracle import prepare as magic_templates
@@ -377,7 +377,7 @@ def run(args):
     finally:
         report['sources_unchanged']=unchanged(inputs,original,before,root,sources)
         report['frozen_inputs']=inputs;report['readonly_original_identity']=before
-        report['ok'] &= report['sources_unchanged'] and report['display_requirement'].get('released') is True
+        report['ok'] &= report['sources_unchanged'] and display_restored(report['display_requirement'])
         if not report['ok']:report['status']='failed'
         write(output/'comparison.json',report)
     return report

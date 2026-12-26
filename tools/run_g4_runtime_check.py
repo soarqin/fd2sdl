@@ -17,7 +17,7 @@ import struct
 import time
 
 from PIL import Image
-from fd2_display_requirement import windows_display_requirement
+from fd2_display_requirement import display_restored, windows_display_requirement
 from run_g2_battle_check import freeze, unchanged, sha
 from fd2_save_checks import decode_save
 from run_original_comparison import Capture, archive_entry, decode_image, normalize, running, title_templates
@@ -253,7 +253,7 @@ def run(args):
         report['sources_unchanged']=unchanged(inputs,original,before,root,sources)
         report['frozen_inputs']=inputs
         report['readonly_original_identity']=before
-        report['ok'] &= report['sources_unchanged'] and report['display_requirement'].get('released') is True
+        report['ok'] &= report['sources_unchanged'] and display_restored(report['display_requirement'])
         if not report['ok']:report['status']='failed'
         write(output/'comparison.json',report)
     return report

@@ -6,6 +6,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include "private_display.h"
 
 typedef Display InputTarget;
 static int tap(InputTarget *display, KeySym symbol, unsigned long delay_us) {
@@ -24,6 +25,10 @@ static int tap(InputTarget *display, KeySym symbol, unsigned long delay_us) {
 
 int main(int argc, char **argv) {
     if (argc != 2 && argc != 3) return 2;
+    if (!private_xvfb_display()) {
+        fprintf(stderr, "requires a private xvfb-run display\n");
+        return 1;
+    }
     Display *display = XOpenDisplay(NULL);
     if (!display) {
         fprintf(stderr, "cannot open X display\n");

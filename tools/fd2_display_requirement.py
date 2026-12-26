@@ -1,9 +1,4 @@
-"""Windows图形测试临时显示需求；授权主动点亮，主线程finally恢复原要求。
-
-测试宿主设施，不属于FD2原版ABI。基于Microsoft SetThreadExecutionState及
-已核的console/session显示通知。授权的独立zero MOVE仅用于重置显示空闲，
-不投游戏键、不点击、不改焦点；显式临时电源副本由独立journal恢复。
-"""
+"""Windows 实窗默认保持显示状态。显式请求的临时显示需求在原线程撤销。"""
 from contextlib import contextmanager, nullcontext
 import ctypes
 import os
@@ -151,58 +146,19 @@ def _input_desktop():
     return result
 
 
-def _reset_display_idle():
-    """仅发送一次相对零位移MOVE；记录真实指针及LastInputInfo，不做补发。"""
-    from ctypes import wintypes
-    class MOUSEINPUT(ctypes.Structure):
-        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG),
-            ("data", wintypes.DWORD), ("flags", wintypes.DWORD),
-            ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
-    class KEYBDINPUT(ctypes.Structure):
-        _fields_ = [("vk", wintypes.WORD), ("scan", wintypes.WORD),
-            ("flags", wintypes.DWORD), ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
-    class HARDWAREINPUT(ctypes.Structure):
-        _fields_ = [("msg", wintypes.DWORD), ("low", wintypes.WORD), ("high", wintypes.WORD)]
-    class PAYLOAD(ctypes.Union):
-        _fields_ = [("mouse", MOUSEINPUT), ("keyboard", KEYBDINPUT), ("hardware", HARDWAREINPUT)]
-    class INPUT(ctypes.Structure):
-        _fields_ = [("type", wintypes.DWORD), ("payload", PAYLOAD)]
-    class LASTINPUTINFO(ctypes.Structure):
-        _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
-    user = ctypes.WinDLL("user32.dll", use_last_error=True)
-    user.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
-    user.GetCursorPos.restype = wintypes.BOOL
-    user.GetLastInputInfo.argtypes = [ctypes.POINTER(LASTINPUTINFO)]
-    user.GetLastInputInfo.restype = wintypes.BOOL
-    user.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
-    user.SendInput.restype = wintypes.UINT
-    def sample():
-        point, last = wintypes.POINT(), LASTINPUTINFO()
-        last.cbSize = ctypes.sizeof(last)
-        cursor_ok = bool(user.GetCursorPos(ctypes.byref(point)))
-        idle_ok = bool(user.GetLastInputInfo(ctypes.byref(last)))
-        return {"ok": cursor_ok and idle_ok, "cursor_ok": cursor_ok, "idle_ok": idle_ok,
-            "point": [int(point.x), int(point.y)] if cursor_ok else None,
-            "last_input_tick": int(last.dwTime) if idle_ok else None}
-    result = {"kind": "display-idle-reset-only", "before": sample(),
-              "dx": 0, "dy": 0, "flags": 1, "count": 1, "inserted": 0}
-    if not result["before"]["ok"]:
-        result["ok"] = False
-        return result
-    event = INPUT()
-    event.payload.mouse.flags = 1  # MOUSEEVENTF_MOVE，无键、按钮或绝对坐标。
-    result["inserted"] = int(user.SendInput(1, ctypes.byref(event), ctypes.sizeof(event)))
-    result["after"] = sample()
-    result["pointer_unchanged"] = result["before"]["point"] == result["after"]["point"]
-    result["idle_timestamp_changed"] = result["before"]["last_input_tick"] != result["after"]["last_input_tick"]
-    result["ok"] = result["inserted"] == 1 and result["after"]["ok"] and result["pointer_unchanged"]
-    return result
+def display_restored(record):
+    """旧收据需要有撤销记录。只读检查必须明确没有申请显示需求。"""
+    if record.get("status") == "preserved":
+        return (record.get("hold_display") is False and record.get("separate_wake_API_called") is False
+                and record.get("requested") is False and record.get("acquired") is False
+                and record.get("powerplan_changed") is False and record.get("wake_requested") is False
+                and record.get("input_desktop", {}).get("ok") is True)
+    return record.get("released") is True
 
 
 def _windows_calls():
     return SimpleNamespace(snapshot=_display_snapshot, set_state=_set_execution_state,
-        desktop=_input_desktop, reset_idle=_reset_display_idle,
-        wait=time.sleep, thread_id=threading.get_native_id)
+        desktop=_input_desktop, thread_id=threading.get_native_id)
 
 
 def _on(snapshot):
@@ -213,17 +169,13 @@ def _on(snapshot):
 
 
 @contextmanager
-def windows_display_requirement(record, *, power_journal=None, require_display_on=False):
-    """一次入口一次申请；异常仍先完成body的owned清理，再同线程撤销。
-
-    record由入口最终写入报告。硬终止不保证Python finally，不伪造released。
-    """
+def windows_display_requirement(record, *, hold_display=False, power_journal=None):
+    """只检查活动桌面。显式保持显示时，先清理本轮窗口，再同线程撤销需求。"""
     record.update(platform=sys.platform, requested=False, acquired=False, released=False,
         status="not_applicable", powerplan_changed=False, separate_wake_API_called=False,
-        acquire_can_force_display_on=True, conditional_acquire_not_atomic=True,
-        require_display_on=require_display_on)
-    if require_display_on and power_journal is not None:
-        raise ValueError('ON先验模式不允许电源方案或恢复journal')
+        wake_requested=False, hold_display=hold_display)
+    if not hold_display and power_journal is not None:
+        raise ValueError("临时电源方案需要显式保持显示")
     if sys.platform != "win32":
         yield record
         return
@@ -241,16 +193,25 @@ def windows_display_requirement(record, *, power_journal=None, require_display_o
             before.get("same_as_active_console") is True and before.get("SM_REMOTESESSION") == 0)
         notifications = all(before.get(key, {}).get("ok") is True
                             for key in ("console_display", "session_display"))
-        if not interactive or not notifications:
+        if not interactive or (hold_display and not notifications):
             record["status"] = "blocked_environment"
             raise RuntimeError("非活动console或显示通知无效；未启动窗口")
-        if require_display_on and not _on(before):
-            record['status']='blocked_environment'
-            raise RuntimeError('显示未确认ON；ON先验模式未申请需求或唤醒，未启动窗口')
         record["input_desktop"] = api.desktop()
         if record["input_desktop"].get("ok") is not True:
             record["status"] = "blocked_environment"
             raise RuntimeError("活动输入桌面不可用或未解锁；未启动窗口")
+    except BaseException as error:
+        record["preflight_error"] = _error(error)
+        raise
+    if not hold_display:
+        record["status"] = "preserved"
+        try:
+            yield record
+        except BaseException as error:
+            record["body_error"] = _error(error)
+            raise
+        return
+    try:
         record["wake_requested"] = not _on(before)
         record["requested"] = True
         record["acquire"] = {"flags": REQUIRED_FLAGS, "thread_id": owner,
@@ -272,19 +233,7 @@ def windows_display_requirement(record, *, power_journal=None, require_display_o
             # 有界的一次申请后核验；不循环唤醒，不向游戏或前台投键。
             record["after_wake"] = api.snapshot()
             if not _on(record["after_wake"]):
-                # 先复核桌面再独立重置显示空闲；绝不作为游戏输入回退。
-                record["desktop_before_idle_reset"] = api.desktop()
-                if record["desktop_before_idle_reset"].get("ok") is not True:
-                    raise RuntimeError("活动输入桌面不可用；未发送显示唤醒输入")
-                record["separate_wake_API_called"] = True
-                record["idle_reset"] = api.reset_idle()
-                if record["idle_reset"].get("ok") is not True:
-                    raise RuntimeError("零位移显示唤醒失败或指针变化；未补发，未启动窗口")
-                record["idle_reset_wait_seconds"] = 1.0
-                api.wait(1.0)
-                record["after_idle_reset"] = api.snapshot()
-                if not _on(record["after_idle_reset"]):
-                    raise RuntimeError("一次零位移唤醒后console/session仍非ON；已停止并恢复显示需求")
+                raise RuntimeError("申请显示需求后仍未确认开启，停止实窗测试")
             record["desktop_after_wake"] = api.desktop()
             if record["desktop_after_wake"].get("ok") is not True:
                 raise RuntimeError("主动点亮后活动输入桌面不可用；未启动窗口")

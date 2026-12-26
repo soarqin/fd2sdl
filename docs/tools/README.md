@@ -4,13 +4,14 @@
 
 ## 常规回归
 
-默认不开启测试。下列测试构建不需要原版资源，覆盖启动与资源边界、存档、输入、战场提交与拒绝路径、准备流程、音频和冷定义。Python 工具回归也通过 CTest 注册。
+默认不开启测试。启用 `BUILD_TESTING` 后，日常回归不打开桌面窗口。下列命令无需原版资源，覆盖启动与资源边界、存档、输入、战场提交与拒绝路径、准备流程、音频、冷定义和 Python 工具。复用曾启用实窗的构建目录时，给 CTest 加 `-LE '^graphics$'`。
 
 Windows（PowerShell，MSVC）：
 
 ```powershell
 cmake -S . -B build/windows-test -A x64 -DBUILD_TESTING=ON
 cmake --build build/windows-test --config Debug --parallel
+ctest --test-dir build/windows-test -C Debug -N
 ctest --test-dir build/windows-test -C Debug --output-on-failure --no-tests=error
 ```
 
@@ -19,16 +20,23 @@ Linux（Bash）：
 ```bash
 cmake -S . -B build/linux-test -DBUILD_TESTING=ON
 cmake --build build/linux-test --parallel
+ctest --test-dir build/linux-test -N
 ctest --test-dir build/linux-test --output-on-failure --no-tests=error
 ```
 
-配置时加 `-DFD2SDL_TEST_ORIGINAL=ON` 可注册依赖原版数据的代表用例：标题和动画、回合与战斗、存取档、准备交接、过场及原版资源读取。需要[运行资源](../user-guide.md#游戏资源和启动模式)和 `original_game/START.SAV`；缺文件时 CTest 报未运行，不记为通过。用 `-L original-resources` 只选这组，用 `-LE original-resources` 排除这组。它们运行的是 SDL，不是 DOSBox 对照。
+配置时加 `-DFD2SDL_TEST_ORIGINAL=ON` 可测试 FD2 标题和动画、回合与战斗、存取档、准备交接及过场。需要[运行资源](../user-guide.md#游戏资源和启动模式)和 `original_game/START.SAV`。缺文件时 CTest 报未运行，不记为通过。用 `-L original-resources` 选择依赖原版资源的用例，或用 `-LE original-resources` 排除它们。FDPS 资源选项见下文。
 
-FD2 的 Linux 窗口烟测需要 X11 和 XTest 开发库及 `xvfb-run`、`xauth`。Windows WGC 工具需要 MSVC、Windows SDK 和 C++/WinRT。用 `ctest --test-dir build/linux-test -N` 或 `ctest --test-dir build/windows-test -C Debug -N` 核对清单。需要将图形依赖缺失视为配置错误时，加 `-DFD2SDL_REQUIRE_GUI_TESTS=ON`。[原生窗口测试](gui-testing.md)
+### 输入和画面
+
+优先运行[离屏输入回放](replay.md)。启用相应游戏的原版资源测试后，`ctest -L '^replay$'` 覆盖两作标题和 FD2 首战的待机、普攻、击倒及撤销。用 `-L '^dosbox-reference$'` 单独复核已注册的标题录制。两组都不启动 DOSBox。
+
+Windows 上对照原版时，按[原版显存对照](replay.md#原版显存对照)指定 `FD_DOSBOX_X`，用 `-L '^dosbox-replay$'` 选择两作标题和 FD2 首战 FULL 普攻。缺少匹配记录时，脚本在无窗口模式下运行原版 EXE，读取显存和调色板。已有记录时只重跑 SDL，按帧复核。
+
+验证系统事件、文件选择器、着色器或实际窗口时，配置时加 `-DFD_ENABLE_GUI_TESTS=ON`。需将图形依赖缺失视作配置错误时改用 `-DFD2SDL_REQUIRE_GUI_TESTS=ON`，它也会启用实窗。先用 `-N -L '^graphics$'` 核对注册清单。Windows 使用 WGC 和后台定向输入，Linux 使用独立 Xvfb。[原生窗口测试](gui-testing.md)
 
 ### FD2 逐关回放
 
-Windows 通过 `FD2SDL_STAGE_REFERENCES` 指定本机 DOSBox-X 的胜利、入场、重启、战败或[第 25 关五箱](gui-testing.md#fd2-第-25-关五箱联动)记录。用 `ctest --test-dir build/windows-test -C Release -N -L '^fd2-stage$' --no-tests=error` [核对逐关回放清单](gui-testing.md#fd2-按关卡和分支回放)。用 `--item-chain` [追踪两条路线的物品持有人](gui-testing.md#fd2-第-25-至-29-关交接与两种结局)。
+Windows 启用实窗后，通过 `FD2SDL_STAGE_REFERENCES` 指定本机 DOSBox-X 的胜利、入场、重启、战败或[第 25 关五箱](gui-testing.md#fd2-第-25-关五箱联动)记录。用 `ctest --test-dir build/windows-test -C Release -N -L '^fd2-stage$' --no-tests=error` [核对逐关回放清单](gui-testing.md#fd2-按关卡和分支回放)。用 `--item-chain` [追踪两条路线的物品持有人](gui-testing.md#fd2-第-25-至-29-关交接与两种结局)。
 
 ### FDPS 原版资源回归
 
@@ -46,7 +54,7 @@ ctest --test-dir build/windows-fdps-reference -C Release -R '^fdps_original_reso
 
 用例只读访问参照资源。单配置生成器省略 `--config Release` 和 `-C Release`。
 
-FDPS 的窗口画面对照在 Windows 使用原版介质和 DOSBox-X 运行取证。按场景设置对应的录制目录后，用 `ctest --test-dir build/windows-fdps-reference -C Release -N -L graphics` 查看窗口用例。常规测试构建仍可运行无窗口的格式、存档和游戏逻辑回归。[FDPS 原版窗口](gui-testing.md#fdps-原版窗口)
+FDPS 的标题回放只读安装目录中的 `MISC.VFS`，有匹配记录时还会复核原版画面。Windows 实窗对照需要另外启用窗口测试并按场景设置录制目录。用 `ctest --test-dir build/windows-fdps-reference -C Release -N -L graphics` 查看窗口用例。[FDPS 原版窗口](gui-testing.md#fdps-原版窗口)
 
 ### FDPS 战役入口回归
 
@@ -101,7 +109,7 @@ CTest 为所有用例设置 `FD2SDL_CONFIG=none`。正常运行和手工测试�
 
 ```powershell
 ctest --test-dir build/windows-test -C Debug -N
-ctest --test-dir build/windows-test -C Debug -R '^(settings|input|gamepad|pacing|launcher_controls|launcher_window)$' --output-on-failure --no-tests=error
+ctest --test-dir build/windows-test -C Debug -R '^(settings|input|gamepad|pacing|launcher_controls)$' --output-on-failure --no-tests=error
 ```
 
 ## 定向命令

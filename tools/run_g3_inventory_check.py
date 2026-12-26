@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import fd2_g3_prepare_oracle as oracle
 import fd2_g3_prepare_pages as pages
 from fd2_item_list_oracle import inventory_templates
-from fd2_display_requirement import windows_display_requirement
+from fd2_display_requirement import display_restored, windows_display_requirement
 import run_g3_prepare_check as base
 from run_g2_battle_check import freeze,unchanged,sha,fingerprint
 from fd2_save_checks import decode_save
@@ -265,7 +265,7 @@ def run(args):
             report['final_sources_unchanged']=False
             report.setdefault('secondary_errors',[]).append({'phase':'final_sources_guard',
                 'error':{'type':type(error).__name__,'message':str(error)}})
-        report['ok'] &= report['final_sources_unchanged'] and report['display_requirement'].get('released') is True
+        report['ok'] &= report['final_sources_unchanged'] and display_restored(report['display_requirement'])
         if not report['ok']:report['status']='failed'
         try:write(output/'comparison.json',report)
         except BaseException as error:

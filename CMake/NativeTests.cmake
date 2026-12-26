@@ -43,7 +43,17 @@ if(WIN32)
             execute_process(COMMAND ${Python3_EXECUTABLE} -c "import PIL"
                 RESULT_VARIABLE fd2_pillow_status ERROR_QUIET)
         endif()
-        if(FD_BUILD_FDPS AND FDPSSDL_TEST_ORIGINAL)
+        if(FD_BUILD_FDPS AND FDPSSDL_TEST_ORIGINAL AND fd2_pillow_status EQUAL 0 AND
+           Python3_VERSION VERSION_GREATER_EQUAL "3.10" AND FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING AND
+           EXISTS "${FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING}/target-frame-clock-sequence/SHA256SUMS")
+            add_test(NAME fdps_original_final_target_sequence COMMAND ${Python3_EXECUTABLE} -B
+                "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_ending_window.py" --target-sequence
+                "$<TARGET_FILE:fdps_opening_reference_test>" "${FDPSSDL_ORIGINAL_INSTALL}"
+                "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING}")
+            set_tests_properties(fdps_original_final_target_sequence PROPERTIES
+                TIMEOUT 35 LABELS "original-resources")
+        endif()
+        if(FD_ENABLE_GUI_TESTS AND FD_BUILD_FDPS AND FDPSSDL_TEST_ORIGINAL)
             if(fd2_pillow_status EQUAL 0)
                 add_test(NAME fdps_launcher_window COMMAND fd2_field_play_input_driver run-job 115000
                     ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_launcher_windows_test.py"
@@ -456,16 +466,6 @@ if(WIN32)
                         "${fdps_reference_cd1}" "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING}")
                     set_tests_properties(fdps_original_complete_ending_window PROPERTIES
                         RUN_SERIAL TRUE TIMEOUT 665 LABELS "e2e;graphics;original-resources")
-                    if(EXISTS "${FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING}/target-frame-clock-sequence/SHA256SUMS")
-                        add_test(NAME fdps_original_final_target_sequence COMMAND ${Python3_EXECUTABLE} -B
-                            "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_reference_ending_window.py" --target-sequence
-                            "$<TARGET_FILE:fdps_opening_reference_test>" "${FDPSSDL_ORIGINAL_INSTALL}"
-                            "${fdps_reference_cd2}" "${FDPSSDL_ORIGINAL_COMPLETE_ENDING_RECORDING}")
-                        set_tests_properties(fdps_original_final_target_sequence PROPERTIES
-                            TIMEOUT 35 LABELS "original-resources")
-                    else()
-                        message(STATUS "FDPS original target sequence test unavailable without the native sequence recording")
-                    endif()
                 endif()
                 if(FDPSSDL_ORIGINAL_CD2_FIELD_RECORDING)
                     add_test(NAME fdps_original_cd2_field_window COMMAND fd2_field_play_input_driver run-job 80000
@@ -672,7 +672,7 @@ if(WIN32)
                 message(STATUS "FDPS original-game WGC comparisons unavailable: Python 3.10 or newer with Pillow is required")
             endif()
         endif()
-        if(FD_BUILD_FD2 AND FD2SDL_TEST_ORIGINAL)
+        if(FD_ENABLE_GUI_TESTS AND FD_BUILD_FD2 AND FD2SDL_TEST_ORIGINAL)
             if(fd2_pillow_status EQUAL 0)
                 add_test(NAME launcher_window COMMAND fd2_field_play_input_driver run-job 120000
                     ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/launcher_windows_test.py"
@@ -860,7 +860,7 @@ if(WIN32)
                     --driver $<TARGET_FILE:fd2_field_play_input_driver>
                     --game $<TARGET_FILE:fd2sdl>
                     --root ${PROJECT_SOURCE_DIR}
-                    --artifacts ${CMAKE_BINARY_DIR}/test-artifacts/field-play-input)
+                    --artifacts ${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/field-play-input)
             set_tests_properties(field_play_input PROPERTIES
                 TIMEOUT 180 LABELS "e2e;graphics;original-resources" RUN_SERIAL TRUE
                 REQUIRED_FILES "${fd2_original_files}")
@@ -872,7 +872,7 @@ if(WIN32)
     endif()
 endif()
 
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND FD_BUILD_FD2)
+if(FD_ENABLE_GUI_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND FD_BUILD_FD2)
     find_program(FD2SDL_XVFB_EXECUTABLE Xvfb)
     find_program(FD2SDL_XVFB_RUN_EXECUTABLE xvfb-run)
     find_program(FD2SDL_XAUTH_EXECUTABLE xauth)
@@ -890,7 +890,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND FD_BUILD_FD2)
         add_executable(fd2_native_window_test tests/platform/linux/native_window_test.c src/fd2/input.c)
         target_link_libraries(fd2_native_window_test PRIVATE X11::Xtst ${FD2SDL_SDL3_TARGET})
         add_test(NAME native_window COMMAND ${fd2_xvfb} ${CMAKE_COMMAND} -E env
-            SDL_VIDEODRIVER=x11 $<TARGET_FILE:fd2_native_window_test>)
+            SDL_VIDEO_DRIVER=x11 $<TARGET_FILE:fd2_native_window_test>)
         set_tests_properties(native_window PROPERTIES TIMEOUT 20 LABELS graphics RUN_SERIAL TRUE)
         if(FD2SDL_TEST_ORIGINAL)
             if(FD2SDL_XDOTOOL AND fd2_linux_capture_status EQUAL 0)
@@ -910,7 +910,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND FD_BUILD_FD2)
             add_test(NAME field_play_input COMMAND ${fd2_xvfb} ${Python3_EXECUTABLE} -B
                 "${PROJECT_SOURCE_DIR}/tests/platform/linux/field_play_input.py"
                 $<TARGET_FILE:fd2_field_play_input_driver> $<TARGET_FILE:fd2sdl>
-                "${PROJECT_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/test-artifacts/field-play-input")
+                "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/field-play-input")
             set_tests_properties(field_play_input PROPERTIES TIMEOUT 120
                 LABELS "e2e;graphics;original-resources" RUN_SERIAL TRUE
                 REQUIRED_FILES "${fd2_original_files}")

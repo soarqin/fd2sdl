@@ -119,6 +119,22 @@ foreach(disc IN ITEMS 1 2)
     endif()
 endforeach()
 
+fd_add_replay(fdps_title_replay fdps_launcher_test fdps title "${FDPSSDL_ORIGINAL_INSTALL}")
+set(FDPSSDL_ORIGINAL_TITLE_EMPTY_RECORDING "${fdps_prologue_root}/title-empty-save"
+    CACHE PATH "DOSBox-X title selection frames with no save")
+if(EXISTS "${FDPSSDL_ORIGINAL_TITLE_EMPTY_RECORDING}/SHA256SUMS")
+    fd_add_replay(fdps_title_empty_reference_replay fdps_launcher_test fdps title "${FDPSSDL_ORIGINAL_INSTALL}"
+        --reference "${FDPSSDL_ORIGINAL_TITLE_EMPTY_RECORDING}")
+else()
+    message(STATUS "fdps_title_empty_reference_replay not registered: missing title-empty-save/SHA256SUMS")
+endif()
+if(EXISTS "${FDPSSDL_ORIGINAL_TITLE_SAVE_RECORDING}/SHA256SUMS")
+    fd_add_replay(fdps_title_reference_replay fdps_launcher_test fdps title-saved "${FDPSSDL_ORIGINAL_INSTALL}"
+        --reference "${FDPSSDL_ORIGINAL_TITLE_SAVE_RECORDING}")
+else()
+    message(STATUS "fdps_title_reference_replay not registered: missing title-with-save/SHA256SUMS")
+endif()
+
 add_test(NAME fdps_original_static_data COMMAND ${Python3_EXECUTABLE} -B
     "${PROJECT_SOURCE_DIR}/tools/fdps/verify_static_data.py" "${FDPSSDL_ORIGINAL_INSTALL}/FDPS.EXE" --field-grids)
 set_tests_properties(fdps_original_static_data PROPERTIES LABELS "original-resources" TIMEOUT 30)

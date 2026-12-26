@@ -1,5 +1,6 @@
 /* 从同一桌面入口验证渲染重置、地形时序和菜单操作。 */
 #include "fdps/launcher.c"
+#include "replay.h"
 #include <stdio.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
@@ -159,7 +160,37 @@ done:
     return 1;
 }
 
+/* sub_2A2B0 @0x2a2b0 的标题读键和绘制，跳过影片，不打开实体手柄。 */
+static int replay_title(int argc, char **argv) {
+    static setup ui;
+    title_loop loop = {0};
+    fdps_settings settings;
+    int status = 1;
+    ui.renderer = replay_open(argc - 3, argv + 3);
+    CHECK(ui.renderer && SDL_getenv("FDPSSDL_SAVE_PATH"));
+    CHECK(fdps_settings_read(&settings, ""));
+    ui.settings = &settings;
+    ui.input.settings = &settings;
+    CHECK(fdps_disc_init(&ui.disc, argv[1], NULL, NULL) == 0);
+    CHECK((ui.title = load_original_title(&ui, &loop)));
+    enter_original_title(&ui);
+    printf("title saved %d\n", (int)ui.title->saved);
+    while (!ui.done) {
+        CHECK(!ui.title->fading && draw_original_title(ui.title));
+        CHECK(replay_frame(SDL_GetTicksNS(), "title/%u", loop.selected));
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) dispatch_input(&ui, &event, true);
+    }
+    CHECK(ui.result == DESKTOP_CLOSED);
+    status = 0;
+done:
+    close_original_title(ui.title);
+    fdps_disc_close(&ui.disc);
+    return replay_close() ? status : 1;
+}
+
 int main(int argc, char **argv) {
+    if (argc >= 4 && !SDL_strcmp(argv[2], "title")) return replay_title(argc, argv);
     if (argc != 2) return 1;
     if (!SDL_strcmp(argv[1], "render_reset")) return check_render_reset();
     if (!SDL_strcmp(argv[1], "terrain_timing")) return check_terrain_timing();

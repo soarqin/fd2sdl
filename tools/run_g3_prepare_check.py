@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import fd2_g3_prepare_oracle as oracle
 import fd2_g3_prepare_pages as pages
-from fd2_display_requirement import windows_display_requirement
+from fd2_display_requirement import display_restored, windows_display_requirement
 from fd2_transition_oracle import picker_image,picker_match,town_images
 from run_g2_battle_check import freeze,unchanged,sha,fingerprint
 from run_g4_detail_check import detail_series,series_checkpoint
@@ -492,7 +492,7 @@ def inherit_original(path,prepared,args,inputs,original_before):
         sealed[str(file)]=value;return file
     report=json.loads(seal(path).read_text(encoding='utf-8'))
     if report.get('scenario')!=args.scenario or report.get('final_sources_unchanged') is not True or \
-        report.get('original_before')!=original_before or report.get('display_requirement',{}).get('released') is not True:
+        report.get('original_before')!=original_before or not display_restored(report.get('display_requirement',{})):
         raise ValueError('继承原版场景/原资源/最终来源或显示恢复门不同')
     originals=[case for case in report.get('cases',[]) if case.get('kind')=='original']
     if len(originals)!=1:raise ValueError('继承报告需要唯一原版端')
@@ -690,7 +690,7 @@ def run(args):
         if inherited:
             report['inherited_original_final_files_unchanged']=inherited_unchanged(inherited)
             report['final_sources_unchanged'] &= report['inherited_original_final_files_unchanged']
-        report['ok'] &= report['final_sources_unchanged'] and report['display_requirement'].get('released') is True
+        report['ok'] &= report['final_sources_unchanged'] and display_restored(report['display_requirement'])
         if not report['ok']:report['status']='failed'
         write_json(output/'comparison.json',report)
     return report

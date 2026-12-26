@@ -7,6 +7,7 @@
 #include <stdio.h>
 
 #include "fd2/input.h"
+#include "private_display.h"
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr, "%s:%d: %s (%s)\n", __FILE__, __LINE__, #expr, SDL_GetError()); \
@@ -14,6 +15,10 @@
 } } while (0)
 
 int main(void) {
+    if (!private_xvfb_display()) {
+        fprintf(stderr, "requires a private xvfb-run display\n");
+        return 1;
+    }
     int status = 1;
     SDL_Window *window = NULL;
     SDL_Renderer *renderer = NULL;

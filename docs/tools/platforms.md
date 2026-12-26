@@ -165,52 +165,47 @@ MSVC 的持续迭代源码、头文件和构建输出使用项目目录，或经
 
 ## 环境变量与存档副本
 
-正式 GUI 测试不要设置 `SDL_VIDEODRIVER=dummy`。以下仅演示无窗口资源检查；完成后恢复环境，避免影响随后启动的窗口。
+[离屏回放](replay.md)只初始化 SDL 事件系统，使用软件渲染器直接绘制到内存。测试脚本只在子进程中指定 `SDL_VIDEO_DRIVER=dummy` 和 `SDL_AUDIO_DRIVER=dummy`，避免意外访问真实设备。若启动了视频子系统，回放检查会失败。
+
+Windows 的[原版显存对照](replay.md#原版显存对照)另用 DOSBox-X SDL2 的 `-silent` 模式和 Windows Job，不依赖 WGC。Linux、macOS 可运行普通 SDL 离屏回放，此组 Windows 模拟器用例不在这些平台注册。
+
+原生窗口验收须使用真实视频驱动。以下仅演示手工执行无窗口资源检查，完成后恢复环境，避免影响随后启动的窗口。
 
 Windows（PowerShell）：
 
 ```powershell
-$oldVideo = $env:SDL_VIDEODRIVER
-$oldAudio = $env:SDL_AUDIODRIVER
+$oldVideo = $env:SDL_VIDEO_DRIVER
+$oldAudio = $env:SDL_AUDIO_DRIVER
 try {
-    $env:SDL_VIDEODRIVER = 'dummy'
-    $env:SDL_AUDIODRIVER = 'dummy'
-    ./build/windows/Debug/fd2sdl.exe --field-play-once
+    $env:SDL_VIDEO_DRIVER = 'dummy'
+    $env:SDL_AUDIO_DRIVER = 'dummy'
+    ./build/windows/Debug/fd2sdl.exe --no-config --field-play-once
 } finally {
-    $env:SDL_VIDEODRIVER = $oldVideo
-    $env:SDL_AUDIODRIVER = $oldAudio
+    $env:SDL_VIDEO_DRIVER = $oldVideo
+    $env:SDL_AUDIO_DRIVER = $oldAudio
 }
 ```
 
 Linux（Bash）：
 
 ```bash
-SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/linux/fd2sdl --field-play-once
+SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy ./build/linux/fd2sdl --no-config --field-play-once
 ```
 
-写存档的检查必须使用独立副本，不把 `FD2SDL_SAVE_PATH` 指向 `original_game/`。
+写存档的检查必须使用独立副本，不把 `FD2SDL_SAVE_PATH` 或 `FDPSSDL_SAVE_PATH` 指向原版目录。离屏回放在 `build/test-artifacts/runs/replay/` 下自动创建每轮独立目录。验证存档读写时，在启用 `FD2SDL_TEST_ORIGINAL` 的完整测试构建中运行以下用例。
 
 Windows（PowerShell）：
 
 ```powershell
-$work = Join-Path ([System.IO.Path]::GetTempPath()) ('fd2-check-' + [guid]::NewGuid())
-New-Item -ItemType Directory -Path $work | Out-Null
-Copy-Item -LiteralPath original_game/FD2.SAV -Destination (Join-Path $work 'FD2.SAV')
-$oldSave = $env:FD2SDL_SAVE_PATH
-try {
-    $env:FD2SDL_SAVE_PATH = Join-Path $work 'FD2.SAV'
-    ./build/windows/Debug/fd2sdl.exe --field-play 0
-} finally {
-    $env:FD2SDL_SAVE_PATH = $oldSave
-}
+ctest --test-dir build/windows-test -C Debug -N -R '^(field_save|field_active_rejection)$'
+ctest --test-dir build/windows-test -C Debug -R '^(field_save|field_active_rejection)$' --output-on-failure --no-tests=error
 ```
 
 Linux（Bash）：
 
 ```bash
-work=$(mktemp -d "${TMPDIR:-/tmp}/fd2-check.XXXXXX")
-cp original_game/FD2.SAV "$work/FD2.SAV"
-FD2SDL_SAVE_PATH="$work/FD2.SAV" ./build/linux/fd2sdl --field-play 0
+ctest --test-dir build/linux-test -N -R '^(field_save|field_active_rejection)$'
+ctest --test-dir build/linux-test -R '^(field_save|field_active_rejection)$' --output-on-failure --no-tests=error
 ```
 
 临时目录保留供检查；确认不再需要后，只删除这次创建的目录。历史证据中的 `/tmp/...` 路径是 Linux 当时的产物位置，Windows 重跑应指向新建工作目录，不把旧路径当作仍存在的输入。

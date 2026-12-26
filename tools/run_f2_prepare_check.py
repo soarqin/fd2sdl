@@ -1,6 +1,6 @@
 """F2准备页单一受控代表：复用G3 p2-self-give的原资源及完整SAV oracle。
 
-原版后SDL串行，owned run-job/WGC/输入/清理由G3持有；只补显示ON及当前来源门。
+原版后SDL串行，owned run-job/WGC/输入/清理由G3持有；默认保持显示现状并检查当前来源。
 不签自然到达、完整RNG/严格phase轨迹、全像素或音频等价，不修改共享默认配置。
 """
 from __future__ import annotations
@@ -12,6 +12,7 @@ import sys
 
 from run_f2_input_check import sha, source_facts, validate_output
 from fd2_windows_job import owned_job_required
+from fd2_display_requirement import display_restored
 from run_original_comparison import quiet_game_command
 import original_reference
 import run_g3_prepare_check as g3
@@ -108,9 +109,9 @@ def run(args):
                 for p,v in guards.items())}
 
     @contextmanager
-    def display_on(record):
+    def display_scope(record):
         report['display_requirement']=record
-        with previous_display(record,require_display_on=not getattr(args,'wake_display',False)):yield record
+        with previous_display(record,hold_display=getattr(args,'wake_display',False)):yield record
 
     @contextmanager
     def qualified_running(command,cwd,env,log,driver,receipts,**options):
@@ -144,7 +145,7 @@ def run(args):
             yield process
 
     try:
-        lane.running=qualified_running;lane.windows_display_requirement=display_on
+        lane.running=qualified_running;lane.windows_display_requirement=display_scope
         result=lane.run(argparse.Namespace(root=root,artifacts=out/'g3',sdl=args.game,
             driver=args.driver,dosbox=args.dosbox,scenario=scenario,original_evidence=None,prepare_only=False,run=True,
             picker_retention_only=retention_only))
@@ -166,7 +167,7 @@ def run(args):
                 report[name]=False
                 report.setdefault('guard_errors',[]).append({'guard':name,'type':type(error).__name__,'text':str(error)})
         report['ok'] &= all(report.get(name) is True for name in ('original_unchanged','sources_unchanged','guards_unchanged'))
-        report['ok'] &= report['display_requirement'].get('require_display_on') is (not getattr(args,'wake_display',False)) and report['display_requirement'].get('released') is True
+        report['ok'] &= report['display_requirement'].get('hold_display') is getattr(args,'wake_display',False) and display_restored(report['display_requirement'])
         try:(out/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
         except BaseException as error:
             if report.get('error'):

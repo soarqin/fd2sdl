@@ -1,4 +1,4 @@
-"""Windows 和 Xvfb 共用的战场输入、游戏响应检查与进程清理。"""
+"""离屏回放、Windows 和 Xvfb 共用的首战场景与判据。"""
 from pathlib import Path
 import subprocess
 import sys
@@ -10,10 +10,10 @@ from fd2_windows_job import wait_log
 WAIT_EXPECTED = [
     "field cursor: cell=(7,21)",
     "field action: unit=0 command=wait acted=1 remaining=3 phase=2",
+    "field acted gate: unit=0, interaction=browse",
     "field action: unit=1 command=wait acted=1 remaining=2 phase=2",
     "field action: unit=2 command=wait acted=1 remaining=1 phase=2",
     "field action: unit=3 command=wait acted=1 remaining=0 phase=1",
-    "field acted gate: unit=0, interaction=browse",
     "field phase: turn=1 phase=1 remaining=0",
     "field phase: turn=1 phase=0 remaining=8",
     "field phase: turn=2 phase=2 remaining=4",
@@ -30,6 +30,56 @@ LETHAL_EXPECTED = [
     "field attack: target=10 strikes=2 hit=1 critical=0 base=20 rolled=20 damage=8 total=28 hp=0 defeated=1 hidden=1",
     ATTACK_EXPECTED[-1],
 ]
+
+FIELD_CASES = (
+    ("wait", "wait", 0x7a18, WAIT_EXPECTED),
+    ("attack", "attack", 0x7a18, ATTACK_EXPECTED),
+    ("lethal", "attack", 496, LETHAL_EXPECTED),
+)
+
+# 每项是「读键位置/回合/光标 x/y/交互状态=键」。简表预览保留下一键给选格循环。
+ATTACK_STEPS = """
+field/1/7/20/0=Z field/1/7/20/0=Z field/1/10/21/0=Z
+field/1/8/22/0=ENTER summary/1/8/22/1=LEFT field/1/7/22/1=LEFT field/1/6/22/1=LEFT
+field/1/5/22/1=ENTER field/1/5/22/3=UP field/1/5/22/3=ENTER field/1/3/22/4=ENTER
+field/1/3/22/0=RIGHT field/1/4/22/0=RIGHT field/1/5/22/0=ENTER detail/1/5/22/0=END
+""".split()
+MOVE_STEPS = """
+field/1/7/20/0=Z field/1/7/20/0=ENTER summary/1/7/20/1=DOWN field/1/7/21/1=ENTER
+""".split()
+WAIT_STEPS = MOVE_STEPS + """
+field/1/7/21/3=DOWN field/1/7/21/3=ENTER field/1/7/21/0=ENTER detail/1/7/21/0=ENTER
+field/1/7/21/0=Z field/1/10/21/0=ENTER summary/1/10/21/1=ENTER field/1/10/21/3=DOWN field/1/10/21/3=ENTER
+field/1/10/21/0=Z field/1/8/22/0=ENTER summary/1/8/22/1=ENTER field/1/8/22/3=DOWN field/1/8/22/3=ENTER
+field/1/8/22/0=Z field/1/11/23/0=ENTER summary/1/11/23/1=ENTER field/1/11/23/3=DOWN field/1/11/23/3=ENTER
+field/2/7/21/0=END
+""".split()
+CANCEL_STEPS = MOVE_STEPS + ["field/1/7/21/3=ESC", "summary/1/7/20/1=ESC", "field/1/7/20/0=END"]
+
+# SDL 固定时钟回归基线，按顺序拼接每帧的二进制 SHA-256 再取摘要。非 DOSBox 实测。
+FIELD_FRAME_HASHES = {
+    "wait": "bf0505b2fc468bd8b3e94a38d0a27e10177826e27530b12492a02673d2dfeebd",
+    "attack": "315aa5f5df751f47f8f853b0a8199737a9f3e3f5de993e7eb6cb47f5108d9817",
+    "lethal": "6dd9452024600572c022e3be0e03c3de091d844ffd787626e3b435eacd7f3037",
+    "cancel": "49cef032c240862d5307aa71b904e673ec42a2fb6de162c1aa88c3e73c9f28eb",
+}
+
+
+def field_replay(name):
+    """按实际响应顺序复核，不能拿第一次 ready 代替攻击结算后的 ready。"""
+    ready = "field input ready: stage=0 turn=1 phase=2"
+    if name == "cancel":
+        return 0x7a18, CANCEL_STEPS, [ready, "field cursor: cell=(7,21)", "delivered 5 ESC",
+                                      "field state: unit=0 selected=-1 remaining=4"]
+    for case, mode, seed, expected in FIELD_CASES:
+        if case == name:
+            if mode == "wait":
+                return seed, WAIT_STEPS, [ready, *expected]
+            return seed, ATTACK_STEPS, [ready, "field focus: unit=2,", "delivered 10 ENTER",
+                                        *expected[:2], "field progress: kind=1 actor=2 fragment=488",
+                                        "field progress: kind=5 actor=2 fragment=0", ready,
+                                        "delivered 11 RIGHT", expected[-1]]
+    raise ValueError(f"unknown field replay: {name}")
 
 
 def focus_initial_actor(driver, process, log, mode):

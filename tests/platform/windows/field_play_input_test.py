@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from field_play_scenarios import (ATTACK_EXPECTED, LETHAL_EXPECTED, WAIT_EXPECTED,
+from field_play_scenarios import (ATTACK_EXPECTED, FIELD_CASES,
                                   cleanup_process, drive_attack_case, focus_initial_actor, wait_log)
 
 
@@ -43,7 +43,8 @@ def run_case(args, name, mode, seed, expected):
     work = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=args.artifacts))
     log = work / "game.log"
     env = os.environ.copy()
-    env.update(SDL_VIDEODRIVER="windows", SDL_AUDIODRIVER="dummy",
+    env.pop("FD2SDL_APP_PCM_CAPTURE_DIR", None)
+    env.update(SDL_VIDEO_DRIVER="windows", SDL_AUDIO_DRIVER="dummy",
                FD2SDL_SAVE_PATH=str(work / "FD2.SAV"), FD2SDL_FIELD_RNG_SEED=str(seed),
                SDL_WINDOW_ACTIVATE_WHEN_SHOWN="0", SDL_WINDOW_ACTIVATE_WHEN_RAISED="0",
                SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS="0", SDL_WINDOWS_RAW_KEYBOARD="0")
@@ -77,9 +78,15 @@ def run_case(args, name, mode, seed, expected):
     process = None
     with log.open("wb") as output:
         try:
+            launch = {}
+            if sys.platform == "win32":
+                startup = subprocess.STARTUPINFO()
+                startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                startup.wShowWindow = 4  # SW_SHOWNOACTIVATE，窗口可供 WGC 采集。
+                launch.update(startupinfo=startup, creationflags=subprocess.CREATE_NO_WINDOW)
             process = subprocess.Popen([str(args.game), "--no-config", "--field-play", "0"],
                                        cwd=args.root, env=env, stdout=output,
-                                       stderr=subprocess.STDOUT)
+                                       stderr=subprocess.STDOUT, **launch)
             wait_log(process, log, "field input ready: stage=0 turn=1 phase=2")
             capture("start")
             focused_mode = focus_initial_actor(driver, process, log, mode)
@@ -274,16 +281,17 @@ def main():
     if not all((args.game, args.driver, args.root, args.artifacts)):
         parser.error("--game, --driver, --root and --artifacts are required")
     if sys.platform != "win32":
-        parser.error("this runner requires Windows; Linux uses field_play_input_test.sh")
+        parser.error("this runner requires Windows; use CTest's field_play_input under Xvfb on Linux")
     for name in ("game", "driver", "root", "artifacts"):
         setattr(args, name, getattr(args, name).resolve())
+    if args.artifacts.is_relative_to((args.root / "original_game").resolve()):
+        parser.error("artifact path inside original resources")
     args.artifacts.mkdir(parents=True, exist_ok=True)
+    args.artifacts = Path(tempfile.mkdtemp(prefix="window-", dir=args.artifacts))
+    print(args.artifacts, flush=True)
     summary = {"platform": sys.platform, "status": "failed", "cases": []}
     try:
-        for name, mode, seed, expected in (
-                ("wait", "wait", 0x7a18, WAIT_EXPECTED),
-                ("attack", "attack", 0x7a18, ATTACK_EXPECTED),
-                ("lethal", "attack", 496, LETHAL_EXPECTED)):
+        for name, mode, seed, expected in FIELD_CASES:
             case = run_case(args, name, mode, seed, expected)
             summary["cases"].append(case)
             if case["status"] != "passed":

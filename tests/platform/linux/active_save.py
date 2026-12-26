@@ -11,6 +11,7 @@ import time
 
 import numpy as np
 from PIL import ImageGrab
+from private_display import require_xvfb
 
 root = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(root / "tests/platform"))
@@ -147,9 +148,7 @@ def main():
     parser.add_argument("artifacts", type=Path)
     parser.add_argument("saves", type=Path, nargs=3)
     args = parser.parse_args()
-    if (not re.fullmatch(r":\d+", os.getenv("DISPLAY", "")) or
-            not Path(os.getenv("XAUTHORITY", "")).parent.name.startswith("xvfb-run.")):
-        parser.error("requires a private xvfb-run display")
+    require_xvfb()
     game, source = (p.resolve(strict=True) for p in (args.game, args.source))
     original = (source / "original_game").resolve(strict=True)
     parent = args.artifacts.resolve()

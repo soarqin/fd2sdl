@@ -20,7 +20,7 @@ from PIL import Image
 import original_reference
 import fd2_g2_battle_oracle as oracle
 import fd2_g2_derived_oracle as derived
-from fd2_display_requirement import windows_display_requirement
+from fd2_display_requirement import display_restored, windows_display_requirement
 from fd2_item_list_oracle import inventory_templates
 from fd2_reward_oracle import magic_page, reward_pages, page_match
 from run_original_comparison import Capture, archive_entry, running, title_templates, normalize
@@ -412,7 +412,7 @@ def run(args):
     report.update(status="failed",inputs=inputs,original_before=original_before,source_files=sources)
     display = {}; report["display_requirement"] = display
     try:
-        with windows_display_requirement(display,require_display_on=True):
+        with windows_display_requirement(display):
             for kind in ("original","sdl"):
                 if not sources_unchanged(): raise AssertionError("G2冻结来源在窗口启动前变化")
                 work = output / kind; work.mkdir(); env = os.environ.copy()
@@ -463,7 +463,7 @@ def run(args):
         report["error"]={"type":type(error).__name__,"message":str(error)}
     finally:
         report["final_sources_unchanged"]=sources_unchanged()
-        report["ok"] &= report["final_sources_unchanged"] and display.get("released") is True
+        report["ok"] &= report["final_sources_unchanged"] and display_restored(display)
         if not report["ok"]: report["status"]="failed"
         (output/"comparison.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     return report

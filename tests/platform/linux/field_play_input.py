@@ -4,15 +4,18 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from private_display import require_xvfb
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from field_play_scenarios import (ATTACK_EXPECTED, LETHAL_EXPECTED, WAIT_EXPECTED,
+from field_play_scenarios import (FIELD_CASES,
                                    cleanup_process, drive_attack_case, focus_initial_actor, wait_log)
 
+require_xvfb()
 driver_path, game, root = (Path(arg).resolve(strict=True) for arg in sys.argv[1:4])
-parent = Path(sys.argv[4] if len(sys.argv) > 4 else tempfile.gettempdir()).resolve()
+parent = (Path(sys.argv[4]) if len(sys.argv) > 4 else root / "build/test-artifacts/runs").resolve()
 original = (root/"original_game").resolve()
-assert parent != original and original not in parent.parents
+if parent.is_relative_to(original):
+    raise ValueError("artifact path inside original resources")
 parent.mkdir(parents=True, exist_ok=True)
 work = Path(tempfile.mkdtemp(prefix="fd2-field-input-", dir=parent))
 print(work, flush=True)
@@ -23,9 +26,7 @@ def driver(command, *args):
                    check=True, timeout=30)
 
 
-for name, mode, seed, expected in (("wait", "wait", 0x7a18, WAIT_EXPECTED),
-                                   ("attack", "attack", 0x7a18, ATTACK_EXPECTED),
-                                   ("lethal", "attack", 496, LETHAL_EXPECTED)):
+for name, mode, seed, expected in FIELD_CASES:
     path = work / (name + ".log")
     env = dict(os.environ, SDL_VIDEO_DRIVER="x11", SDL_AUDIO_DRIVER="dummy",
                FD2SDL_SAVE_PATH=str(work/(name + ".sav")), FD2SDL_FIELD_RNG_SEED=str(seed))

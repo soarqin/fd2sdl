@@ -1,5 +1,22 @@
 # 原生窗口测试与原版对照
 
+日常输入和画面回归先用[离屏回放](replay.md)。两作标题和 FD2 首战 FULL 普攻可以直接[从原版显存取帧](replay.md#原版显存对照)，首次采集也无需显示窗口。验证实际窗口、系统事件、设备、着色器或尚未接入显存对照的场景时，再按本文操作。离屏帧不能补作缺失的 WGC 或 X11 画面。
+
+## 启用实窗测试
+
+桌面构建默认不注册 `graphics` 用例。本文的实窗命令均假定已启用 `BUILD_TESTING` 和 `FD_ENABLE_GUI_TESTS`，并按游戏启用原版资源测试。已有命令中的 `FD2SDL_REQUIRE_GUI_TESTS=ON` 同时启用实窗并检查依赖。用 `ctest -N` 确认具体场景和录制目录，图形依赖齐备也可能缺少某一场景的记录。
+
+Windows PowerShell 示例只运行后台首战，不打开系统目录选择器。
+
+```powershell
+cmake -S . -B build/windows-window -A x64 -DBUILD_TESTING=ON -DFD2SDL_TEST_ORIGINAL=ON -DFD2SDL_REQUIRE_GUI_TESTS=ON
+cmake --build build/windows-window --config Release --parallel
+ctest --test-dir build/windows-window -C Release -N -L '^graphics$' --no-tests=error
+ctest --test-dir build/windows-window -C Release -R '^field_play_input$' --output-on-failure --no-tests=error
+```
+
+在这个构建目录跑日常回归时，加 `-LE '^graphics$'`。要恢复默认注册，重新配置时同时传入 `-DFD_ENABLE_GUI_TESTS=OFF -DFD2SDL_REQUIRE_GUI_TESTS=OFF`。原生输入或采集失败时保留现场，不激活窗口重试。
+
 ## 判据和进程边界
 
 Windows 上的 FDPS 原版画面对照需要 Python 3.10 或更新版本和 Pillow。单独运行启动器窗口测试可使用 Python 3.9 和 Pillow。
@@ -10,7 +27,7 @@ Windows 上的 FDPS 原版画面对照需要 Python 3.10 或更新版本和 Pill
 
 ## Linux：X11 和 Xvfb
 
-安装 X11 和 XTest 开发库以及 `xvfb-run`、`xauth`。例如 Debian／Ubuntu 使用 `libx11-dev libxtst-dev xvfb xauth`。配置、构建和运行：
+安装 X11 和 XTest 开发库以及 `xvfb-run`、`xauth`。例如 Debian／Ubuntu 使用 `libx11-dev libxtst-dev xvfb xauth`。输入脚本和 XTest 驱动会检查本地 `DISPLAY` 和 `xvfb-run` 创建的临时 `XAUTHORITY`。缺少隔离环境时停止，不要将脚本指向自己的桌面。用以下命令运行窗口烟测。
 
 ```bash
 cmake -S . -B build/linux-test -DBUILD_TESTING=ON -DFD2SDL_REQUIRE_GUI_TESTS=ON
@@ -20,7 +37,7 @@ ctest --test-dir build/linux-test -R '^native_window$' --output-on-failure --no-
 
 `native_window` 在独立 Xvfb 中创建 SDL 窗口，检查实际 X11 窗口的渲染像素，用 XTest 投递 Enter 和 Pause，验证正式输入层的 BIOS 键码与退出请求，然后销毁窗口。它不运行战场，也不是完整画面对照。
 
-提供[原版资源](../user-guide.md#游戏资源和启动模式)及 `START.SAV` 后，配置时加 `-DFD2SDL_TEST_ORIGINAL=ON`，用 `ctest --test-dir build/linux-test -R '^field_play_input$' --output-on-failure --no-tests=error` 验证正式 SDL 战场的待机、攻击及收尾。该入口不运行 DOSBox，也不执行 WGC。
+提供[原版资源](../user-guide.md#游戏资源和启动模式)及 `START.SAV` 后，配置时加 `-DFD2SDL_TEST_ORIGINAL=ON`，用 `ctest --test-dir build/linux-test -R '^field_play_input$' --output-on-failure --no-tests=error` 验证实际 X11 输入。它与离屏回放共用待机、普攻和击倒的种子及战场判据。只通过 CTest 启动独立 Xvfb，不在用户的显示会话中直接运行 XTest 驱动。
 
 验收 Linux 交付包时，还要从解包目录运行两次首战存档检查。准备与 [Web 战场存档检查](README.md#web-资源与存档回归)相同的三份活动档，在有 `original_game/` 的目录执行。下例还需要 `xdotool`、Pillow 和 NumPy。
 
@@ -39,7 +56,9 @@ xvfb-run -a -s "-noreset -screen 0 1024x768x24" python3 -B tests/platform/linux/
 - 保持当前显示状态，核实活动输入桌面和 WGC 实际可用。已在 console 和 session 显示全程 OFF 时通过 SDL 的 `field_play_input`、双端标题对照及双端 FULL 物理攻击的连续帧、音效和存档检查。声明熄屏取证时，从启动前到进程清理完成持续记录两路显示状态通知。
 - 静态页用首尾离散帧判断。动态过渡须先确认采集就绪，再发唯一触发键。未采到必要阶段就记录缺证，不放宽像素门或补发按键。
 
-Windows 的 `launcher_window` 还核对 GLSL 滤镜的实际输出。2026-12-03 本机两份候选的 GLSL 窗口连续 WGC 均得到全黑帧，补采结束后两路显示通知均为关闭。按[显示需求与恢复](#显示需求与恢复)临时恢复显示后，当前候选通过滤镜像素、配置写回和无效滤镜回退检查。遇到同类现象时保留失败证据，恢复显示后定向复跑 `launcher_window`。
+`field_play_input` 以 `SW_SHOWNOACTIVATE` 启动，按场景在 `build/test-artifacts/runs/field-play-input/window-*/` 保存首尾 WGC、后台消息回执、游戏日志和清理结果。它验证交付程序的宿主输入与显示，不能用离屏回放的结果替代。
+
+Windows 的 `launcher_window` 还核对 GLSL 滤镜的实际输出。系统目录选择器可能在关闭时将焦点交还启动器。仅验证配置、导航和试听时优先用 `settings`、`launcher_controls`。2026-12-03 本机两份候选的 GLSL 窗口连续 WGC 均得到全黑帧，补采结束后两路显示通知均为关闭。按[显示需求与恢复](#显示需求与恢复)临时恢复显示后，当时的候选通过滤镜像素、配置写回和无效滤镜回退检查。
 
 ### FD2 战败画面缺帧诊断
 
@@ -1348,11 +1367,13 @@ MAP02 的取证先由原版从手工槽进入战场并写出活动存档，再�
 
 ### 显示需求与恢复
 
-仅在需要恢复显示或临时保持显示状态时使用本节流程。部分早期测试入口会自行申请显示需求，复测熄屏条件前须核对实际入口。2026-11-09 的授权允许在需要时主动唤醒一次并记录结果。用 `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)` 申请临时需求，并实际确认 WGC 可用。不得周期轮询或循环唤醒，不修改用户混音器。
+F2 输入和准备、G2 战斗、G3 准备和物品、G4 详情和运行流程默认保持显示现状。收据中 `status=preserved`、`requested=false`、`acquired=false` 表示没有申请显示需求，`released=false` 表示无需撤销。启动前的显示快照不能证明全程熄屏。
+
+仅在确需恢复或临时保持显示时，显式选择 `run_f2_prepare_check.py --wake-display` 或 `run_original_battle_animation.py --hold-display`。工具在请求线程调用 `SetThreadExecutionState`，失败时停止，不再模拟鼠标移动。成功、失败或取消后都要核对撤销结果。不得周期轮询或循环唤醒，不修改用户混音器。
 
 若临时需求不足，先记录活动方案 GUID、供电方式和拟改项的原 AC／DC 值。优先复制原方案，只修改当前供电方式下必要的超时，记录临时 GUID 及实际查询值。清理本轮窗口、进程并核验来源后，恢复原方案、删除本轮副本并重新查询。用户已切换到其他方案时保留并报告冲突，不覆盖用户选择。请求线程须在成功、失败或取消后恢复原需求。异常中断后在下轮窗口启动前核实并恢复本任务的遗留设置。
 
-FULL 战斗动画工具 `run_original_battle_animation.py` 默认保持显示现状。只有需要临时保持显示时才传入 `--hold-display`。DOSBox-X 的 WAV 按当前原版参照使用 48 kHz。SDL 应用混音与 Windows 进程回环分别按各自的 WAV 格式核验。
+DOSBox-X 的 WAV 按当前原版参照使用 48 kHz。SDL 应用混音与 Windows 进程回环分别按各自的 WAV 格式核验。
 
 ### FD2 战斗音效录音与回放
 
@@ -1381,13 +1402,15 @@ python -B tools/verify_fd2_battle_recordings.py --game $game "$out/comparison.js
 
 ### 标题与自然开场对照
 
+已有相同原版介质和存档的 `title-menu` 记录时，先用 [`fd2_title_reference_replay`](replay.md#复核本机-dosbox-x-录制) 复核。只有需要重新取证或验证实际窗口时才运行下面的命令。
+
 以下是当前目录结构的示例，不是新执行记录。需要匹配的 DOSBox-X、原版资源、MSVC 测试构建和 Python 的 Pillow。确认实际 DOSBox-X EXE 路径；使用新产物目录。以 owned Job 包裹 Python 和子进程树：
 
 ```powershell
 $driver = './build/windows-test/Debug/fd2_field_play_input_driver.exe'
 $game = './build/windows-test/Debug/fd2sdl.exe'
 $dosbox = 'C:/Tools/DOSBox-X/dosbox-x.exe'
-& $driver run-job 180000 python -B tools/run_original_comparison.py --root . --game $game --driver $driver --dosbox $dosbox --artifacts build/graphics/title-new
+& $driver run-job 180000 python -B tools/run_original_comparison.py --root . --game $game --driver $driver --dosbox $dosbox --artifacts build/test-artifacts/dosbox-reference/fd2/title-menu
 ```
 
 `run_original_comparison.py` 核标题菜单方向键和取消，不覆盖新游戏。`run_original_opening.py` 以相同参数执行自然开场，需单独的目录和足够的 Job 时限。`run_original_end_turn.py`、`run_original_load.py` 分别检查回合和活动存取档，使用有正确前置状态的原版 `START.SAV` 或显式只读夹具。先阅读对应脚本的场景与判据，不能把受控夹具换成任意外来存档。历史原版截图和来源资格见[历史证据索引](../history.md)。

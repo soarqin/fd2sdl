@@ -169,10 +169,13 @@ target_link_libraries(fd2_bgm_bank_resource_failure_test PRIVATE ${FD2SDL_SDL3_T
 add_test(NAME bgm_bank_resource_failure COMMAND fd2_bgm_bank_resource_failure_test)
 
 # 用显式缺失状态区分没有原资源与断言失败，不让 CTest 报成通过。
+set(FD2SDL_REPLAY_ORIGINAL "${PROJECT_SOURCE_DIR}/original_game" CACHE PATH "FD2 data directory for offscreen replays")
 set(fd2_original_files)
+set(fd2_replay_files)
 foreach(file IN ITEMS ANI.DAT BG.DAT DATO.DAT FDFIELD.DAT FDICON.B24 FDMUS.DAT
     FDOTHER.DAT FDSHAP.DAT FDTXT.DAT FIGANI.DAT SAMPLE.AD START.SAV TAI.DAT)
     list(APPEND fd2_original_files "${PROJECT_SOURCE_DIR}/original_game/${file}")
+    list(APPEND fd2_replay_files "${FD2SDL_REPLAY_ORIGINAL}/${file}")
 endforeach()
 set(fd2_save_tests field_save field_active_rejection field_prepare_play field_prepare_changed_slot field_prepare_notown_slots)
 if(WIN32)
@@ -186,3 +189,27 @@ set_tests_properties(${fd2_original_tests} PROPERTIES
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     REQUIRED_FILES "${fd2_original_files}")
 set_property(TEST ${fd2_original_tests} APPEND PROPERTY LABELS original-resources)
+
+# 读钟和等待须使用同一时间源，单独编译游戏与 VGA。交付程序不含回放入口。
+add_executable(fd2_replay_test tests/fd2/replay_test.c src/fd2/field_play.c
+    src/fd2/field_prepare_play.c src/common/video/vga_core.c ${FD2SDL_CORE_SOURCES})
+target_compile_definitions(fd2_replay_test PRIVATE FD2SDL_TEST_REPLAY
+    SDL_RenderPresent=fd_replay_present
+    SDL_GetTicksNS=fd_replay_ticks_ns SDL_GetTicks=fd_replay_ticks
+    SDL_Delay=fd_replay_delay SDL_DelayPrecise=fd_replay_delay_ns)
+if(FD2SDL_TEST_FLOW_TRACE)
+    target_compile_definitions(fd2_replay_test PRIVATE FD2SDL_TEST_FLOW_TRACE)
+    target_sources(fd2_replay_test PRIVATE tests/fd2/flow_trace.c)
+endif()
+target_link_libraries(fd2_replay_test PRIVATE fd_replay fd2_launcher)
+foreach(scenario IN ITEMS title wait attack lethal cancel)
+    fd_add_replay(fd2_${scenario}_replay fd2_replay_test fd2 ${scenario} "${FD2SDL_REPLAY_ORIGINAL}")
+    set_tests_properties(fd2_${scenario}_replay PROPERTIES REQUIRED_FILES "${fd2_replay_files}")
+endforeach()
+set(FD2SDL_TITLE_REFERENCE "" CACHE PATH "DOSBox-X title-menu recording for offscreen replay")
+if(FD2SDL_TITLE_REFERENCE)
+    fd_add_replay(fd2_title_reference_replay fd2_replay_test fd2 title "${FD2SDL_REPLAY_ORIGINAL}"
+        --reference "${FD2SDL_TITLE_REFERENCE}")
+else()
+    message(STATUS "fd2_title_reference_replay not registered: set FD2SDL_TITLE_REFERENCE")
+endif()

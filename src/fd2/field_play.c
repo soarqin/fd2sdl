@@ -41,6 +41,20 @@
 #include "scene.h"
 #include "static_data.h"
 
+#ifdef FD2SDL_TEST_REPLAY
+#include "replay.h"
+/* 只在回放目标的读键点投递 SDL 事件。简表留下的键仍由正式选格循环读取。 */
+static bool replay_field(fd2_vga *vga, const fd2_field_game *game, const char *point) {
+    printf("field state: unit=%d selected=%d remaining=%zu\n",
+           fd2_field_game_unit_at(game, game->cursor_cell_x, game->cursor_cell_y),
+           game->selected_unit, fd2_field_game_remaining_units(game, 2));
+    if (!replay_frame(SDL_GetTicksNS(), "%s/%u/%d/%d/%d", point, game->turn_number,
+                      game->cursor_cell_x, game->cursor_cell_y, (int)game->interaction)) return false;
+    fd2_input_poll_host_events(&vga->input);
+    return true;
+}
+#endif
+
 /* 每次调用对应一个原读点；失败不改out，不送错误哨兵给纯tick投影。 */
 static int play_clock_ns(fd2_vga *vga,uint64_t *out){return fd2_vga_observe_checked(vga,SDL_GetTicksNS(),out);}
 static int play_clock_tick(fd2_vga *vga,int32_t *out){uint64_t actual;if(play_clock_ns(vga,&actual)<0)return -1;*out=fd2_bios_tick_signed_ns(actual);return 0;}
@@ -152,6 +166,9 @@ static int play_field_move_selection_wait_key(fd2_field_game *game,
         int result=play_summary_wait_step(game,vga,actor,summary_left,&have_anchor,&anchor,&key_ready);
         if(result!=FD2_SCENE_RESULT_OK || key_ready)return result;
         if(play_present_copy(vga)<0)return FD2_SCENE_RESULT_ERROR;
+#ifdef FD2SDL_TEST_REPLAY
+        if (!replay_field(vga, game, "summary")) return FD2_SCENE_RESULT_ERROR;
+#endif
         if(fd2_vga_delay_ms(vga,16)<0)return FD2_SCENE_RESULT_ERROR;
     }
 }
@@ -1666,6 +1683,9 @@ static int play_field_detail_wait(fd2_field_game *game,fd2_vga *vga,const fd2_im
             if(play_clock_tick(vga,&wait.last_tick)<0){result=FD2_SCENE_RESULT_ERROR;break;}
         }
         if(modal_host_present(vga,&host_deadline)<0){result=FD2_SCENE_RESULT_ERROR;break;}
+#ifdef FD2SDL_TEST_REPLAY
+        if (!replay_field(vga, game, "detail")) { result = FD2_SCENE_RESULT_ERROR; break; }
+#endif
     }
     modal_host_release(vga,&host_deadline);
     return result;
@@ -3265,6 +3285,13 @@ fd2_field_play_result fd2_field_play_run_context(fd2_vga *vga,
             fflush(stdout);
             input_ready_reported = 1;
         }
+#ifdef FD2SDL_TEST_REPLAY
+        if (idle_player_turn && no_turn_post && !fd2_input_has_any_key(&vga->input) &&
+            !replay_field(vga, &game, "field")) {
+            loop_stop(&loop, FD2_FIELD_PLAY_RETURN_ERROR);
+            break;
+        }
+#endif
         fd2_input_action input_action;
         loop.end_input_frame = 0;
         while (loop.running && !loop.end_input_frame &&

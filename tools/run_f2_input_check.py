@@ -1,7 +1,7 @@
 """F2标题正常长按代表：一次DOWN/UP，实际目标重复，完整WGC菜单状态门。
 
 仅检查标题输入消费，既有palette映射容差仍显式继承，不签F4像素或全FIFO轨迹。
-必须由owned run-job启动；只在ON显示下串行开窗，原资源/存档及bootstrap只读。
+必须由owned run-job启动；保持显示现状并串行开窗，原资源/存档及bootstrap只读。
 """
 from __future__ import annotations
 import argparse, hashlib, json, os, shutil, subprocess, sys
@@ -84,7 +84,7 @@ def run(args):
         templates=title_templates(original/'FDOTHER.DAT')
         menu_counts=title_menu_counts(decode_save(game/'FD2.SAV'))
         sdl_save=out/'SDL-FD2.SAV';shutil.copy2(game/'FD2.SAV',sdl_save)
-        with windows_display_requirement(report['display_requirement'],require_display_on=True):
+        with windows_display_requirement(report['display_requirement']):
             for role in ('original','sdl'):
                 work=out/role;work.mkdir();case={'role':role,'ok':False,'inputs':[],'processes':[],'checkpoints':[]}
                 report['cases'].append(case)

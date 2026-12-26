@@ -33,8 +33,6 @@ sys.path.insert(0,str(ROOT/"tools"))
 import fd2_battle_animation_oracle as oracle
 import run_original_reward as reward
 import fd2_battle_animation_frames as frame_oracle
-import fd2_battle_animation_sfx as sfx_declaration
-import fd2_core_sfx_gate as core_sfx
 import original_reference
 from fd2_app_mix_capture import AppMixCapture
 from fd2_item_list_oracle import inventory_templates
@@ -741,6 +739,7 @@ def recorded_core(directory, args, prepared):
 
 def verify_core(report, prepared, output, *, reference_output=None):
     """所有进程已正常退出后才读取实际封包WAV；最低门不提升为整段音画保真。"""
+    import fd2_core_sfx_gate as core_sfx
     cases=report.get('cases',[])
     endpoints_ready=([case.get('kind') for case in cases]==['original','sdl'] and all(
         case.get('collection_passed') is True and case.get('business_sequence_completed') is True and
@@ -799,6 +798,9 @@ def run(args, *, _final_report=None):
 
 
 def run_with_mounts(args, mounts, _final_report):
+    # 显存回放复用场景与画面判据。原生音画流程在冻结依赖前加载音效分析库。
+    import fd2_battle_animation_sfx as sfx_declaration
+    import fd2_core_sfx_gate as core_sfx
     root,output=args.root.resolve(),args.artifacts.resolve();original=(root/'original_game').resolve()
     reference_output=getattr(args,'reference_output',None)
     recording=getattr(args,'recording',None)
@@ -1015,7 +1017,7 @@ def main():
     # 只改本次新建的输出；OFF/未知与既有artifact失败不覆盖历史报告。
     output_existed=args.artifacts.exists();run_started=False
     try:
-        with windows_display_requirement(display) if args.hold_display else nullcontext():
+        with windows_display_requirement(display, hold_display=True) if args.hold_display else nullcontext():
             run_started=True;report=run(args,_final_report=final_report)
     except BaseException as caught:
         error=caught

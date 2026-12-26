@@ -17,7 +17,6 @@ import socket
 import struct
 import time
 
-import fd2_g3_prepare_oracle as oracle
 from rebuild_fd2_analysis import parse_le,parse_objects,parse_fixups
 
 RAM_SIZE=16*1024*1024
@@ -84,11 +83,25 @@ class OwnedRPC:
         return self._exchange(command)
     def _exchange(self,command):
         """共享有界帧协议；额外调试caller须先在自身request中收窄命令。"""
+        return self._exchange_group([command])[0]
+    def _exchange_group(self,commands):
+        """合并一次本机传输，逐条核对回执。批量传输本身不保证游戏状态原子性。"""
         self._owner()
-        if '\n' in command or '\r' in command or len(command)>2048:raise ValueError('RPC单行命令无效')
-        self.sequence+=1;identity=str(self.sequence);entry={'id':identity,'command':command,'started':time.monotonic(),'ok':False}
-        self.record['requests'].append(entry)
-        self.connection.sendall(('REQ '+identity+' '+command+'\n').encode('ascii'))
+        if not 1 <= len(commands) <= 16 or any(not cmd or '\n' in cmd or '\r' in cmd or len(cmd)>2048 for cmd in commands):
+            raise ValueError('RPC单行命令无效')
+        entries=[]
+        for command in commands:
+            self.sequence+=1
+            entries.append(dict(id=str(self.sequence),command=command,started=time.monotonic(),ok=False))
+        self.record['requests'].extend(entries)
+        self.connection.sendall(''.join('REQ {id} {command}\n'.format(**e) for e in entries).encode('ascii'))
+        replies=[self._reply(entry) for entry in entries]
+        self._owner()
+        for entry in entries:
+            if not entry['ok']:raise ValueError('DOSBox RPC拒绝命令：'+str(entry['response']))
+        return replies
+    def _reply(self,entry):
+        identity=entry['id']
         def line():
             raw=self.stream.readline(1024*1024+1)
             if not raw or len(raw)>1024*1024 or not raw.endswith(b'\n'):raise ValueError('RPC响应缺行尾/超长/提前关闭')
@@ -103,8 +116,6 @@ class OwnedRPC:
             lines.append(value)
         else:raise ValueError('RPC响应超过官方capture行数上限')
         entry.update(response=lines,ended=time.monotonic(),ok=begin.endswith(' OK'))
-        self._owner()
-        if not entry['ok']:raise ValueError('DOSBox RPC拒绝命令：'+str(lines))
         return lines
     def _snapshot_view_validate(self,registers,cs,ds):
         pass  # S2薄适配可收窄numeric前态；旧默认路径不调用。
@@ -161,6 +172,7 @@ def parse_selector(lines):
 
 
 def _anchors(executable,fixups):
+    import fd2_g3_prepare_oracle as oracle
     result=[]
     for va in (0x26152+10,0x2b777+10):
         data=oracle.source_range(executable,va,96);mask=bytearray([1]*len(data))
@@ -193,6 +205,7 @@ def locate(memory,anchor):
 
 def resolve(memory,original,descriptor):
     """不搜索roster：两原码锚→合法fixup目标→53bf7指针→完整0xa00。"""
+    import fd2_g3_prepare_oracle as oracle
     executable=(Path(original)/'FD2.EXE').read_bytes()
     if sha(executable)!=oracle.EXE_SHA256 or len(memory)!=RAM_SIZE:raise ValueError('本轮EXE或完整RAM身份不同')
     le=parse_le(executable);objects=parse_objects(executable,le);fixups=parse_fixups(executable,le,objects)

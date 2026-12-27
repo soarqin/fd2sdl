@@ -32,6 +32,10 @@ ctest --test-dir build/linux-test --output-on-failure --no-tests=error
 
 Windows 上对照原版时，按[原版显存对照](replay.md#原版显存对照)指定 `FD_DOSBOX_X`，用 `-L '^dosbox-replay$'` 选择两作标题和 FD2 首战 FULL 普攻。缺少匹配记录时，脚本在无窗口模式下运行原版 EXE，读取显存和调色板。已有记录时只重跑 SDL，按帧复核。
 
+统计[原版机器码覆盖](replay.md#原版机器码覆盖)时，启用两作原版资源测试和 `FD_ORIGINAL_COVERAGE`。用 `-L '^machine-code$'` 单独重跑指令对照，或不指定标签，将已注册的旧用例和新对照一起运行。截图和存档可以复用，指令地址从本次执行中采集。
+
+从原版 EXE 启动并连续记录取指，见[特殊存档与原版游玩取证](guest-coverage.md)。如果旧录制和构建目录都已丢失，先[从原版介质重建输入](guest-coverage.md#没有历史存档或录制时)。配置时启用 `FD_ORIGINAL_COVERAGE_FROM_MEDIA`，用 `-L '^machine-code-media$'` 运行无需历史录制的局部对照。
+
 验证系统事件、文件选择器、着色器或实际窗口时，配置时加 `-DFD_ENABLE_GUI_TESTS=ON`。需将图形依赖缺失视作配置错误时改用 `-DFD2SDL_REQUIRE_GUI_TESTS=ON`，它也会启用实窗。先用 `-N -L '^graphics$'` 核对注册清单。Windows 使用 WGC 和后台定向输入，Linux 使用独立 Xvfb。[原生窗口测试](gui-testing.md)
 
 ### FD2 逐关回放

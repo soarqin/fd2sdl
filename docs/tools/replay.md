@@ -7,6 +7,8 @@
 | 日常 SDL 回归 | `-L '^replay$'` | 不运行。包括已注册的历史标题复核 |
 | [用原版显存对照当前 SDL](#原版显存对照) | `-L '^dosbox-replay$'` | 本地缺少匹配记录时自动无窗口采集。每次都重新运行 SDL |
 | [只复核历史 WGC 标题录制](#复核本机-dosbox-x-录制) | `-L '^dosbox-reference$'` | 不运行 |
+| [统计原版机器码覆盖](#原版机器码覆盖) | `-L '^machine-code$'` | 每次从两份原版 EXE 装载局部例程，按原指令地址去重 |
+| [记录原版完整运行](guest-coverage.md) | `tools/guest_coverage/recover.py` | 从介质生成输入，启动 EXE，记录取指、显存和行动结果 |
 
 ## 运行
 
@@ -112,6 +114,68 @@ ctest --test-dir build/windows-replay -C Release -L '^dosbox-reference$' --outpu
 ```
 
 缺少历史录制时，可直接做[原版显存对照](#原版显存对照)。若要补采实际窗口输出，按[标题与自然开场对照](gui-testing.md#标题与自然开场对照)或 [FDPS 原版窗口](gui-testing.md#fdps-原版窗口)单独取证。
+
+## 原版机器码覆盖
+
+要同时统计原版游玩和下列局部对照，先按[原版游玩取证](guest-coverage.md)补齐存档路线，再把本节的 `coverage-*` 目录交给 `report.py --legacy`。两类证据分别列出，再按同一游戏的地址合并。
+
+缺少旧录制时，使用[从原版介质重建](guest-coverage.md#没有历史存档或录制时)的流程。它单独登记 `original_machine_from_media`。下列归档模式仍会逐项检查旧输入，缺失时不会自动缩小范围。
+
+要找出旧测试还没走过的分支，先在同一构建目录启用两作原版资源测试、已有录制和 `FD_ORIGINAL_COVERAGE`。保留 `FD_DOSBOX_X` 可同时复核原版显存。完整运行时不指定标签，CTest 会把已注册的离屏、历史录制、显存和机器码对照放进同一份报告。
+
+### 输入和运行
+
+使用能导入 Unicorn 2.1.4 的 Python 3.12。先按[运行](#运行)和 [FDPS 原版窗口](gui-testing.md#fdps-原版窗口)配置原版目录、两张光盘及所需录制。下列参数适用于已有的 Windows 构建目录，Bash 下也可用。单配置生成器按实际构建目录调整路径。
+
+```sh
+cmake -S . -B build/win -DBUILD_TESTING=ON -DFD2SDL_TEST_ORIGINAL=ON -DFDPSSDL_TEST_ORIGINAL=ON -DFD_ORIGINAL_COVERAGE=ON
+cmake --build build/win --config Release --parallel
+ctest --test-dir build/win -C Release -N --no-tests=error
+ctest --test-dir build/win -C Release --output-on-failure --no-tests=error --output-junit coverage.xml
+```
+
+检查清单中是否有 `original_machine_coverage`，以及本机可用的原版录制用例。机器码测试按[输入清单](../../tools/original_cases.py)查找两类只读资料。
+
+| CMake 参数 | 默认目录 | 用途 |
+|---|---|---|
+| `FD_ORIGINAL_COVERAGE_REFERENCE` | `build/test-artifacts/dosbox-reference` | `fd2/early-stages`、`fd2/stage-opcodes`、`fdps` 下的原版存档、单位表和录制 |
+| `FD_ORIGINAL_COVERAGE_RUNS` | `build/test-artifacts/runs` | `fd2-stages-*`、`fd2-checkpoints` 下的配对记录，`fdps-ai-spell13-*` 下的实跑日志及结果档 |
+
+只复查一条失败路径时可直接指定用例。下例假定原版安装目录为 `original_game/fdps`。资料放在其他位置时，用 `--reference`、`--runs` 分别指定上表的两个目录。
+
+```sh
+python -B tools/original_coverage.py --bin build/win/Release --fdps original_game/fdps --case fdps-fallen
+```
+
+### 旧测试的输入来源
+
+108 项局部对照依赖的存档和实录分散在下列目录。先根据[用例清单](../../tools/original_cases.py)确认需要的输入，再按表中对应章节补采。每段只补缺档或身份失配的部分。按关卡交接顺序生成后续存档，保留分支名和配对记录。
+
+| 需要的证据 | 从哪里开始 |
+|---|---|
+| FD2 首战行动和回合档 | [空档开局](gui-testing.md#fd2-空档-start-到首战首次保存)、[首次结束回合](gui-testing.md#首次-end-与第-2-回合档)及后续回合 |
+| FD2 事件号、触发前存档与结果 | [逐关事件检查点](gui-testing.md#fd2-逐关事件检查点)、[事件格与调度](gui-testing.md#fd2-事件格与调度核对)、[敌军开箱](gui-testing.md#fd2-敌军开箱与奖励背包分支) |
+| FD2 入场、结算与手动分支 | [逐关交接](gui-testing.md#fd2-随机调用和逐关交接)、[分支回放](gui-testing.md#fd2-按关卡和分支回放)、[五箱联动](gui-testing.md#fd2-第-25-关五箱联动) |
+| FDPS 初始档、回合和末击档 | [原版开局](gui-testing.md#原版空档开局)、[回合事件](gui-testing.md#fdps-回合事件)、[各关过关条件](../fdps/campaign-outcomes.md)及[第 1 关起的窗口步骤](gui-testing.md#第-1-关最后一击) |
+| FDPS 道具、资料和角色成长 | [战场道具](gui-testing.md#战场-mp-回复道具)、[单位资料](gui-testing.md#战场单位资料原版参照)、[村落和施法](gui-testing.md#fdps-村落玩家施法与第-27-关分支) |
+| FDPS 第 26 关敌方法术 | [地图与决斗两种演出](gui-testing.md#第-26-关首领的-13-号法术)。保留实跑日志和结果存档，按实际追击次数复算 |
+
+新采集的随机结果、目录名或摘要可能与旧版验证器要求不同。先核对该用例的媒体身份、输入与游戏响应。不能把生成的存档改名后当作实录，也不能直接替换摘要。未重建的用例保留为缺失。只需要重测可独立复现的覆盖率时，使用[从原版介质重建](guest-coverage.md#没有历史存档或录制时)的独立入口。
+
+### 怎样核对结果
+
+每次运行在 `build/test-artifacts/runs/coverage-*` 新建一份记录。先看 `summary.json` 的 `passed` 和 `total`。缺档、摘要不符、未观测到原指令、对照失败都会使测试失败。统计时排除失败用例。按用例名查 `case.json` 的命令和文件摘要、`output.log` 的实际结果及 `trace.json` 的地址、指令长度和脚本摘要。缺失输入时按[图形测试流程](gui-testing.md)补采，不能直接导入往期结论。
+
+同一游戏按 LE object 1 的 relbase VA 统计。采样时核对 EIP 和原版重定位后的指令字节，过滤被测试替身跳过的调用。每个地址只计一次。两作各自统计，不能把相同 VA 合并。
+
+- `baseline_instructions` 和 `baseline_bytes` 来自本次重跑的既有校验器。旧窗口或构造存档可提供输入。没有取指记录的截图、流程说明和旧报告不增加计数。
+- `new_instructions` 和 `new_bytes` 是新回调、演出前的调用、逐格和倒地对照在上述并集之外增加的地址和字节。`cases` 中的 `added` 标明分组。单独运行 `--case` 时只统计所选集合。
+- `instructions` 为不同指令起始地址数，`code_bytes` 为字节区间的并集大小。`identity.size` 是整个可执行对象的大小，包含对齐和数据。两者相除只能表示对象字节覆盖率。
+- `entry_tables` 列出各分派表的槽数、独立入口数和未命中槽号。完整运行要求每个已登记入口都有取指证据。FD2 的 30 个胜负槽共享 18 个入口。FDPS 事件 2 只直接执行入口，30 张地图的触发源中没有找到它。
+
+FD2 从旧触发档复查 86 组关卡与事件绑定。82 组在回调返回时对照，另外 4 组由交锋、宝箱、排程和传送用例核对。`0x51b91` 前 85 槽有实际事件，85–89 号空操作槽在 `unused` 中单列。第 26 关回合 255 的边界用例在超出表范围的调用前停止。入场和过关各有 30 个槽，共用 58 个独立入口。44 个入口核对到调用者返回，其余 14 个执行到[明示的交接点](../../tools/verify_fd2_transitions.py)，在记录中查看 `stop_at`。凯拉斯名单先检查默认修正，再在探针进程内关闭该项与原版比较。
+
+FDPS 在 30 张地图逐格核对两种选格查询，另查回合、落点、[倒地事件](../fdps/campaign-outcomes.md#倒地事件)和胜负入口。第 26 关法术 13 按地图、决斗两种演出及追击次数选取不同实录，用原版指令复算各次存档。磁盘、绘制、等待等替身的范围见各校验器。局部指令对照不证明整关自然游玩或每帧画面一致。
 
 ## 排查失败与添加步骤
 

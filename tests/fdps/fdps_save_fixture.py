@@ -22,6 +22,16 @@ def encrypted_save(plain):
     return bytes(data), f"checksum=0x{checksum:08x}"
 
 
+def title_save():
+    """只触发 sub_2A2B0 的有档菜单。此用例不会继续游戏或读取战场。"""
+    plain = bytearray(SAVE_BYTES)
+    plain[0x30C3:0x30C6] = bytes((1, 1, 0))  # 第 0 关、第 1 回合，活动槽非空
+    plain[0x30CC] = 1
+    for slot in (0x3B2B, 0x4553, 0x4F7B):
+        plain[slot] = 0xFF
+    return encrypted_save(plain)[0]
+
+
 def run(app, build):
     repo = Path(__file__).resolve().parents[2]
     if build.is_relative_to((repo / "original_game").resolve()):

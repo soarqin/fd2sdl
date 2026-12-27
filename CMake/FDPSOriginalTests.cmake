@@ -11,8 +11,6 @@ set(FDPSSDL_ORIGINAL_MANUAL_LOAD_RECORDING "${PROJECT_SOURCE_DIR}/build/test-art
     CACHE PATH "Local DOSBox-X title slot picker and village WGC from the turn-3 save")
 set(FDPSSDL_ORIGINAL_MANUAL_CHAPTER_RECORDING "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fdps/manual-chapter-disc"
     CACHE PATH "Local DOSBox-X stage-1 chapter, wrong disc and confirmed CD2 to CD1 swap")
-set(FDPSSDL_ORIGINAL_TITLE_SAVE_RECORDING "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fdps/title-with-save"
-    CACHE PATH "Local DOSBox-X title selection frames with a valid active save")
 set(FDPSSDL_ORIGINAL_OPENING_RECORDING "" CACHE PATH "Local DOSBox-X empty-save opening recording")
 set(fdps_prologue_root "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference/fdps")
 set(FDPSSDL_ORIGINAL_STAGE2_ENTRY_SAVE "${fdps_prologue_root}/stage1-handoff/stage2.SAV" CACHE FILEPATH
@@ -120,20 +118,7 @@ foreach(disc IN ITEMS 1 2)
 endforeach()
 
 fd_add_replay(fdps_title_replay fdps_launcher_test fdps title "${FDPSSDL_ORIGINAL_INSTALL}")
-set(FDPSSDL_ORIGINAL_TITLE_EMPTY_RECORDING "${fdps_prologue_root}/title-empty-save"
-    CACHE PATH "DOSBox-X title selection frames with no save")
-if(EXISTS "${FDPSSDL_ORIGINAL_TITLE_EMPTY_RECORDING}/SHA256SUMS")
-    fd_add_replay(fdps_title_empty_reference_replay fdps_launcher_test fdps title "${FDPSSDL_ORIGINAL_INSTALL}"
-        --reference "${FDPSSDL_ORIGINAL_TITLE_EMPTY_RECORDING}")
-else()
-    message(STATUS "fdps_title_empty_reference_replay not registered: missing title-empty-save/SHA256SUMS")
-endif()
-if(EXISTS "${FDPSSDL_ORIGINAL_TITLE_SAVE_RECORDING}/SHA256SUMS")
-    fd_add_replay(fdps_title_reference_replay fdps_launcher_test fdps title-saved "${FDPSSDL_ORIGINAL_INSTALL}"
-        --reference "${FDPSSDL_ORIGINAL_TITLE_SAVE_RECORDING}")
-else()
-    message(STATUS "fdps_title_reference_replay not registered: missing title-with-save/SHA256SUMS")
-endif()
+fd_add_replay(fdps_title_saved_replay fdps_launcher_test fdps title-saved "${FDPSSDL_ORIGINAL_INSTALL}")
 
 add_test(NAME fdps_original_static_data COMMAND ${Python3_EXECUTABLE} -B
     "${PROJECT_SOURCE_DIR}/tools/fdps/verify_static_data.py" "${FDPSSDL_ORIGINAL_INSTALL}/FDPS.EXE" --field-grids)

@@ -28,15 +28,13 @@ ctest --test-dir build/linux-test --output-on-failure --no-tests=error
 
 ### 输入和画面
 
-优先运行[离屏输入回放](replay.md)。启用相应游戏的原版资源测试后，`ctest -L '^replay$'` 覆盖两作标题和 FD2 首战的待机、普攻、击倒及撤销。用 `-L '^dosbox-reference$'` 单独复核已注册的标题录制。两组都不启动 DOSBox。
+优先运行[离屏输入回放](replay.md)。启用两作的原版资源测试后，`ctest -L '^replay$'` 运行 7 项，覆盖 FD2 标题、首战待机、普攻、击倒、撤销和 FDPS 空档、有档标题。无需录制或启动 DOSBox。
 
 Windows 上对照原版时，按[原版显存对照](replay.md#原版显存对照)指定 `FD_DOSBOX_X`，用 `-L '^dosbox-replay$'` 选择两作标题和 FD2 首战 FULL 普攻。缺少匹配记录时，脚本在无窗口模式下运行原版 EXE，读取显存和调色板。已有记录时只重跑 SDL，按帧复核。
 
-统计[原版机器码覆盖](replay.md#原版机器码覆盖)时，启用两作原版资源测试和 `FD_ORIGINAL_COVERAGE`。用 `-L '^machine-code$'` 单独重跑指令对照，或不指定标签，将已注册的旧用例和新对照一起运行。截图和存档可以复用，指令地址从本次执行中采集。
+统计原版机器码覆盖时，先[从原版介质重建输入](guest-coverage.md#没有历史存档或录制时)，启动 EXE 并记录取指。启用两作原版资源测试和 `FD_ORIGINAL_COVERAGE_FROM_MEDIA`，用 `-L '^machine-code-media$'` 运行局部对照。如果还要[复核已有录制对应的测试](guest-coverage.md#归档输入的局部对照)，另启用 `FD_ORIGINAL_COVERAGE` 并用 `-L '^machine-code$'` 选择。
 
-从原版 EXE 启动并连续记录取指，见[特殊存档与原版游玩取证](guest-coverage.md)。如果旧录制和构建目录都已丢失，先[从原版介质重建输入](guest-coverage.md#没有历史存档或录制时)。配置时启用 `FD_ORIGINAL_COVERAGE_FROM_MEDIA`，用 `-L '^machine-code-media$'` 运行无需历史录制的局部对照。
-
-验证系统事件、文件选择器、着色器或实际窗口时，配置时加 `-DFD_ENABLE_GUI_TESTS=ON`。需将图形依赖缺失视作配置错误时改用 `-DFD2SDL_REQUIRE_GUI_TESTS=ON`，它也会启用实窗。先用 `-N -L '^graphics$'` 核对注册清单。Windows 使用 WGC 和后台定向输入，Linux 使用独立 Xvfb。[原生窗口测试](gui-testing.md)
+只有验证系统事件、文件选择器、着色器或实际窗口时，才需[启用原生窗口测试](gui-testing.md#启用实窗测试)。配置时加 `-DFD_ENABLE_GUI_TESTS=ON`，用 `-N -L '^graphics$'` 核对注册清单。需要在缺少图形依赖时报错时，改用 `-DFD2SDL_REQUIRE_GUI_TESTS=ON`。
 
 ### FD2 逐关回放
 
@@ -58,7 +56,7 @@ ctest --test-dir build/windows-fdps-reference -C Release -R '^fdps_original_reso
 
 用例只读访问参照资源。单配置生成器省略 `--config Release` 和 `-C Release`。
 
-FDPS 的标题回放只读安装目录中的 `MISC.VFS`，有匹配记录时还会复核原版画面。Windows 实窗对照需要另外启用窗口测试并按场景设置录制目录。用 `ctest --test-dir build/windows-fdps-reference -C Release -N -L graphics` 查看窗口用例。[FDPS 原版窗口](gui-testing.md#fdps-原版窗口)
+FDPS 的两项离屏标题回放只需安装目录中的 `MISC.VFS`。有档回放在本轮目录生成临时存档。与原版逐帧对照时，按[原版显存对照](replay.md#原版显存对照)准备安装文件和 CD1。
 
 ### FDPS 战役入口回归
 

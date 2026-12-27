@@ -63,12 +63,9 @@ if(BUILD_TESTING AND fd_desktop)
     function(fd_add_replay name target game scenario resources)
         add_test(NAME ${name} COMMAND "${Python3_EXECUTABLE}" -B
             "${PROJECT_SOURCE_DIR}/tests/platform/replay.py" "${game}" "${scenario}"
-            "$<TARGET_FILE:${target}>" "${resources}" ${ARGN})
+            "$<TARGET_FILE:${target}>" "${resources}")
         set_tests_properties(${name} PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
             LABELS "headless;replay;original-resources")
-        if("--reference" IN_LIST ARGN)
-            set_property(TEST ${name} APPEND PROPERTY LABELS dosbox-reference)
-        endif()
     endfunction()
 endif()
 if(FD_BUILD_FDPS)

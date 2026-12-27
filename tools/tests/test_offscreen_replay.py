@@ -8,7 +8,6 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/platform"))
 import replay
-from title_replay import check_inputs
 
 
 class ReplayTest(unittest.TestCase):
@@ -63,14 +62,25 @@ class ReplayTest(unittest.TestCase):
                     replay.work_directory(path, [parent], "case-")
             self.assertFalse(list(parent.iterdir()))
 
-    def test_dosbox_recording_requires_verified_delivery(self):
-        process = dict(pid=77, cleaned=True, forced_cleanup=False, exit_code=0)
-        receipt = dict(pid=77, hwnd="0x23", backend="PostMessageW HWND", key_down_sent=True,
-                       key_up_sent=True, noactivate_verified=True, foreground_guard_ok=True, ok=True)
-        event = dict(key="UP", pid=77, delivery=receipt)
-        check_inputs(process, [event], ["UP"])
-        for change in (dict(pid=78), dict(key_up_sent=False), dict(foreground_guard_ok=False)):
-            with self.assertRaises(ValueError):
-                check_inputs(process, [dict(event, delivery={**receipt, **change})], ["UP"])
-        with self.assertRaises(ValueError):
-            check_inputs(process, [event], ["DOWN"])
+    def test_saved_title_has_no_dependency_on_a_player_save(self):
+        from fdps_save_fixture import title_save
+        sys.path.insert(0, str(ROOT / "tools"))
+        from fd2_save_checks import decode_save, META
+
+        with tempfile.TemporaryDirectory() as folder:
+            save = Path(folder) / "FDE.SAV"
+            save.write_bytes(title_save())
+            data = decode_save(save)
+            self.assertEqual(data[META:META + 3], bytes((1, 1, 0)))
+            self.assertEqual(data[META + 9], 1)
+            self.assertEqual([data[i] for i in (0x3B2B, 0x4553, 0x4F7B)], [255] * 3)
+            self.assertEqual(title_save(), save.read_bytes())
+
+    def test_guest_must_match_the_title_and_checkpoint_count(self):
+        for case, count in (("with-save", 10), ("empty", 9)):
+            with self.assertRaisesRegex(ValueError, "wrong guest"):
+                replay.run("fdps", "title", ROOT, ROOT, guest={"case": case, "rgba": [b""] * count})
+        with self.assertRaisesRegex(ValueError, "title comparison"):
+            replay.run("fd2", "wait", ROOT, ROOT, guest={})
+        with self.assertRaisesRegex(ValueError, "invalid replay"):
+            replay.run("fd2", "title-saved", ROOT, ROOT)

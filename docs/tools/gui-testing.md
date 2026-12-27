@@ -1,6 +1,6 @@
 # 原生窗口测试与原版对照
 
-日常输入和画面回归先用[离屏回放](replay.md)。两作标题和 FD2 首战 FULL 普攻可以直接[从原版显存取帧](replay.md#原版显存对照)，首次采集也无需显示窗口。验证实际窗口、系统事件、设备、着色器或尚未接入显存对照的场景时，再按本文操作。离屏帧不能补作缺失的 WGC 或 X11 画面。
+本文仅用于实际窗口、系统事件、设备、着色器和需要补采的原版实录。日常输入和画面回归见[离屏回放](replay.md)，两作标题和 FD2 首战 FULL 普攻用[原版显存对照](replay.md#原版显存对照)，机器码覆盖用[原版介质重建](guest-coverage.md#没有历史存档或录制时)。这三条流程均可在关闭实窗测试时运行。
 
 ## 启用实窗测试
 
@@ -49,7 +49,9 @@ xvfb-run -a -s "-noreset -screen 0 1024x768x24" python3 -B tests/platform/linux/
 
 ## Windows：WGC 和后台输入
 
-使用 MSVC、Windows SDK、C++/WinRT 和可交互桌面。启用 `BUILD_TESTING` 后可构建 `fd2_field_play_input_driver`。`graphics_job` 检查 Job 对本轮进程树的正常、失败和超时清理。`field_play_input` 还要求 `FD2SDL_TEST_ORIGINAL=ON` 及本地资源。用与构建一致的 `-C Debug` 或 `-C Release` 执行 CTest。
+使用 MSVC、Windows SDK、C++/WinRT 和可交互桌面。启用 `BUILD_TESTING` 和 `FD_ENABLE_GUI_TESTS` 后才会构建 `fd2_field_play_input_driver` 和 `window_capture_series` 的测试程序。`field_play_input` 还要求 `FD2SDL_TEST_ORIGINAL=ON` 及本地资源。用与构建一致的 `-C Debug` 或 `-C Release` 执行 CTest。
+
+实窗与离屏共用 Windows Job 进程管理代码。`graphics_job` 用独立的 `fd_windows_job` 检查正常退出、失败和超时后的进程清理，不创建窗口。
 
 - SDL 和 DOSBox-X 都使用 Windows Graphics Capture 的目标 HWND 接口。验证客户区尺寸、可用内容和对应业务资源；禁止截取桌面 DC 后裁切，失败不换捕获方式。
 - 使用按本轮 PID／HWND 校验过的后台窗口消息。不得激活目标窗口、点击标题栏或退回全局 `SendInput`。后台投递与业务响应分别留证，不把消息收据当作原版键态。
@@ -1402,7 +1404,7 @@ python -B tools/verify_fd2_battle_recordings.py --game $game "$out/comparison.js
 
 ### 标题与自然开场对照
 
-已有相同原版介质和存档的 `title-menu` 记录时，先用 [`fd2_title_reference_replay`](replay.md#复核本机-dosbox-x-录制) 复核。只有需要重新取证或验证实际窗口时才运行下面的命令。
+只核对标题菜单的输入与像素时，运行 [`fd2_title_dosbox_replay`](replay.md#原版显存对照)。以下命令另查两个实际窗口的后台按键投递、窗口尺寸和显示结果。
 
 以下是当前目录结构的示例，不是新执行记录。需要匹配的 DOSBox-X、原版资源、MSVC 测试构建和 Python 的 Pillow。确认实际 DOSBox-X EXE 路径；使用新产物目录。以 owned Job 包裹 Python 和子进程树：
 

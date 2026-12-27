@@ -5,17 +5,18 @@ import json
 import os
 from pathlib import Path
 import platform
-import shutil
 import subprocess
 import sys
 import tempfile
 
 from field_play_scenarios import FIELD_FRAME_HASHES, field_replay
-from title_replay import TITLE_HASHES, title_steps, verify_reference
+from title_replay import TITLE_HASHES, title_steps
 
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "build/test-artifacts/runs/replay"
+sys.path.insert(0, str(ROOT / "tests/fdps"))
+from fdps_save_fixture import title_save
 
 
 def work_directory(parent, protected, prefix):
@@ -66,32 +67,30 @@ def check_sequence(scenario, frames):
     return digest
 
 
-def run(game, scenario, binary, assets, reference=None, *, guest=None):
+def run(game, scenario, binary, assets, *, guest=None):
     binary, assets = binary.resolve(strict=True), assets.resolve(strict=True)
-    if guest is not None and (reference or scenario not in ("title", "title-saved")):
+    if guest is not None and scenario not in ("title", "title-saved"):
         raise ValueError("guest frames require a separate title comparison")
-    if reference:
-        reference = reference.resolve(strict=True)
     title = fixture = None
     if scenario == "title" and game == "fd2":
         title = "fd2"
-        fixture = assets / ("FD2.SAV" if reference or guest else "START.SAV")
+        fixture = (assets / ("FD2.SAV" if guest is not None else "START.SAV")).read_bytes()
     elif scenario == "title" and game == "fdps":
         title = "empty"
-    elif scenario == "title-saved" and game == "fdps" and (reference or guest):
+    elif scenario == "title-saved" and game == "fdps":
         title = "with-save"
-        fixture = reference / "dos/FDE.SAV" if reference else assets / "FDE.SAV"
-    elif game != "fd2" or reference:
-        raise ValueError("invalid replay case or reference")
+        fixture = (assets / "FDE.SAV").read_bytes() if guest is not None else title_save()
+    elif game != "fd2" or scenario == "title-saved":
+        raise ValueError("invalid replay case")
     if title:
         seed, steps = None, title_steps(title)
         if guest is not None and (guest["case"] != title or len(guest["rgba"]) != len(steps)):
             raise ValueError("wrong guest case or checkpoint count")
-        expected = ["title items 3" if game == "fd2" else f"title saved {int(bool(fixture))}"]
+        expected = ["title items 3" if game == "fd2" else f"title saved {int(fixture is not None)}"]
     else:
         seed, steps, expected = field_replay(scenario)
 
-    work = work_directory(RUNS, [ROOT / "original_game", assets, reference,
+    work = work_directory(RUNS, [ROOT / "original_game", assets,
                                  ROOT / "build/test-artifacts/dosbox-reference"], f"{game}-{scenario}-")
     print(work, flush=True)
     save = work / ("FD2.SAV" if game == "fd2" else "FDE.SAV")
@@ -112,11 +111,9 @@ def run(game, scenario, binary, assets, reference=None, *, guest=None):
         else:
             names = ("MISC.VFS",)
         report["resource_sha256"] = {name: sha256((assets / name).read_bytes()).hexdigest() for name in names}
-        if reference:
-            report["reference"] = verify_reference(title, reference, assets, fixture)
-        if fixture:
-            report["fixture_sha256"] = sha256(fixture.read_bytes()).hexdigest()
-            shutil.copyfile(fixture, save)
+        if fixture is not None:
+            report["fixture_sha256"] = sha256(fixture).hexdigest()
+            save.write_bytes(fixture)
 
         env = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_AUDIO_DRIVER="dummy",
                    FD2SDL_CONFIG="none", FDPSSDL_CONFIG="none")
@@ -136,7 +133,7 @@ def run(game, scenario, binary, assets, reference=None, *, guest=None):
         report.update(video_initialized=False, window_created=False)
         if scenario == "cancel" and "field action:" in text:
             raise ValueError("cancel committed an action")
-        if fixture:
+        if fixture is not None:
             if sha256(save.read_bytes()).hexdigest() != report["fixture_sha256"]:
                 raise ValueError("title replay changed the save")
         elif save.exists():
@@ -171,5 +168,4 @@ if __name__ == "__main__":
     parser.add_argument("scenario", choices=["title", "title-saved", "wait", "attack", "lethal", "cancel"])
     parser.add_argument("binary", type=Path)
     parser.add_argument("assets", type=Path)
-    parser.add_argument("--reference", type=Path)
     run(**vars(parser.parse_args()))

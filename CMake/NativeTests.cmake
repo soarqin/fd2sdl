@@ -1,42 +1,48 @@
 if(WIN32)
+    add_library(fd_process_job STATIC tests/platform/windows/process_job.c)
+    target_link_libraries(fd_process_job PUBLIC user32)
     # 仅Win32宏桩，不创建窗口或依赖Python/WGC/SDL。
     add_executable(fd2_field_play_input_driver_focus_test
         tests/platform/windows/field_play_input_driver_focus_test.c)
-    target_link_libraries(fd2_field_play_input_driver_focus_test PRIVATE user32 shell32)
+    target_link_libraries(fd2_field_play_input_driver_focus_test PRIVATE fd_process_job shell32)
     add_test(NAME field_play_input_driver_focus COMMAND fd2_field_play_input_driver_focus_test)
     set_tests_properties(field_play_input_driver_focus PROPERTIES TIMEOUT 30)
-    # WGC 和进程音频工具依赖 MSVC 的 Windows SDK、C++/WinRT 和 WRL。
     if(MSVC)
-        add_executable(fd2_field_play_input_driver
-            tests/platform/windows/field_play_input_driver.c tests/platform/windows/window_capture.cpp)
-        # C++/WinRT 只用于测试工具，音乐生产后端保持 C++14。
-        set_target_properties(fd2_field_play_input_driver PROPERTIES CXX_STANDARD 17)
-        target_link_libraries(fd2_field_play_input_driver PRIVATE
-            user32 d3d11 dxgi windowsapp dwmapi windowscodecs ole32 shell32)
+        add_executable(fd_windows_job tests/platform/windows/job_main.c)
+        target_link_libraries(fd_windows_job PRIVATE fd_process_job)
+        if(FD_ENABLE_GUI_TESTS)
+            add_executable(fd2_field_play_input_driver
+                tests/platform/windows/field_play_input_driver.c tests/platform/windows/window_capture.cpp)
+            target_link_libraries(fd2_field_play_input_driver PRIVATE fd_process_job)
+            add_executable(fd2_window_capture_series_test tests/platform/windows/window_capture_series_test.cpp)
+            foreach(target IN ITEMS fd2_field_play_input_driver fd2_window_capture_series_test)
+                set_target_properties(${target} PROPERTIES CXX_STANDARD 17)
+                target_link_libraries(${target} PRIVATE user32 d3d11 dxgi windowsapp dwmapi windowscodecs ole32 shell32)
+            endforeach()
+            target_compile_definitions(fd2_window_capture_series_test PRIVATE
+                _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A00000A)
+            add_test(NAME window_capture_series COMMAND fd2_window_capture_series_test)
+            set_tests_properties(window_capture_series PROPERTIES TIMEOUT 30 LABELS "process;evidence")
+        endif()
         add_executable(fd2_process_audio_capture tests/platform/windows/process_audio_capture_win.cpp)
         target_link_libraries(fd2_process_audio_capture PRIVATE mmdevapi ole32 uuid)
         target_link_options(fd2_process_audio_capture PRIVATE
             /SUBSYSTEM:WINDOWS /ENTRY:wmainCRTStartup)
         add_executable(fd2_process_audio_capture_test tests/platform/windows/process_audio_capture_test.cpp)
-        add_executable(fd2_window_capture_series_test tests/platform/windows/window_capture_series_test.cpp)
         target_compile_options(fd2_process_audio_capture PRIVATE /W4)
-        foreach(fd2_test IN ITEMS fd2_process_audio_capture fd2_process_audio_capture_test fd2_window_capture_series_test)
+        foreach(fd2_test IN ITEMS fd2_process_audio_capture fd2_process_audio_capture_test)
             set_target_properties(${fd2_test} PROPERTIES CXX_STANDARD 17)
             target_compile_definitions(${fd2_test} PRIVATE
                 _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A00000A)
         endforeach()
         target_link_libraries(fd2_process_audio_capture_test PRIVATE mmdevapi ole32 uuid)
-        target_link_libraries(fd2_window_capture_series_test PRIVATE
-            user32 d3d11 dxgi windowsapp dwmapi windowscodecs ole32 shell32)
         add_test(NAME process_audio_capture COMMAND fd2_process_audio_capture_test)
-        add_test(NAME window_capture_series COMMAND fd2_window_capture_series_test)
-        set_tests_properties(process_audio_capture window_capture_series PROPERTIES
-            TIMEOUT 30 LABELS "process;evidence")
+        set_tests_properties(process_audio_capture PROPERTIES TIMEOUT 30 LABELS "process;evidence")
         add_test(NAME graphics_job
             COMMAND ${Python3_EXECUTABLE} -B
                 ${PROJECT_SOURCE_DIR}/tests/platform/windows/field_play_job_test.py
-                --driver $<TARGET_FILE:fd2_field_play_input_driver>
-                --artifacts ${CMAKE_BINARY_DIR}/test-artifacts/graphics-job)
+                --driver $<TARGET_FILE:fd_windows_job>
+                --artifacts ${PROJECT_SOURCE_DIR}/build/test-artifacts/runs/graphics-job)
         set_tests_properties(graphics_job PROPERTIES
             TIMEOUT 60 LABELS "integration;process" RUN_SERIAL TRUE)
         if((FD_BUILD_FDPS AND FDPSSDL_TEST_ORIGINAL) OR (FD_BUILD_FD2 AND FD2SDL_TEST_ORIGINAL))
@@ -54,6 +60,8 @@ if(WIN32)
                 TIMEOUT 35 LABELS "original-resources")
         endif()
         if(FD_ENABLE_GUI_TESTS AND FD_BUILD_FDPS AND FDPSSDL_TEST_ORIGINAL)
+            set(FDPSSDL_ORIGINAL_TITLE_SAVE_RECORDING "${fdps_prologue_root}/title-with-save"
+                CACHE PATH "Original title after cancelling the FDPS manual load window")
             if(fd2_pillow_status EQUAL 0)
                 add_test(NAME fdps_launcher_window COMMAND fd2_field_play_input_driver run-job 115000
                     ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tests/platform/windows/fdps_launcher_windows_test.py"

@@ -167,7 +167,7 @@ MSVC 的持续迭代源码、头文件和构建输出使用项目目录，或经
 
 [离屏回放](replay.md)只初始化 SDL 事件系统，使用软件渲染器直接绘制到内存。测试脚本只在子进程中指定 `SDL_VIDEO_DRIVER=dummy` 和 `SDL_AUDIO_DRIVER=dummy`，避免意外访问真实设备。若启动了视频子系统，回放检查会失败。
 
-Windows 的[原版显存对照](replay.md#原版显存对照)另用 DOSBox-X SDL2 的 `-silent` 模式和 Windows Job，不依赖 WGC。Linux、macOS 可运行普通 SDL 离屏回放，此组 Windows 模拟器用例不在这些平台注册。
+Windows 的[原版显存对照](replay.md#原版显存对照)使用 DOSBox-X SDL2 的 `-silent` 模式和独立的 `fd_windows_job` 工具。默认关闭实窗测试，构建回放程序无需编译窗口采集代码。Linux、macOS 可运行普通 SDL 离屏回放，此组 Windows 模拟器用例不在这些平台注册。
 
 原生窗口验收须使用真实视频驱动。以下仅演示手工执行无窗口资源检查，完成后恢复环境，避免影响随后启动的窗口。
 
@@ -252,4 +252,4 @@ python3 -m unittest discover -s tools/tests -p test_ida_crosscheck.py
 
 开发验收只要求当前执行平台的适用检查通过，其他平台未执行不阻塞当前开发任务。Windows 原生测试结果不能登记成 Linux、WSL 或 macOS 已通过，Linux 历史测试结果也不证明 Windows 已验证。当前平台缺依赖、跳过或未注册的必测项仍不能记为通过；其他平台专用检查注明未执行即可。
 
-X11／XTest、WGC 等平台专用检查有独立运行条件。`field_play_result` 的错误出口替身通过测试目标私有的编译宏实现，两平台均可运行，不再依赖 GNU 链接器 `--wrap`。当前 Windows 的 SDL 与 DOSBox 截图统一使用 WGC；GUI 测试的桌面要求和证据归档见[图形自动化测试](gui-testing.md)。
+X11／XTest、WGC 等平台专用检查有独立运行条件。`field_play_result` 的错误出口替身通过测试目标私有的编译宏实现，两平台均可运行，不再依赖 GNU 链接器 `--wrap`。仅在 Windows 实窗测试中，SDL 和 DOSBox 的目标窗口截图统一使用 WGC。桌面要求和证据归档见[原生窗口测试](gui-testing.md)。

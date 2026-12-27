@@ -1,5 +1,5 @@
-# Windows Job 隔离进程树。只用驱动的 run-job 命令，不注册原生窗口用例。
-if(NOT WIN32 OR NOT TARGET fd2_field_play_input_driver OR NOT EXISTS "${FD_DOSBOX_X}")
+# 显存对照仅使用独立的 Windows Job 工具。
+if(NOT WIN32 OR NOT TARGET fd_windows_job OR NOT EXISTS "${FD_DOSBOX_X}")
     message(FATAL_ERROR "FD_DOSBOX_X requires Windows MSVC and the pinned SDL2 dosbox-x.exe")
 endif()
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B -c "from PIL import Image"
@@ -9,8 +9,8 @@ if(NOT fd_guest_pillow EQUAL 0)
 endif()
 
 function(fd_guest_replay name case target assets)
-    add_dependencies(${target} fd2_field_play_input_driver)
-    add_test(NAME ${name} COMMAND fd2_field_play_input_driver run-job 250000 "${Python3_EXECUTABLE}" -B
+    add_dependencies(${target} fd_windows_job)
+    add_test(NAME ${name} COMMAND fd_windows_job run-job 250000 "${Python3_EXECUTABLE}" -B
         "${PROJECT_SOURCE_DIR}/tests/platform/windows/dosbox_replay.py" "${case}" "$<TARGET_FILE:${target}>"
         "${assets}" "${FD_DOSBOX_X}" ${ARGN})
     set_tests_properties(${name} PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"

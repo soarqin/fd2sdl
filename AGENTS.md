@@ -16,7 +16,9 @@ For FD2SDL, original-game logic parity since v0.2.0 applies only with default pa
 | Startup | [Boot and title flow](docs/reverse-engineering/boot-flow.md) |
 | Audio | [Audio ownership and comparisons](docs/reverse-engineering/audio.md) |
 | Cold tables or event graphs | [Cold-data workflow](docs/tools/static-data.md) |
-| Native tests or original-game comparison | [Graphics protocol](docs/tools/gui-testing.md), [original reference identity](docs/formats/original-reference.md) |
+| Original-game comparison | [Guest frames](docs/tools/replay.md#原版显存对照), [original reference identity](docs/formats/original-reference.md) |
+| Machine-code coverage | [Rebuild from game media](docs/tools/guest-coverage.md#没有历史存档或录制时) |
+| Native windows or recording window evidence | [Graphics protocol](docs/tools/gui-testing.md), [original reference identity](docs/formats/original-reference.md) |
 | Functions, disassembly, xrefs, or data reverse engineering | [Address mapping](docs/reverse-engineering/address-mapping.md), [IDA workflow](docs/tools/ida.md), [canonical names](docs/reverse-engineering/function-names.md) |
 | LE images, fixups, or runtime dumps | [LE acceptance](docs/reverse-engineering/le-validation.md), [DOSBox debugger](docs/tools/dosbox-debug.md) |
 | Windows packaging | [Release inventory and offline rebuild](docs/tools/windows-release.md) |

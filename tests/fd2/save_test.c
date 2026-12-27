@@ -493,7 +493,15 @@ static int test_manual_state_file_backend(void) {
     CHECK(snapshot.meta[FD2_SAVE_BATTLE_META_STAGE] == 0xffu &&
           snapshot.meta[FD2_SAVE_BATTLE_META_UNIT_COUNT] == 0 &&
           snapshot.meta[FD2_SAVE_BATTLE_META_ROSTER_COUNT] == 0);
+    for (size_t i = 0; i < FD2_SAVE_SLOT_BASE + 3 * FD2_SAVE_SLOT_SIZE; ++i)
+        CHECK(save.data[i] == 0xff);
     CHECK(!fd2_save_file_slot_valid(&save, 0) && fd2_save_file_slot_valid(&save, 3));
+    /* 只有全空战场可以把两个 ff 解释成空表。混有旧数据的越界计数仍应拒绝。 */
+    save.data[FD2_SAVE_BATTLE_UNIT_BASE] = 1;
+    put_u32le(save.data + save.size - FD2_SAVE_CHECKSUM_SIZE, fd2_save_checksum_sum(save.data, save.size));
+    fd2_save_battle_snapshot unchanged = snapshot;
+    CHECK(fd2_save_file_get_battle_snapshot(&save, &snapshot) != 0);
+    CHECK(memcmp(&snapshot, &unchanged, sizeof(snapshot)) == 0);
     fd2_save_file_close(&save);
     CHECK(remove(path) == 0);
     return 0;

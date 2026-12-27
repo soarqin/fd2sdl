@@ -116,12 +116,8 @@ int fd2_save_file_open_for_update(fd2_save_file *save, const char *path) {
     if (!save || !path || save->data) return -1;
     FILE *existing = fd2_open_read(path);
     if (existing) return save_read_file(save, existing);
-    if (errno != ENOENT || fd2_save_file_create_empty(save) != 0) return -1;
-    /* ff是空档哨兵，不是有效的actor/roster count；不建立可加载战场。 */
-    save->data[FD2_SAVE_BATTLE_META_BASE + FD2_SAVE_BATTLE_META_UNIT_COUNT] = 0;
-    save->data[FD2_SAVE_BATTLE_META_BASE + FD2_SAVE_BATTLE_META_ROSTER_COUNT] = 0;
-    save_reseal(save->data, save->size);
-    return 0;
+    /* field_manual_slot_save @0x2968d（原 sub_2968D）在 0x296ee 以 ff 填满新档。 */
+    return errno == ENOENT ? fd2_save_file_create_empty(save) : -1;
 }
 
 void fd2_save_file_close(fd2_save_file *save) {
@@ -162,6 +158,16 @@ int fd2_save_file_get_battle_snapshot(
            sizeof(loaded.cell_state));
     memcpy(loaded.meta, save->data + FD2_SAVE_BATTLE_META_BASE,
            sizeof(loaded.meta));
+    /* 首次只在旅馆保存时，活动区全为 ff。只给内存快照提供空表计数，
+     * 保留无战场的关号和容器原字节。已有战场仍须通过下方的容量检查。 */
+    if (loaded.meta[FD2_SAVE_BATTLE_META_STAGE] == 0xff &&
+        loaded.meta[FD2_SAVE_BATTLE_META_UNIT_COUNT] == 0xff &&
+        loaded.meta[FD2_SAVE_BATTLE_META_ROSTER_COUNT] == 0xff) {
+        for (size_t i = 0; i < FD2_SAVE_SLOT_BASE; ++i)
+            if (save->data[i] != 0xff) return -1;
+        loaded.meta[FD2_SAVE_BATTLE_META_UNIT_COUNT] = 0;
+        loaded.meta[FD2_SAVE_BATTLE_META_ROSTER_COUNT] = 0;
+    }
     if (loaded.meta[FD2_SAVE_BATTLE_META_UNIT_COUNT] >
             FD2_SAVE_BATTLE_MAX_UNITS ||
         loaded.meta[FD2_SAVE_BATTLE_META_ROSTER_COUNT] >

@@ -74,6 +74,15 @@ int fd2_figani_open_entry(fd2_figani_clip *out, const fd2_archive *archive,
     return fd2_figani_parse(out, data, size);
 }
 
+int fd2_figani_physical_empty(const fd2_archive *archive, uint8_t unit_id) {
+    const size_t index = 3u * unit_id + 1u;
+    const uint8_t *data;
+    size_t size;
+    fd2_figani_clip clip;
+    return archive && index < archive->count && fd2_archive_get(archive, index, &data, &size) == 0 &&
+           size == 3 && fd2_figani_parse(&clip, data, size) == 0 && clip.empty;
+}
+
 int fd2_figani_get_part(const fd2_figani_clip *clip, size_t index,
                         fd2_figani_part *out) {
     size_t start, end;

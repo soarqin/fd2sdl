@@ -41,6 +41,9 @@
 #include "scene_transition.h"
 #include "scene_teleport.h"
 #include "scene_cinematic.h"
+#ifdef FD2SDL_TEST_REPLAY
+#include "replay.h"
+#endif
 
 /* 每次调用对应一个原读点；失败不改out，不送错误哨兵给纯tick投影。 */
 static int scene_clock_ns(fd2_vga *vga,uint64_t *out){return fd2_vga_observe_checked(vga,SDL_GetTicksNS(),out);}
@@ -415,6 +418,10 @@ static uint16_t resolve_portrait_control(const fd2_scene_field_state *field_stat
         for (size_t i = 0; field_state->persistent && i < field_state->persistent_count; i++)
             if (field_state->persistent[i].text_id == arg) matched = &field_state->persistent[i];
         if (matched) return matched->unit_id;
+        /* text_dialog_render_tokens @0x15f84（原登记同名）仍从 53C1B 指向的
+         * 记录 +7 取头像。两表均无匹配时指针为零。ai-loss-dialogue 的
+         * -17,97 与 DATO 0 整框相同，在宿主直接用该帧，避免读低地址。 */
+        return 0;
     }
     return arg;
 }
@@ -1127,6 +1134,11 @@ static int dialog_wait(fd2_vga *vga,
             if(scene_clock_tick(vga,&wait.last_tick)<0)return -1;
         }
         if(scene_present_idle(vga)<0)return -1;
+#ifdef FD2SDL_TEST_REPLAY
+        /* dialog_wait_key @0x16c57 只在真正等待读键的对白投递下一键。 */
+        if (!replay_scene_prompt(SDL_GetTicksNS(), "dialog")) return -1;
+        fd2_input_poll_host_events(&vga->input);
+#endif
     }
     if(arrow_mode==1)blit_ui_tile(vga,ui,13,arrow_x,arrow_y-5);
     return 0;
@@ -2233,6 +2245,9 @@ static int scene_flow_run_nodes(scene_flow_context *c, const fd2_static_flow *fl
             /* 25462/25975原无限JMP：不消费普通键、不增stage、不回标题。
              * 宿主泵仅供关闭窗口；不会从这个叶正常返回。 */
             if (!c->source_flow) return -1;
+#ifdef FD2SDL_TEST_REPLAY
+            if (!replay_scene_prompt(SDL_GetTicksNS(), "terminal")) return -1;
+#endif
             while (!poll_scene_quit(c->vga)) if(scene_present_idle(c->vga)<0)return -1;
             return -1;
         } else if (!strcmp(n->op, "call_init") || !strcmp(n->op, "call_fade_in") || !strcmp(n->op, "call_fade_out")) {

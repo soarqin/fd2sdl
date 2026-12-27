@@ -1789,6 +1789,10 @@ static int test_dialog_identity_lookup(void) {
     CHECK(resolve_portrait_control(&state,FD2_TEXT_BOTTOM_PORTRAIT,1)==51);
     CHECK(resolve_speaker_actor(&state,FD2_TEXT_BOTTOM_PORTRAIT,1)==-1);
     CHECK(resolve_portrait_control(&state,FD2_TEXT_BOTTOM_PORTRAIT,39)==39);
+    CHECK(resolve_portrait_control(&state,FD2_TEXT_TOP_PORTRAIT,39)==39);
+    CHECK(resolve_portrait_control(&state,FD2_TEXT_TOP_PORTRAIT,97)==0);
+    CHECK(resolve_portrait_control(&state,FD2_TEXT_BOTTOM_PORTRAIT,97)==0);
+    CHECK(resolve_speaker_actor(&state,FD2_TEXT_TOP_PORTRAIT,97)==-1);
     CHECK(persistent[1].unit_id==51 && state.persistent_count==2);
     return 0;
 }

@@ -9,6 +9,7 @@
 
 #include "field_attack.h"
 #include "field_game.h"
+#include "figani.h"
 #include "settings.h"
 
 typedef struct {
@@ -551,6 +552,34 @@ static int test_lethal_first_strike_stops_exchange(void) {
                "zero-HP armed defender cannot counterattack") ||
         expect(rng.cursor == 4,
                "no second-strike or counterattack RNG is consumed"))
+        return -1;
+    return 0;
+}
+
+static int test_empty_physical_motion(void) {
+    static const uint32_t rolls[] = {50, 0, 99, 0};
+    test_rng rng = {rolls, sizeof(rolls) / sizeof(rolls[0]), 0};
+    fd2_field_game game;
+    init_game(&game);
+    uint8_t data[] = {0, 0, 0, 9};
+    uint32_t offsets[] = {0, 1};
+    game.figani_archive = (fd2_archive){.data = data, .size = sizeof(data),
+                                        .offsets = offsets, .count = 2};
+    if (expect(!fd2_figani_physical_empty(&game.figani_archive, 0),
+               "malformed motion is not an empty attack")) return -1;
+    data[3] = 10;
+    if (configure(&game, &rng) != 0 || fd2_field_game_begin_attack(&game) != 0)
+        return -1;
+    game.cursor_cell_x = game.units.items[1].x;
+    game.cursor_cell_y = game.units.items[1].y;
+    if (expect(fd2_field_game_resolve_attack(&game) == 0, "empty attack resolves") ||
+        expect(game.last_attack_valid && game.last_attack_strikes == 1 &&
+               game.last_attack.rolled_damage == 18 && rng.cursor == 4,
+               "empty attack rolls lethal damage once") ||
+        expect(!game.last_attack.damage && !game.last_attack.defeated &&
+               game.last_attack.hp_after == 10 && game.units.items[1].hp == 10 &&
+               !game.units.items[1].flags && !game.last_counterattack_valid,
+               "no HP write, death or unarmed counter without a hit marker"))
         return -1;
     return 0;
 }
@@ -1165,6 +1194,7 @@ int main(void) {
     RUN_TEST(test_terrain_modifiers_in_exchange);
     RUN_TEST(test_double_strike_sequence);
     RUN_TEST(test_lethal_first_strike_stops_exchange);
+    RUN_TEST(test_empty_physical_motion);
     RUN_TEST(test_adjacent_counterattack);
     RUN_TEST(test_command_menu_model);
     RUN_TEST(test_miss_completes_action);

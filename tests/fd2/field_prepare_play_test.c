@@ -1938,6 +1938,36 @@ static int picker_steady_dispatch(fd2_archive *fdother,fd2_field_prepare_assets 
         fd2_field_prepare_assets_open_service(assets,fdother,1)==0);
     const int modes[]={PREPARE_PICK_PRODUCT,PREPARE_PICK_ITEM,PREPARE_PICK_BUY_MEMBER,
         PREPARE_PICK_REVIVE,PREPARE_PICK_PROMOTION,PREPARE_PICK_MEMBER,PREPARE_PICK_MENU};
+    /* 0x2892e/0x2894e 都跳过收件人。回到商品页仍画人数箭头，重新进入购买才恢复库存数。 */
+    {
+        controls(vga);
+        prepare_ui ui={vga,fdother,assets,context,NULL,"unused.SAV",-1,0,-1, .service = {0}};
+        prepare_service *s=&ui.service;
+        s->picker_mode=PREPARE_PICK_MENU;
+        s->stock_count=4;
+        prepare_product_picker_begin(s);
+        CHECK(s->product_arrow_count==4);
+        s->candidate_count=10;
+        prepare_product_picker_begin(s);
+        CHECK(s->product_arrow_count==10 && s->stock_count==4);
+        for (unsigned phase=0;phase<4;phase++) {
+            vga->prepare_highlight_phase=phase;
+            CHECK(prepare_service_picker_tick_draw(&ui)==0);
+            for(int row=0;row<9;row++)
+                CHECK(!memcmp(vga->video.framebuffer+(181+row)*320+298,
+                              assets->service.scroll_arrows[2+phase/2].pixels+row*8,8));
+        }
+        s->picker_mode=PREPARE_PICK_BUY_MEMBER;
+        s->candidate_count=2;
+        prepare_product_picker_begin(s);
+        CHECK(s->product_arrow_count==10);
+        s->picker_mode=PREPARE_PICK_MENU;
+        prepare_product_picker_begin(s);
+        CHECK(s->product_arrow_count==4);
+        s->candidate_count=0;
+        prepare_product_picker_begin(s);
+        CHECK(s->product_arrow_count==4);
+    }
     for(size_t mode=0;mode<sizeof(modes)/sizeof(modes[0]);mode++)for(unsigned phase=0;phase<4u;phase++) {
         controls(vga);for(size_t i=0;i<VGA_W*VGA_H;i++)vga->video.framebuffer[i]=(uint8_t)(i*31u+i/VGA_W+mode);
         vga->prepare_highlight_phase=phase;vga->prepare_sprite_phase=phase;*expected=*vga;

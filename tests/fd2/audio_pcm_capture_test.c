@@ -64,7 +64,18 @@ static int temporary_output_collision(void) {
     return 0;
 }
 typedef struct{fd2_audio_pcm_capture *c;SDL_AtomicInt quit;} Producer;
-static int SDLCALL producer(void *u){Producer *p=u;float a[1024];samples(a);while(!SDL_GetAtomicInt(&p->quit)){fd2_audio_pcm_capture_push(p->c,a,512);SDL_Delay(1);}return 0;}
+static int SDLCALL producer(void *u) {
+    Producer *p = u;
+    float a[1024];
+    samples(a);
+    /* 48 kHz 每毫秒只有 48 帧。保留密集提交，避免等候文件发布时提前耗尽两秒容量。
+     * 容量溢出由 bad_chunk(0) 单独验证。 */
+    while (!SDL_GetAtomicInt(&p->quit)) {
+        fd2_audio_pcm_capture_push(p->c, a, 48);
+        SDL_Delay(1);
+    }
+    return 0;
+}
 static int concurrent_stop(void){char dir[2048];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,2000,0);CHECK(c);CHECK(!start(dir,pid()));Producer p={.c=c};SDL_Thread *t=SDL_CreateThread(producer,"synthetic-observer-submission",&p);CHECK(t);CHECK(wait_file(dir,"ready.json",1000));SDL_Delay(20);CHECK(!stop(dir));CHECK(wait_file(dir,"summary.json",1200));CHECK(contains(dir,"summary.json","\"ok\":true"));CHECK(contains(dir,"summary.json","\"submission_quiescent\":true"));CHECK(!inspect_wave(dir));SDL_SetAtomicInt(&p.quit,1);SDL_WaitThread(t,NULL);fd2_audio_pcm_capture_close(c);return 0;}
 static int utf8_paths(void){char dir[2048],p[2200];CHECK(!new_case(dir));path(p,dir,"采集证据");CHECK(SDL_CreateDirectory(p));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(p,48000,2000,1);CHECK(c);CHECK(!start(p,pid()));CHECK(ready(c,p));CHECK(!stop(p));CHECK(wait_file(p,"summary.json",1000));char wavepath[2200];path(wavepath,p,"app-mix.wav");size_t size=0;void *b=SDL_LoadFile(wavepath,&size);CHECK(b&&size>44);CHECK(u32((unsigned char*)b+24)==48000);SDL_free(b);fd2_audio_pcm_capture_close(c);return 0;}
 static int backlog_error(void){char dir[2048];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,2000,0);CHECK(c);CHECK(!start(dir,pid()));CHECK(ready(c,dir));fd2_audio_pcm_capture_output_dropped(c);CHECK(wait_file(dir,"summary.json",1000));CHECK(contains(dir,"summary.json","audio_backlog_dropped"));CHECK(!contains(dir,"summary.json","\"ok\":true"));fd2_audio_pcm_capture_close(c);return 0;}

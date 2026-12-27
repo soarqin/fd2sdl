@@ -101,8 +101,8 @@ uint32_t fd2_save_checksum_sum(const uint8_t *data, size_t size);
 int fd2_save_validate_plain(const uint8_t *data, size_t size);
 
 int fd2_save_file_open(fd2_save_file *save, const char *path);
-/* 仅 ENOENT 新建。既有坏档/权限/读取错误拒绝；新档仅初始化活动区两
- * 个 count 为0，stage仍ff。调用方更新成功后才原子写回，不提前落盘。 */
+/* 仅 ENOENT 新建全 ff 的空容器。已有坏档、权限或读取错误均拒绝。
+ * 调用方更新成功后才原子写回，不提前落盘。 */
 int fd2_save_file_open_for_update(fd2_save_file *save, const char *path);
 /* 原版 hand_save 在 FD2.SAV 不存在时以 0xff 建立完整容器；该函数只
  * 创建明文内存 shadow，调用方仍需经 fd2_save_file_write() 原子写回。 */
@@ -112,6 +112,7 @@ int fd2_save_file_open_encrypted(fd2_save_file *save,
 void fd2_save_file_close(fd2_save_file *save);
 int fd2_save_file_write(const fd2_save_file *save, const char *path);
 
+/* 全 ff 的活动区在快照中映射为空表，关号保持 ff，不改写容器。 */
 int fd2_save_file_get_battle_snapshot(
     const fd2_save_file *save, fd2_save_battle_snapshot *snapshot);
 /* 安全前置条件：snapshot 必须由 fd2_save_file_get_battle_snapshot()

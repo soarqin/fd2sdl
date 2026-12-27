@@ -1993,19 +1993,21 @@ static int render_work_page(const fd2_field_game *game, fd2_vga *vga,
         if(fd2_field_visual_range_step_live(vga,live_owner->visual_owner,-1)<0)return -1;
         live_owner->range_visual_phase=(uint8_t)live_owner->visual_owner->range_phase;
     }
-    if (draw_selection && game->move_range.nodes &&
+    /* field_player_item_command_execute @0x1bbdc（原登记同名）在 0x1bd6c
+     * 恢复普通光标并清除范围。此时交互仍由选格流程持有。 */
+    const int item_effect = draw_selection == 3 && game->ordinary_display_mode == 1 &&
+                            game->interaction == FD2_FIELD_INTERACTION_ITEM_TARGETING;
+    if (draw_selection && !item_effect && game->move_range.nodes &&
         (game->interaction == FD2_FIELD_INTERACTION_UNIT_SELECTED ||
          game->interaction == FD2_FIELD_INTERACTION_TARGETING ||
          game->interaction == FD2_FIELD_INTERACTION_MAGIC_TARGETING ||
          game->interaction == FD2_FIELD_INTERACTION_ITEM_TARGETING ||
          game->interaction == FD2_FIELD_INTERACTION_ITEM_GIVE_TARGETING)) {
+        /* field_player_magic_command_execute @0x1cff0（原 sub_1CFF0）在施法距离
+         * 为零时用效果半径建范围。0x1d3a1 只切换选格模式，无目标仍显示范围。 */
         range = &game->move_range;
         lut = fd2_field_range_lut(&game->visuals, game->range_visual_phase);
         if (!lut) return -1;
-        if (game->interaction == FD2_FIELD_INTERACTION_MAGIC_TARGETING) {
-            const uint8_t *magic = fd2_field_magic_record_get(game->magic_target_id);
-            if (!magic || !magic[3]) { range = NULL; lut = NULL; }
-        }
     }
     /* source11eee按map raw3取LUT，不受后继mode0/interaction限制。
      * 普通查询仍借现nodes投影；mode6轨迹只归同一map raw3。 */
@@ -2799,11 +2801,6 @@ static void render_move_selection(const fd2_field_game *game,
          game->interaction != FD2_FIELD_INTERACTION_ITEM_GIVE_TARGETING) ||
         !game->move_range.nodes)
         return;
-    if (game->interaction == FD2_FIELD_INTERACTION_MAGIC_TARGETING) {
-        const uint8_t *magic = fd2_field_magic_record_get(game->magic_target_id);
-        if (!magic || !magic[3]) return;
-    }
-
     /* field_view_render_tiles @0x11eee：node offset 0x07 不为 0xff
      * 的可达格不叠加独立贴图，而是用 FDOTHER[3] 的 256 字节 LUT 重绘
      * 整个 FDSHAP 24×24 tile。DS:0x1a97 选择 20 相位动画帧。 */
@@ -2833,10 +2830,6 @@ static void render_actor_terrain_overlays(const fd2_field_game *game,
          game->interaction == FD2_FIELD_INTERACTION_ITEM_GIVE_TARGETING)) {
         range = &game->move_range;
         lut = fd2_field_range_lut(&game->visuals, game->range_visual_phase);
-    }
-    if (game->interaction == FD2_FIELD_INTERACTION_MAGIC_TARGETING) {
-        const uint8_t *magic = fd2_field_magic_record_get(game->magic_target_id);
-        if (!magic || !magic[3]) { range = NULL; lut = NULL; }
     }
     fd2_field_units_render_terrain_overlays(vga, &game->terrain, &game->map,
         &game->units, camera_x, camera_y, terrain_phase, range, lut);
@@ -5037,7 +5030,9 @@ static int execute_item_effect(fd2_field_game *game, size_t actor_index, size_t 
         event.cast_cost_count = 1;
     }
     if (game->magic_present && game->magic_present(game, &event, game->magic_present_userdata) != 0) return -1;
-    game->ordinary_display_mode = 0;
+    /* 0x1be45 调用 field_item_use_effect_execute @0x20c6f（原 sub_20C6F）时
+     * 玩家仍保留焦点格光标。传送在移镜时先隐藏，射线按 AI 调用方的顺序处理。 */
+    game->ordinary_display_mode = game->active_side == 2u && code != 23u;
     uint8_t previous_ex = growth ? game->units.items[targets[0]].experience : 0;
     int pc = flow->entry, completed = 0;
     for (unsigned budget = 0; budget < FD2_FLOW_STEP_BUDGET; budget++) {
@@ -5413,6 +5408,8 @@ static int resolve_attack_sequence(
             game->attack_rng_userdata, &strike_limit) != 0)
         return -1;
 
+    const int empty_motion = presentation_mode == FD2_FIELD_PHYSICAL_MODE_FULL &&
+        fd2_figani_physical_empty(&game->figani_archive, attacker->unit_id);
     *resolved_strikes = 0;
     for (uint8_t strike = 0; strike < strike_limit; strike++) {
         fd2_field_unit actor_before = *attacker, target_before = *defender;
@@ -5453,12 +5450,19 @@ static int resolve_attack_sequence(
                 last_result) != 0) {
             return -1;
         }
-        defender->hp = last_result->hp_after;
         uint32_t reward;
         int writes = physical_reward_value(attacker, defender,
             last_result->rolled_damage, last_result->hp_after, &reward);
         if (writes < 0) return -1;
         if (writes) game->experience_value = reward; /* 每击覆盖，非累加。 */
+        /* sub_2EBE1 @0x2ebe1 在 0x2ed0c 先结算命中、随机数与经验，只有动作标记在
+         * 0x2ef9e 写 HP。空动作没有标记，反击仍按实际 HP 和装备资格判断。 */
+        if (empty_motion) {
+            last_result->damage = 0;
+            last_result->hp_after = defender->hp;
+            last_result->defeated = defender->hp == 0;
+        }
+        defender->hp = last_result->hp_after;
         (*resolved_strikes)++;
         if (game->physical_present) {
             fd2_field_physical_event event = {0};

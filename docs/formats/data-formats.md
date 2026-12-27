@@ -551,6 +551,8 @@ SDL 纯绘制当前只支持 stage 0 的 fragment 597／598（敵全滅／索爾
 
 手工 Save 无条件复制持久表的完整 `0xa00` 字节，不是当前活动 actor 表或 `roster_count` 条前缀；配置映射由原始 `0x26064..0x26098` 和 `0x29757..0x29791` 确认。B5 候选通过标题 LOAD 与酒店四槽 Save/Load 连接独立的 `fd2_save_manual_state` 准备状态；写回整张持久表与 `meta[0..9]`，保留其他区域及 slot 3 checksum 规则。实际恢复不经过活动快照导入，整体原版验收仍在进行，状态见[战场计划](https://github.com/soarqin/fd2sdl/blob/373e5c0bd21454793a20fc62ecb8addb18055dba/docs/plans/battlefield.md#7-b5第一关结算到下一关p1)。
 
+首次在旅馆保存时，如果没有 `FD2.SAV`，`field_manual_slot_save @0x2968d`（原 `sub_2968D`）在 `0x296ee` 用 `0xff` 填满 `0x59cb` 字节，再写入所选手工槽和校验值。[从新游戏打完首战的记录](../tools/guest-coverage.md#2026-12-28-第十七批增量测试)确认，解密后 `0x0000..0x312a` 全为 `0xff`，包括 `0x30c4` 与 `0x30cc` 两个计数。SDL 只在整个活动区都为空时把内存快照中的两个计数设为 0，保留空关号和文件原字节。部分填充的活动区仍须通过计数和容量检查。
+
 `field_manual_slot_picker @0x29bcb` 从共享 `53C57` 读取当前选择，调用者首次先置 0；第二参控制规范化等待读键或直接 BIOS 读键，**不是初始槽 index**。SDL 自有 `initial_slot` 参数不表示原版 ABI。`sub_29AB2 @0x29ab2` 按 `y=0x77+index*0x13` 绘制纵向四项：前缀 FDTXT549，空槽514，有效槽 `514+stage` 和地点 `550+stage`；保存／读取成功分别为 FDTXT660／478。
 
 城镇手工 Load `@0x2986f` 只恢复准备状态，重建 FDICON cache 并把 `DS:0x3f56` 指向对应准备记录：canonical 数据 VA 为 `0x6238d + (stage-1)*0x1f`，object3 内偏移为 `0x238d + (stage-1)*0x1f`；运行时指针按本次 loader 映射，不把偏移当作绝对地址，不会立即恢复战场。出阵后才调用对应 stage entry；四槽不含活动单位、回合、metadata、事件完成表、镜头或焦点。这些状态由关卡资源与脚本重建，`sub_205DA @0x205da` 初始化回合 1 并清 cell-completed。B5 的 App 准备页已按这条路径接入 stage 1；旧 `fd2_field_game_load_manual_slot` 没有准备状态接收者，仍明确拒绝，不能以活动快照导入冒充。准备记录由 `sub_4E809 @0x4e809` 先减一再乘 31；已确认完整范围是 stage 1..26 的 806 字节，至下一独立学习表 VA `0x626b3`，SHA256 `e6332bf1c878f962553757101e3b45422a51ac1eead96ddbb80381a44af3c094`。原 getter 没有主动范围门；SDL 查询对 stage 0／27 及以上返回拒绝，不读取相邻数据或猜默认值。stage 0 活动恢复不绑定城镇准备记录。完整 FDICON bank 的预解码可复用，但不能替代准备／出阵的状态合同。

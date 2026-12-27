@@ -244,6 +244,14 @@ static int clip_open(battle_clip *out, fd2_battle_animation *ctx,
     return 0;
 }
 
+/* sub_2EBE1 @0x2ebe1 在 0x2ec71 处理零标记。空攻击仍播放入场和退场，站立图必须有效。 */
+static int physical_clip_open(battle_clip *out, fd2_battle_animation *ctx, uint8_t unit_id) {
+    const size_t index = 3u * unit_id + 1u;
+    if (fd2_figani_physical_empty(ctx->figani, unit_id))
+        return fd2_figani_open_entry(&out->clip, ctx->figani, index);
+    return clip_open(out, ctx, index, 1);
+}
+
 static void exchange_close(fd2_battle_animation *ctx) {
     fd2_battle_animation_exchange *e=ctx->exchange;
     if (!e) return;
@@ -401,10 +409,10 @@ static int prepare(const fd2_field_game *game, const fd2_field_physical_event *e
             clip_open(&e->idle[i],ctx,3u*e->units[i].unit_id,0) != 0 ||
             summary(e,game,&e->units[i],e->actor[i]) != 0) goto fail;
     }
-    if (clip_open(&e->attack[0],ctx,3u*e->units[0].unit_id+1u,1) != 0) goto fail;
+    if (physical_clip_open(&e->attack[0], ctx, e->units[0].unit_id) != 0) goto fail;
     e->counter_ready=fd2_field_attack_counterattack_is_available(&e->units[1],&e->units[0]);
     if (e->counter_ready &&
-        clip_open(&e->attack[1],ctx,3u*e->units[1].unit_id+1u,1) != 0) goto fail;
+        physical_clip_open(&e->attack[1], ctx, e->units[1].unit_id) != 0) goto fail;
     /* bg[0]为2e2b0交换后的5413B(目标侧)，bg[1]为54137(攻击侧)。 */
     int split=e->attack[0].clip.split_mode;
     size_t left=e->units[0].side ? 1u:0u;
@@ -1641,7 +1649,7 @@ static int magic_cast_full(const fd2_field_game *game,const fd2_field_magic_pres
     return reader.used==reader.count ? 0:-1;
 }
 
-/* sub_21B18 @0x21b18 / sub_1C4CC @0x1c4cc：51A83仍为0，地图FX不绘cursor。 */
+/* sub_1C4CC @0x1c4cc 沿用调用者的 51A83。玩家物品经 0x1bd6c 恢复普通光标。 */
 static int refresh_map(const fd2_field_game *game,fd2_battle_animation *ctx,fd2_vga *target) {
     if (stopped(ctx)) return 0;
     if (ctx->vga->field_page) {

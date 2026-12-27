@@ -18,6 +18,25 @@ enum { PREPARE_PICK_PRODUCT=1, PREPARE_PICK_ITEM, PREPARE_PICK_MEMBER,
     PREPARE_PICK_BUY_MEMBER, PREPARE_PICK_REVIVE, PREPARE_PICK_PROMOTION,
     PREPARE_PICK_DEPLOYMENT, PREPARE_PICK_MENU };
 
+/* field_shop_buy_execute @0x2872b（原 sub_2872B）在询价前暂存 0x53f5e。
+ * 只有选过收件人才在 0x289bd 恢复。拒绝报价或资金不足时直接回到商品页，
+ * field_prepare_picker_tick_draw @0x27079 仍按上次可选人数判断下箭头。 */
+static void prepare_product_picker_begin(prepare_service *s) {
+    if (s->picker_mode == PREPARE_PICK_MENU) s->product_arrow_count = s->stock_count;
+    else if (s->picker_mode == PREPARE_PICK_PRODUCT && s->candidate_count)
+        s->product_arrow_count = s->candidate_count;
+    s->picker_mode = PREPARE_PICK_PRODUCT;
+}
+
+static int prepare_product_arrows(prepare_ui *ui) {
+    const prepare_service *s = &ui->service;
+    const size_t first = (size_t)s->product_first;
+    if (first >= s->stock_count) return -1;
+    const size_t count = s->product_arrow_count ? s->product_arrow_count : s->stock_count;
+    return prepare_draw_arrows(ui->vga, ui->assets->service.scroll_arrows,
+                               first != 0, first + 6 < count, ui->vga->prepare_highlight_phase);
+}
+
 static int prepare_service_picker_widgets(prepare_ui *ui,int arrows) {
     prepare_service *s=&ui->service;
     const fd2_save_manual_state *state=&ui->context->preparation;
@@ -66,6 +85,7 @@ static int prepare_service_picker_widgets(prepare_ui *ui,int arrows) {
             result=0;break;
         default:return -1;
     }
+    if(!result && arrows && s->picker_mode==PREPARE_PICK_PRODUCT)return prepare_product_arrows(ui);
     if(!result && count && arrows)result=prepare_picker_arrows(ui->vga,ui->assets->service.scroll_arrows,
         count,first,visible,ui->vga->prepare_highlight_phase);
     return result;
@@ -80,7 +100,7 @@ static int prepare_service_picker_tick_draw(prepare_ui *ui) {
             if(s->selected_command<0 || s->selected_command>=4)return -1;
             fd2_map_sprite_blit(ui->vga,&ui->assets->service.icons[2*s->selected_command+
                 ui->vga->prepare_highlight_phase/2u],201+26*s->selected_command,169,0);return 0;
-        case PREPARE_PICK_PRODUCT:count=s->stock_count;first=(size_t)s->product_first;break;
+        case PREPARE_PICK_PRODUCT:return prepare_product_arrows(ui);
         case PREPARE_PICK_ITEM:count=s->item_count;break;
         case PREPARE_PICK_MEMBER:
             return prepare_service_picker_draw(ui);
@@ -262,7 +282,7 @@ static int prepare_service_pick(prepare_ui *ui,const fd2_static_flow_node *node,
             }
         }
     }
-    if(!strcmp(op,"pick_product")) {s->picker_mode=PREPARE_PICK_PRODUCT;return prepare_service_pick_list(ui,port);}
+    if(!strcmp(op,"pick_product")) {prepare_product_picker_begin(s);return prepare_service_pick_list(ui,port);}
     if(!strcmp(op,"pick_item")) {
         s->item_kind=node->args[0];s->raw_slot=0;s->first=0;s->picker_mode=PREPARE_PICK_ITEM;
         return prepare_service_pick_list(ui,port);
@@ -310,6 +330,9 @@ static int prepare_service_pick(prepare_ui *ui,const fd2_static_flow_node *node,
                 if(prepare_service_picker_draw(ui)!=0)return prepare_host_stop(ui,&host_deadline,-1);
             }
             {int presented=prepare_host_present(ui,&host_deadline);if(presented){if(presented>0)s->host_quit=1;return prepare_host_stop(ui,&host_deadline,-1);}}
+#ifdef FD2SDL_TEST_REPLAY
+            if (!replay_service(ui, "deploy", s->cursor)) return prepare_host_stop(ui, &host_deadline, -1);
+#endif
         }
     }
     if(!strcmp(op,"equipment_open")) {

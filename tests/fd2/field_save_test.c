@@ -325,6 +325,7 @@ static int test_first_manual_then_active_save(void) {
     fd2_save_manual_slot manual_before, manual_after;
     CHECK(fd2_save_file_open(&save, path) == 0);
     CHECK(fd2_save_file_get_manual_slot(&save, 2, &manual_before) == 0);
+    for (size_t i = 0; i < FD2_SAVE_SLOT_BASE; ++i) CHECK(save.data[i] == 0xff);
     fd2_save_file_close(&save);
     CHECK(fd2_field_game_save_resource_available(&game, path) == 0);
     CHECK(fd2_field_game_save_active(&game, path) == 0);

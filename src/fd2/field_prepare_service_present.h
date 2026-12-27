@@ -24,6 +24,21 @@ static int prepare_service_host_quit(prepare_ui *ui) {
     if (ui->service.host_quit || quit(ui)) {ui->service.host_quit=1;return 1;}
     return 0;
 }
+#ifdef FD2SDL_TEST_REPLAY
+/* field_prepare_picker_wait_key @0x26eda 和 dialog_wait_key @0x16c57 的等待点。
+ * 记录当前选项和名册，按键仍由准备界面的正式读取路径消费。 */
+static bool replay_service(prepare_ui *ui, const char *point, int mode) {
+    const prepare_service *s = &ui->service;
+    const fd2_save_manual_state *party = &ui->context->preparation;
+    printf("service %d %d %d %d %d %d %zu %u %u %u\n", s->picker_mode, s->selected_command,
+           s->product_index, s->product_first, s->cursor, s->raw_slot, s->first,
+           (unsigned)party->unit_count, (unsigned)party->gold_or_flags,
+           SDL_crc32(0, party->unit_area, (size_t)party->unit_count * 80));
+    if (!replay_menu_frame(SDL_GetTicksNS(), point, mode, ui->context->rng.state)) return false;
+    fd2_input_poll_host_events(&ui->vga->input);
+    return true;
+}
+#endif
 static int prepare_service_take_key(prepare_ui *ui,fd2_input_event *event) {
     prepare_service *s=&ui->service;
     if(!fd2_input_take_key(&ui->vga->input,event))return 0;
@@ -222,6 +237,9 @@ static int prepare_service_wait_event(prepare_ui *ui,fd2_input_event *event,int 
             if(prepare_clock_tick(ui->vga,&last)<0)return -1;
         }
         {int presented=prepare_service_present(ui,16);if(presented)return presented;}
+#ifdef FD2SDL_TEST_REPLAY
+        if (!replay_service(ui, "notice", mode)) return -1;
+#endif
     }
     return mode==1 ? prepare_service_arrow(ui,13):0;
 }
@@ -260,6 +278,9 @@ static int prepare_service_read_key(prepare_ui *ui,fd2_input_event *event,
         }
         if (prepare_service_take_key(ui,event)) return 0;
         {int presented=prepare_service_present(ui,16);if(presented)return presented;}
+#ifdef FD2SDL_TEST_REPLAY
+        if (!replay_service(ui, "pick", animation_mode)) return -1;
+#endif
     }
 }
 

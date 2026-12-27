@@ -31,6 +31,9 @@
 #include "static_data.h"
 #include "portrait.h"
 #include "scene.h"
+#ifdef FD2SDL_TEST_REPLAY
+#include "replay.h"
+#endif
 
 /* 每次调用对应一个原读点；失败不改out，不送错误哨兵给纯tick投影。 */
 static int prepare_clock_ns(fd2_vga *vga,uint64_t *out){return fd2_vga_observe_checked(vga,SDL_GetTicksNS(),out);}
@@ -425,6 +428,7 @@ typedef struct {
     uint8_t stock[12], candidates[FD2_SAVE_MAX_UNITS], visible_items[8];
     uint8_t selection[FD2_SAVE_MAX_UNITS - 1u];
     size_t stock_count, candidate_count, item_count, first;
+    size_t product_arrow_count; /* 0x53f5e 只影响商品页箭头，选格边界仍取 stock_count。 */
     int member, receiver, raw_slot, member_kind, item_kind, cursor;
     uint8_t product_id, captured_item, required_text;
     uint32_t price, previous_money;
@@ -554,14 +558,19 @@ static void prepare_picker_phase_advance(fd2_vga *vga) {
 }
 /* field_prepare_picker_tick_draw @0x27079（原sub_27079）：mode1/2/3
  * 的同一8x9 LMI箭头合同；数据仍各归酒店/服务资源owner。 */
-static int prepare_picker_arrows(fd2_vga *vga,const fd2_image arrows[5],
-        size_t count,size_t first,size_t visible,unsigned phase) {
-    if(!vga || !arrows || !count || first>=count || !visible || phase>3u)return -1;
-    size_t up=first ? phase/2u:4u,down=count-first<=visible ? 4u:2u+phase/2u;
+static int prepare_draw_arrows(fd2_vga *vga,const fd2_image arrows[5],
+        int above,int below,unsigned phase) {
+    if(!vga || !arrows || phase>3u)return -1;
+    size_t up=above ? phase/2u:4u,down=below ? 2u+phase/2u:4u;
     if(!image_size(&arrows[up],8,9))return -1;
     fd2_map_sprite_blit(vga,&arrows[up],298,120,-1);
     if(!image_size(&arrows[down],8,9))return -1;
     fd2_map_sprite_blit(vga,&arrows[down],298,181,-1);return 0;
+}
+static int prepare_picker_arrows(fd2_vga *vga,const fd2_image arrows[5],
+        size_t count,size_t first,size_t visible,unsigned phase) {
+    if(!count || first>=count || !visible)return -1;
+    return prepare_draw_arrows(vga,arrows,first!=0,count-first>visible,phase);
 }
 /* 27816/278e7：仅(10,115)284x80搬移；6+6+6+8的最终组合等于
  * 同窗26px搬移并以73填26行，窗外/画像/箭头不动。无IO的小步复用。 */
@@ -646,6 +655,12 @@ static int read_key_state(prepare_ui *ui, fd2_input_event *event, int wait_rng,
             return prepare_host_stop(ui,&host_deadline,0);
         }
         int presented=prepare_host_present(ui,&host_deadline);if(presented)return prepare_host_stop(ui,&host_deadline,presented);
+#ifdef FD2SDL_TEST_REPLAY
+        /* 26eda 和 16c57 实际等待按键的同一轮，保留菜单选择和名册首行。 */
+        if (!replay_frame(SDL_GetTicksNS(), "prepare/%d/%d/%d/%zu", wait_rng, ui->menu_selected,
+                          ui->roster_selected, ui->roster_first)) return prepare_host_stop(ui,&host_deadline,-1);
+        fd2_input_poll_host_events(&ui->vga->input);
+#endif
     }
 }
 static int read_key(prepare_ui *ui, fd2_input_event *event, int wait_rng, int hotel_portrait) {
@@ -758,8 +773,15 @@ static int prepare_choice_step(fd2_field_choice_step step,int value,void *userda
     } else if (step==FD2_FIELD_CHOICE_DRAW || step==FD2_FIELD_CHOICE_STEADY)
         return prepare_choice_draw(scope,value,step==FD2_FIELD_CHOICE_STEADY?ui->vga->menu_highlight_phase:0,
             step==FD2_FIELD_CHOICE_STEADY);
-    else if (step==FD2_FIELD_CHOICE_WAIT_KEY) return
-        fd2_input_has_any_key(&ui->vga->input)?1:0;
+    else if (step==FD2_FIELD_CHOICE_WAIT_KEY) {
+#ifdef FD2SDL_TEST_REPLAY
+        if (!fd2_input_has_any_key(&ui->vga->input)) {
+            if (!replay_menu_frame(SDL_GetTicksNS(), "confirm", scope->selected, ui->context->rng.state)) return -1;
+            fd2_input_poll_host_events(&ui->vga->input);
+        }
+#endif
+        return fd2_input_has_any_key(&ui->vga->input)?1:0;
+    }
     else if (step==FD2_FIELD_CHOICE_READ_KEY) {
         fd2_input_event event;
         if (!(scope->service?prepare_service_take_key(ui,&event):fd2_input_take_key(&ui->vga->input,&event))) return -1;
@@ -929,6 +951,13 @@ static int slots_run(prepare_ui *ui, int save_mode, int consumer) {
             if (sync_context_options(ui) != 0) { result = -1; break; }
             printf("prepare load: slot=%d stage=%u roster=%u title=%d\n", selected,
                 loaded.stage_id, loaded.unit_count, title_mode); fflush(stdout);
+#ifdef FD2SDL_TEST_REPLAY
+            printf("loaded party %u %u %u %u %u ", (unsigned)loaded.gold_or_flags,
+                   (unsigned)loaded.options[0], (unsigned)loaded.options[1],
+                   (unsigned)loaded.options[2], (unsigned)loaded.options[3]);
+            for (size_t i = 0; i < loaded.unit_count * 80u; ++i) printf("%02x", (unsigned)loaded.unit_area[i]);
+            putchar('\n');
+#endif
             if (!title_mode) { result = notice(ui, 478, 1, 0); if (result != 0) break; }
             result = 2; break;
         }
@@ -1249,6 +1278,11 @@ fd2_field_prepare_result fd2_field_prepare_run(fd2_vga *vga, const fd2_archive *
         if (draw_town_on_entry_background(vga, assets, &context->preparation,
                 selected, vga->prepare_highlight_phase, entry_stage) != 0) break;
         int presented=prepare_host_present(&ui,&host_deadline);if(presented){result=presented<0?FD2_FIELD_PREPARE_ERROR:FD2_FIELD_PREPARE_HOST_QUIT;break;}
+#ifdef FD2SDL_TEST_REPLAY
+        if (!replay_frame(SDL_GetTicksNS(), "town/%d", selected)) break;
+        fd2_input_poll_host_events(&vga->input);
+        if (quit(&ui)) { result=FD2_FIELD_PREPARE_HOST_QUIT; break; }
+#endif
         fd2_input_event event;
         if (!fd2_input_take_key(&vga->input, &event)) {
             int32_t tick;if(prepare_clock_tick(vga,&tick)<0)goto done;

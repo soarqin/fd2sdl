@@ -43,8 +43,44 @@
 
 #ifdef FD2SDL_TEST_REPLAY
 #include "replay.h"
+/* 原版行动之间会改写临时图像槽。只在交还浏览读键时对照单位、状态和物品。 */
+static void replay_actors(const fd2_field_game *game) {
+    for (size_t i = 0; i < game->units.count; ++i) {
+        const uint8_t *raw = (const uint8_t *)&game->units.items[i];
+        printf("field growth %zu %u %02x%02x%02x%02x%02x\n", i, (unsigned)raw[33],
+               raw[26], raw[27], raw[28], raw[29], raw[30]);
+    }
+    /* sub_34CF1 @0x34cf1 等落点事件会改写敌军策略，坐标和 HP 可能不变。 */
+    printf("field strategies ");
+    for (size_t i = 0; i < game->units.count; ++i)
+        printf("%02x", (unsigned)game->units.items[i].ai_behavior_raw);
+    putchar('\n');
+    printf("field treasure %u %u ", (unsigned)game->resource_value, (unsigned)game->message_number);
+    for (size_t i = 0; i < sizeof(game->cell_action_completed); ++i)
+        printf("%02x", (unsigned)game->cell_action_completed[i]);
+    putchar('\n');
+    printf("field snapshot %u %zu\n", game->turn_number, game->units.count);
+    for (size_t i = 0; i < game->units.count; ++i) {
+        const fd2_field_unit *unit = &game->units.items[i];
+        printf("field actor %zu %u %u %u %u %u %u %u %u",
+               i, (unsigned)unit->x, (unsigned)unit->y, (unsigned)unit->flags,
+               (unsigned)unit->side, (unsigned)unit->unit_id, (unsigned)unit->text_id,
+               (unsigned)unit->hp, (unsigned)unit->mp);
+        for (unsigned slot = 0; slot < 16; ++slot) printf(" %u", (unsigned)unit->data_09_1e[1 + slot]);
+        printf(" %u %u %u", (unsigned)unit->attack_status, (unsigned)unit->defense_status,
+               (unsigned)unit->hit_evasion_status);
+        for (unsigned j = 0; j < 3; ++j) printf(" %u", (unsigned)unit->detail_status[j]);
+        /* 0x21082 写入基础能力、移动力或上限，0x20f4b 之后还要恢复原经验。 */
+        for (unsigned offset = 55; offset < 64; ++offset) printf(" %u", (unsigned)((const uint8_t *)unit)[offset]);
+        printf(" %u %u %u %u %u %u\n", (unsigned)unit->hp_max, (unsigned)unit->mp_max,
+               (unsigned)unit->attack, (unsigned)unit->defense, (unsigned)unit->accuracy, (unsigned)unit->evasion);
+    }
+}
+
 /* 只在回放目标的读键点投递 SDL 事件。简表留下的键仍由正式选格循环读取。 */
 static bool replay_field(fd2_vga *vga, const fd2_field_game *game, const char *point) {
+    if (game->attack_rng == fd2_field_rng_next && game->attack_rng_userdata)
+        printf("field random %u\n", (unsigned)((const fd2_field_rng *)game->attack_rng_userdata)->state);
     printf("field state: unit=%d selected=%d remaining=%zu\n",
            fd2_field_game_unit_at(game, game->cursor_cell_x, game->cursor_cell_y),
            game->selected_unit, fd2_field_game_remaining_units(game, 2));
@@ -707,6 +743,12 @@ static int progress_wait(field_progress_box *box, fd2_field_game *game,
             if(play_clock_tick(vga,&last)<0){result=FD2_SCENE_RESULT_ERROR;break;}
         }
         if(modal_host_present(vga,&host_deadline)<0){result=FD2_SCENE_RESULT_ERROR;break;}
+#ifdef FD2SDL_TEST_REPLAY
+        if (!fd2_input_has_any_key(&vga->input) && !replay_field(vga, game, "notice")) {
+            result = FD2_SCENE_RESULT_ERROR;
+            break;
+        }
+#endif
     }
     modal_host_release(vga,&host_deadline);
     if(result!=FD2_SCENE_RESULT_OK)return result;
@@ -915,6 +957,10 @@ static int list_wait_key(fd2_field_game *game, fd2_vga *vga,
             if (play_clock_tick(vga, &last) < 0) return FD2_SCENE_RESULT_ERROR;
         }
         if (modal_host_present(vga, host_deadline) < 0) return FD2_SCENE_RESULT_ERROR;
+#ifdef FD2SDL_TEST_REPLAY
+        if (!fd2_input_has_any_key(&vga->input) && !replay_field(vga, game, "list"))
+            return FD2_SCENE_RESULT_ERROR;
+#endif
     }
 }
 
@@ -950,7 +996,7 @@ static field_list_result list_result_from_scene(int scene_result) {
  * 16ms只为SDL呈现；signed WORD差>=2才推进一次，不追赶。 */
 static field_list_result play_field_unit_list(
     fd2_field_game *game, fd2_vga *vga, fd2_field_audio *audio,
-    field_list_kind kind, uint8_t *confirmed) {
+    field_list_kind kind, int after_focus, uint8_t *confirmed) {
     if (!vga) return FIELD_LIST_ERROR;
     if (fd2_input_take_quit(&vga->input)) return FIELD_LIST_HOST_QUIT;
     if (!game || !game->ready || !confirmed ||
@@ -999,12 +1045,18 @@ static field_list_result play_field_unit_list(
     if (!page) goto done;
     /* renderer只需一个离屏VGA目标；不复制宿主input／palette的owner。 */
     memset(page, 0, sizeof(*page));
-    page->actor_jitter_tick=vga->actor_jitter_tick;
-    page->actor_jitter_phase=vga->actor_jitter_phase;
-    fd2_field_render_scope visual_scope;
-    if (fd2_field_render_scope_begin(&visual_scope, page, vga, 1) != 0) goto done;
-    fd2_field_game_render_preview(game, page);
-    fd2_field_render_scope_end(&visual_scope);
+    if (after_focus) {
+        /* field_player_item_command_execute @0x1bbdc（原 sub_1BBDC）在 0x1be60
+         * 隐藏光标后回焦。field_unit_detail_open @0x17e0b 直接保存该帧。 */
+        memcpy(page->video.framebuffer, vga->video.framebuffer, VGA_W * VGA_H);
+    } else {
+        page->actor_jitter_tick=vga->actor_jitter_tick;
+        page->actor_jitter_phase=vga->actor_jitter_phase;
+        fd2_field_render_scope visual_scope;
+        if (fd2_field_render_scope_begin(&visual_scope, page, vga, 1) != 0) goto done;
+        fd2_field_game_render_preview(game, page);
+        fd2_field_render_scope_end(&visual_scope);
+    }
     memcpy(background, page->video.framebuffer, VGA_W * VGA_H);
     if (fd2_field_detail_draw(page, &game->info_assets, &game->font,
                           &game->ui_text, unit, &portraits[0]) != 0) goto done;
@@ -1121,30 +1173,13 @@ done:
     return result;
 }
 
-static field_list_result play_field_magic_list(
-    fd2_field_game *game, fd2_vga *vga, fd2_field_audio *audio,
-    uint8_t *confirmed_id) {
-    return play_field_unit_list(game, vga, audio, FIELD_LIST_MAGIC, confirmed_id);
-}
-
-/* 物品列表仅在完整关页后返回raw槽；四种子操作由command_selected区分。 */
-static field_list_result play_field_item_list(
-    fd2_field_game *game, fd2_vga *vga, fd2_field_audio *audio,
-    uint8_t *confirmed_raw_slot) {
-    return play_field_unit_list(game, vga, audio, FIELD_LIST_ITEM, confirmed_raw_slot);
-}
-
-static field_list_result play_field_item_give_list(fd2_field_game *game,
-        fd2_vga *vga, fd2_field_audio *audio, uint8_t *confirmed_raw_slot) {
-    return play_field_unit_list(game, vga, audio, FIELD_LIST_GIVE, confirmed_raw_slot);
-}
-
 /* 18d8c的1cff0重入：列表Esc回COMMAND，目标Esc由调用者先复位为LIST。
  * 只编排呈现和目标状态，不在这里提交费用或效果。 */
 static int play_field_magic_selection(fd2_field_game *game, fd2_vga *vga,
-                                       fd2_field_audio *audio) {
+                                       fd2_field_audio *audio, int after_focus) {
     uint8_t magic_id = 0;
-    field_list_result result = play_field_magic_list(game, vga, audio, &magic_id);
+    field_list_result result = play_field_unit_list(game, vga, audio, FIELD_LIST_MAGIC,
+                                                    after_focus, &magic_id);
     if (result == FIELD_LIST_HOST_QUIT) return FD2_SCENE_RESULT_HOST_QUIT;
     if (result == FIELD_LIST_ERROR) return FD2_SCENE_RESULT_ERROR;
     if (result == FIELD_LIST_CONFIRMED)
@@ -1190,9 +1225,10 @@ static int play_system_menu_transition(fd2_field_game *game,fd2_vga *vga,
 
 /* 1bbdc四种子操作共用列表；完整关页才提交raw槽，按当前owner重开菜单。 */
 static int play_field_item_selection(fd2_field_game *game, fd2_vga *vga,
-                                      fd2_field_audio *audio) {
+                                      fd2_field_audio *audio, int after_focus) {
     uint8_t slot = 0xff;
-    field_list_result result = play_field_item_list(game, vga, audio, &slot);
+    field_list_result result = play_field_unit_list(game, vga, audio, FIELD_LIST_ITEM,
+                                                    after_focus, &slot);
     if (result == FIELD_LIST_HOST_QUIT) return FD2_SCENE_RESULT_HOST_QUIT;
     if (result == FIELD_LIST_ERROR) return FD2_SCENE_RESULT_ERROR;
     if (fd2_input_take_quit(&vga->input)) return FD2_SCENE_RESULT_HOST_QUIT;
@@ -1217,7 +1253,7 @@ static int play_field_item_selection(fd2_field_game *game, fd2_vga *vga,
 static int play_field_item_give_selection(fd2_field_game *game, fd2_vga *vga,
                                          fd2_field_audio *audio) {
     uint8_t slot = 0xff;
-    field_list_result result = play_field_item_give_list(game, vga, audio, &slot);
+    field_list_result result = play_field_unit_list(game, vga, audio, FIELD_LIST_GIVE, 0, &slot);
     if (result == FIELD_LIST_ERROR) return FD2_SCENE_RESULT_ERROR;
     if (result == FIELD_LIST_HOST_QUIT || fd2_input_take_quit(&vga->input)) return FD2_SCENE_RESULT_HOST_QUIT;
     if (result == FIELD_LIST_CONFIRMED) {
@@ -1385,6 +1421,12 @@ static int play_field_overview(fd2_field_game *game, fd2_vga *vga) {
             fflush(stdout);
             reported_open = 1;
         }
+#ifdef FD2SDL_TEST_REPLAY
+        if (!fd2_input_has_any_key(&vga->input) && !replay_field(vga, game, "overview")) {
+            result = FD2_SCENE_RESULT_ERROR;
+            goto done;
+        }
+#endif
         if (fd2_input_has_any_key(&vga->input)) {
             fd2_input_clear_keys(&vga->input); /* 1b1e7检测退出键后。 */
             if(fd2_input_take_quit(&vga->input)){result=FD2_SCENE_RESULT_HOST_QUIT;goto done;}
@@ -1571,6 +1613,12 @@ static int play_field_auxiliary(fd2_field_game *game, fd2_vga *vga) {
             fflush(stdout);
             reported_open = 1;
         }
+#ifdef FD2SDL_TEST_REPLAY
+        if (updated && !fd2_input_has_any_key(&vga->input) && !replay_field(vga, game, "auxiliary")) {
+            result = FD2_SCENE_RESULT_ERROR;
+            goto done;
+        }
+#endif
         /* 原忙轮不重复写VGA；H仅泵本input owner并请求1ms让出，不构造
          * 16ms画面deadline，也不让present或pump推进source phase。 */
         fd2_input_poll_host_events(&vga->input);
@@ -1936,6 +1984,10 @@ static int play_choice_step(fd2_field_choice_step step,int value,void *userdata)
             if(play_present_copy(vga)<0)return FD2_SCENE_RESULT_ERROR; /* 19953/197e5各4次，不等16ms。 */
         } else if(modal_host_present(vga,&scope->host_deadline)<0)return -1;
     } else if (step==FD2_FIELD_CHOICE_WAIT_KEY) {
+#ifdef FD2SDL_TEST_REPLAY
+        if (!fd2_input_has_any_key(&vga->input) && !replay_field(vga, game, "choice")) return -1;
+        if (fd2_input_take_quit(&vga->input)) return 3;
+#endif
         return fd2_input_has_any_key(&vga->input)?1:0;
     } else if (step==FD2_FIELD_CHOICE_READ_KEY) {
         fd2_input_event event;
@@ -2104,10 +2156,12 @@ static int play_field_loot(fd2_field_game *game, fd2_vga *vga,
             if (loot_text_prepare(game, &notice, &text) != 0) { result = -1; break; }
             if (notice.open_box) {
                 if (box.page) { result = -1; break; }
-                /* field_special_cell_execute @0x190ac（原 sub_190AC）在 0x1956b
-                 * 保存的是带焦点的地图。待机仍占用 COMMAND，不能把行动菜单
-                 * 存进底图，否则 0x196cb 收框时四个图标会重新闪现。 */
-                if (notice.kind == FD2_FIELD_LOOT_CHOICE && (game->loot.cell_flags & 0x60u))
+                /* field_special_cell_execute @0x190ac（原 sub_190AC）和
+                 * field_loot_descriptors_execute @0x1aa1d（原 sub_1AA1D，金币分支 0x1aba7）
+                 * 都在 0x1956b 保存带焦点的地图。玩家击倒目标后仍借用 COMMAND
+                 * 等待奖励结算，不能把已收起的命令菜单画进底图。 */
+                if ((notice.kind == FD2_FIELD_LOOT_CHOICE && (game->loot.cell_flags & 0x60u)) ||
+                    (game->interaction == FD2_FIELD_INTERACTION_COMMAND && game->attack_target >= 0))
                     fd2_field_game_render_battle_return(game, vga);
                 else
                     render_reward_background(game, vga, game->loot.resume, notice.actor_index);
@@ -2542,14 +2596,14 @@ static void play_cancel(field_play_loop *loop) {
                     ? play_command_transition(game, vga, audio, 1)
                     : FD2_SCENE_RESULT_ERROR
             : fd2_field_game_cancel_item_targeting(game) == 0
-                ? play_field_item_selection(game, vga, audio)
+                ? play_field_item_selection(game, vga, audio, 1)
                 : FD2_SCENE_RESULT_ERROR;
         loop->end_input_frame = 1;
         (void)loop_scene_stopped(loop, result, "物品取消或列表重开失败。");
     } else if (game->interaction == FD2_FIELD_INTERACTION_MAGIC_TARGETING ||
                game->interaction == FD2_FIELD_INTERACTION_MAGIC_TELEPORTING) {
         int result = fd2_field_game_cancel_magic_targeting(game) == 0
-            ? play_field_magic_selection(game, vga, audio)
+            ? play_field_magic_selection(game, vga, audio, 1)
             : FD2_SCENE_RESULT_ERROR;
         loop->end_input_frame = 1;
         (void)loop_scene_stopped(loop, result, "法术目标取消或列表重开失败。");
@@ -2873,7 +2927,9 @@ static void play_confirm_cursor(field_play_loop *loop, int unit_at,
         if (loop_scene_stopped(loop, play_command_transition(game, vga, audio, 1), NULL)) return;
     }
     if (game->interaction == FD2_FIELD_INTERACTION_MAGIC_LIST) {
-        int result = play_field_magic_selection(game, vga, audio);
+        int result = play_field_magic_selection(game, vga, audio,
+            previous_interaction == FD2_FIELD_INTERACTION_MAGIC_TARGETING ||
+            previous_interaction == FD2_FIELD_INTERACTION_MAGIC_TELEPORTING);
         loop->end_input_frame = 1;
         if (loop_scene_stopped(loop, result, "法术列表或目标选择资源无效。")) return;
     }
@@ -2887,7 +2943,9 @@ static void play_confirm_cursor(field_play_loop *loop, int unit_at,
             ? play_command_transition(game, vga, audio, 1)
             : game->interaction == FD2_FIELD_INTERACTION_ITEM_GIVE_LIST
                 ? play_field_item_give_selection(game, vga, audio)
-            : play_field_item_selection(game, vga, audio);
+            : play_field_item_selection(game, vga, audio,
+                previous_interaction == FD2_FIELD_INTERACTION_ITEM_TARGETING ||
+                previous_interaction == FD2_FIELD_INTERACTION_ITEM_TELEPORTING);
         loop->end_input_frame = 1;
         if (loop_scene_stopped(loop, result, "物品菜单、列表或目标选择资源无效。")) return;
     }
@@ -3158,6 +3216,9 @@ fd2_field_play_result fd2_field_play_run_context(fd2_vga *vga,
     uint32_t reported_turn = game.turn_number;
     uint8_t reported_side = game.active_side;
     int input_ready_reported = 0;
+#ifdef FD2SDL_TEST_REPLAY
+    uint32_t replay_turn = UINT32_MAX;
+#endif
     field_selector_wait selector_wait={0};
     while (loop.running) {
         if (loop_session_failed(&loop, 1)) {
@@ -3286,6 +3347,11 @@ fd2_field_play_result fd2_field_play_run_context(fd2_vga *vga,
             input_ready_reported = 1;
         }
 #ifdef FD2SDL_TEST_REPLAY
+        if (game.interaction != FD2_FIELD_INTERACTION_BROWSE) replay_turn = UINT32_MAX;
+        else if (idle_player_turn && no_turn_post && game.turn_number != replay_turn) {
+            replay_turn = game.turn_number;
+            replay_actors(&game);
+        }
         if (idle_player_turn && no_turn_post && !fd2_input_has_any_key(&vga->input) &&
             !replay_field(vga, &game, "field")) {
             loop_stop(&loop, FD2_FIELD_PLAY_RETURN_ERROR);
@@ -3319,6 +3385,10 @@ fd2_field_play_result fd2_field_play_run_context(fd2_vga *vga,
                 continue;
             }
             play_dispatch_action(&loop, action);
+#ifdef FD2SDL_TEST_REPLAY
+            /* Home 打开的详情会在一次调度内关闭。回到浏览时再次核对完整队伍。 */
+            if (action == FD2_FIELD_ACTION_DETAIL) replay_turn = UINT32_MAX;
+#endif
             if (loop_session_failed(&loop, 0)) loop_session_stop(&loop);
             if (loop.running) (void)loop_terminal_stopped(&loop, 1);
             if (game.player_post_waiting_phase) loop.end_input_frame = 1;

@@ -441,6 +441,7 @@ static int observe_item(const fd2_field_game *g,
         seen->visual_count = e->target_count;
         seen->effect_count = e->effect_target_count ? e->effect_target_count : e->target_count;
     } else if (e->phase == FD2_FIELD_MAGIC_PRESENT_CAST) {
+        CHECK(g->ordinary_display_mode == 1);
         CHECK(seen->prepared == 1 && !seen->cast && !seen->f->calls &&
             !memcmp(&seen->before, &g->units, sizeof(g->units)));
         seen->cast++;

@@ -42,6 +42,9 @@ int fd2_figani_parse(fd2_figani_clip *out, const uint8_t *data, size_t size);
 int fd2_figani_open_entry(fd2_figani_clip *out, const fd2_archive *archive,
                           size_t index);
 
+/* sub_2E2B0 @0x2e2b0 的物理动作栏。只识别三字节空条目，缺失或损坏仍由普通资源检查拒绝。 */
+int fd2_figani_physical_empty(const fd2_archive *archive, uint8_t unit_id);
+
 /* 从已验证且源数据未变的 clip 取出 part；不复制图像，也不推断透明色。
  * image_data 可交给现有 image 解码接口；SKIP 与显式颜色 0 仍有区别。 */
 int fd2_figani_get_part(const fd2_figani_clip *clip, size_t index,

@@ -20,10 +20,13 @@ def export(database, folder, game):
     block = database.bytes.get_bytes_at(start, size=stop - start)
     if len(block) != stop - start or not ins:
         raise ValueError("incomplete code object")
+    # 逐个指令起点枚举，保留顺序落入和函数中段入口。数据地址单列，不能把取地址当作跳转。
+    incoming = [(pc, sorted(database.xrefs.code_refs_to_ea(pc, flow=True)),
+                 sorted(database.xrefs.data_refs_to_ea(pc))) for pc, _ in ins]
     with (folder / (game + "-code.bin")).open("xb") as out:
         out.write(block)
     with (folder / (game + "-code.json")).open("x", encoding="utf8") as out:
-        json.dump(dict(functions=functions, ins=ins), out)
+        json.dump(dict(functions=functions, ins=ins, incoming=incoming), out)
     print(len(functions), len(ins), len(block))
 
 

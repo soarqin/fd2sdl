@@ -1,0 +1,2520 @@
+{
+  "fd2": {
+    "victory-credits-29": {
+      "base":"stage29-final",
+      "keys":"z e x e*5 4500 e*400 2250*370",
+      "sample":"town",
+      "require":["0x25757","0x25970","0x31529","0x31bde","0x25975"],
+      "stop":["0x25975",420]
+    },
+    "store-odd": {
+      "base":"timed-p1-buy-equip-yes",
+      "party":"team4_2",
+      "sample":"town",
+      "members":{"6":{"items":{"0":192,"1":193,"2":194,"3":195,"4":196,"5":197,"6":198,"7":null}}},
+      "keys":"1100 e/75/3600 l/75/916 e/75/3000 r/75/820 e/75/1200 d/75/840*3 e/75/2090 d/75/815*3 u/75/830 x/75/1200 x/75/1800 x/75/2900",
+      "require":["0x27e59","0x28156","0x27643","0x27304"]
+    },
+    "first-hotel": {
+      "base":"new-game",
+      "menu":"first-manual",
+      "cycles":10000,
+      "keys":"1100 e/75/3000 r/75/950*2 e/75/2350 e/75/1670 x/75/1920 l/75/920 e/75/2100 d/75/980 e/75/1980",
+      "require":["0x25e23","0x25e2a","0x298cf","0x296ee","0x297d3"]
+    },
+    "duel-dither": {
+      "base":"ai-strike-0",
+      "stage":27,
+      "options":[0,1,0,1],
+      "actors":{
+        "0":{"hp":4000,"maxHp":4000},
+        "1":{"hp":4000,"maxHp":4000},
+        "2":{"hp":4000,"maxHp":4000},
+        "3":{"hp":4000,"maxHp":4000},
+        "11":{"flags":0,"x":7,"y":15,"spells":8,"icon":9,"move":0,"ap":1,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680}
+      },
+      "keys":"1600 e 800 d 900 e 1200 e 450*112",
+      "sample":"actors",
+      "require":["0x2ff01","0x4e938","0x4e948"],
+      "reinforcements":["u7","u7","u7","u7","u7","u7","u7","u7","u7","u7","u7","u7","u7","u7","u7","u7","u7","u7","u7","u7","u7","u7"]
+    },
+    "duel-empty-motion": {
+      "base":"ai-strike-0",
+      "options":[0,1,0,1],
+      "actors":{"0":{"hp":500,"maxHp":500,"items":{"0":"+46"},"lock":3},"11":{"icon":133,"ap":1100,"hit":230}},
+      "keys":"1600 e 800 d 900 e 1200 e 400*72",
+      "sample":"actors",
+      "require":["0x2ebe1","0x2ec71"]
+    },
+    "cure-west": {
+      "base":"magic-20",
+      "actors":{
+        "0":{"x":1,"y":16,"hp":25,"maxHp":100},
+        "1":{"xp":0},
+        "2":{"x":12,"y":16}
+      },
+      "keys":"e*2 l e e/75/520 50*17 l/75/280 50*20 l/75/280 50*20 l/75/280 50*20 l/75/280 50*20 e/75/5300 300*30",
+      "sample":"actors",
+      "require":["0x22a85","0x22af5"]
+    },
+    "intro-item-26": {
+      "base":"intro-26",
+      "members":{"0":{"items":{"0":100}}},
+      "sample":"town",
+      "keys":"1100 e/75/5200 l/75/850 l/75/850 e/75/2600 e/75/3500 e/75/750*15 2300 e/75/2550*43",
+      "require":["0x33af1","0x33b70"],
+      "stop":["0x33b70",2300],
+      "cycles":10000
+    },
+    "miles-absent-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 e/80/9000",
+      "exit":true,
+      "ail_log":true,
+      "miles":"absent",
+      "require":["0x38732","0x44263","0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "miles-unknown-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 e/80/9000",
+      "exit":true,
+      "ail_log":true,
+      "miles":"unknown",
+      "require":["0x36c78","0x36cc9","0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "miles-auto-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 e/80/9000",
+      "exit":true,
+      "ail_log":true,
+      "miles":"auto",
+      "require":["0x40b83","0x439e5","0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "miles-rap-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 e/80/9000",
+      "exit":true,
+      "ail_log":true,
+      "miles":"rap",
+      "require":["0x40ed5","0x43d5d","0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "miles-jammer-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 e/80/9000",
+      "exit":true,
+      "ail_log":true,
+      "miles":"jammer",
+      "require":["0x3fc8a","0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "miles-gus-digital-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 e/80/9000",
+      "exit":true,
+      "ail_log":true,
+      "miles":"gus-digital",
+      "require":["0x3f565","0x40fd2","0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "miles-gus-midi-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 e/80/9000",
+      "exit":true,
+      "ail_log":true,
+      "miles":"gus-midi",
+      "require":["0x3fb16","0x49272","0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "victory-credits-26": {
+      "base":"victory-26",
+      "actors":{"0":{"items":{"0":null}}},
+      "members":{"0":{"items":{"0":null},"hp":1}},
+      "keys":"z e x 1800 e*65 1650*650",
+      "sample":"town",
+      "require":["0x2536c","0x2545d","0x31529","0x31e48","0x25462"],
+      "stop":["0x25462",420]
+    },
+    "victory-hotel-exit": {
+      "base":"victory-00",
+      "keys":"z e x 5200 e/80/4000*15 e/75/2800 l/75/880 e/75/2250 r/75/760 e/75/2380 e/75/2350 e/75/9700",
+      "exit":true,
+      "require":["0x25e23","0x25e2a","0x294d2","0x25e59","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "dos-silent-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 e/80/9000",
+      "exit":true,
+      "ail_log":true,
+      "sound_card":"absent",
+      "guest_time":"leap-day",
+      "require":["0x4136a","0x441ea","0x474b5","0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "dos-port-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 e/80/9000",
+      "exit":true,
+      "ail_log":true,
+      "sound_card":"relocated",
+      "guest_time":"year-end",
+      "require":["0x3fc5e","0x40e27","0x43caf","0x478f4","0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "dos-march-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 e/80/9000",
+      "exit":true,
+      "ail_log":true,
+      "guest_time":"julian-start",
+      "require":["0x473ae","0x47948","0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "dos-october-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 e/80/9000",
+      "exit":true,
+      "ail_log":true,
+      "guest_time":"southern-start",
+      "require":["0x47753","0x47227","0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "dos-july-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 e/80/9000",
+      "exit":true,
+      "ail_log":true,
+      "guest_time":"julian-summer",
+      "require":["0x473ae","0x477bd","0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "ai-no-enemy": {
+      "base":"event-opcode53",
+      "actors":{
+        "16":{"side":2,"flags":0},
+        "17":{"side":2,"flags":0},
+        "18":{"side":1,"flags":0,"ai":0,"x":6,"y":18,"move":4,"hp":80,"maxHp":100,"spells":0,"ap":2},
+        "19":{"side":1,"flags":1},
+        "20":{"side":1,"flags":1},
+        "21":{"side":1,"flags":1},
+        "22":{"side":1,"flags":1},
+        "23":{"side":1,"flags":1},
+        "24":{"side":1,"flags":1},
+        "25":{"side":1,"flags":1},
+        "26":{"side":1,"flags":1},
+        "27":{"side":1,"flags":1},
+        "28":{"side":1,"flags":1},
+        "29":{"side":1,"flags":1},
+        "30":{"side":1,"flags":1},
+        "31":{"side":1,"flags":1},
+        "32":{"side":1,"flags":1},
+        "33":{"side":1,"flags":1},
+        "34":{"side":1,"flags":1},
+        "35":{"side":1,"flags":1},
+        "36":{"side":1,"flags":1},
+        "37":{"side":1,"flags":1},
+        "38":{"side":1,"flags":1},
+        "39":{"side":1,"flags":1},
+        "40":{"side":1,"flags":1},
+        "41":{"side":1,"flags":1}
+      },
+      "keys":"1600 e 800 d 900 e 1200 e 220*64",
+      "sample":"actors",
+      "require":["0x13f6e"],
+      "stage":22,
+      "reinforcements":[],
+      "camera":[5,11],
+      "cursor":[8,15],
+      "focus":[3,4]
+    },
+    "ai-walking-rest": {
+      "base":"ai-strike-0",
+      "actors":{
+        "0":{"walking":1},
+        "1":{"walking":1},
+        "2":{"walking":1},
+        "3":{"walking":1},
+        "11":{"flags":0,"ai":0,"x":6,"y":18,"move":0,"hp":80,"maxHp":100,"spells":0,"ap":2,"walking":1}
+      },
+      "keys":"1600 e 800 d 900 e 1200 e 100*47 10*50 100*63",
+      "sample":"actors",
+      "require":["0x1dacf","0x14060"]
+    },
+    "temple-decline": {
+      "base":"timed-p1-buy-equip-yes",
+      "party":"team7_3",
+      "sample":"town",
+      "keys":"1100 e/75/3600 l/75/911*2 e/75/2400 x/75/3110 l/75/898*2 e/75/2850 r/75/820 e/75/1800 r/75/820 x/75/1850 x/75/3380",
+      "require":["0x26804","0x29f2d"]
+    },
+    "ai-air-cast": {
+      "base":"ai-0-0",
+      "options":[0,1,0,1],
+      "actors":{
+        "0":{"hp":1100,"maxHp":1100,"job":19},
+        "1":{"hp":1100,"maxHp":1100,"job":19},
+        "2":{"hp":1100,"maxHp":1100,"job":19},
+        "3":{"hp":1100,"maxHp":1100,"job":19},
+        "11":{"icon":9,"job":19,"spells":64}
+      },
+      "keys":"1600 e 800 d 900 e 1200 e 480*90",
+      "sample":"actors",
+      "require":["0x2ff01","0x3011c","0x30e89"]
+    },
+    "ai-full-three": {
+      "base":"ai-strike-0",
+      "options":[0,1,0,1],
+      "actors":{
+        "0":{"hp":4000,"maxHp":4000},
+        "1":{"hp":4000,"maxHp":4000},
+        "2":{"hp":4000,"maxHp":4000},
+        "3":{"hp":4000,"maxHp":4000},
+        "11":{"flags":0,"x":7,"y":15,"spells":8,"icon":9,"move":0,"ap":1,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680}
+      },
+      "keys":"1600 e 800 d 900 e 1200 e 450*112",
+      "sample":"actors",
+      "require":["0x2ff01","0x2c037","0x2c03b"]
+    },
+    "items-late-blink": {
+      "base":"timed-use-21",
+      "sample":"actors",
+      "actors":{"0":{"items":{"2":11}},"1":{"mp":0,"maxMp":0,"spells":0,"items":{"2":206}}},
+      "keys":"1650 z/75/1094 e/75/1093 e/75/869 e/75/820 e/75/1700 u/75/2700 e/75/1245 e/75/210 30*163 z/75/1100 e/75/980*4 u/75/840 e/75/1560 e/75/210 30*143",
+      "require":["0x1ceb1","0x1c75e"]
+    },
+    "depart-town-16": {
+      "base":"intro-16",
+      "party":"team24_12",
+      "members":{"5":{"id":18,"icon":18}},
+      "sample":"town",
+      "keys":"1100 e/75/5200 l/75/850 l/75/850 e/75/2600 e/75/3500 insert/75/830*15 2400 x/75/3220",
+      "require":["0x2b2d2","0x2b344"]
+    },
+    "store-sale-carry": {
+      "base":"timed-p2-sell-equipped",
+      "gold":9999,
+      "sample":"town",
+      "keys":"1100 e/75/3600 l/75/804 e/75/3050 r/75/1080 e/75/1860 e/75/2100 r/75/1030 e/75/2020 e/75/3000 x/75/1850 x/75/3100",
+      "require":["0x26b7b","0x26a7a"]
+    },
+    "temple-special-89": {
+      "base":"timed-p4-promote-normal-01",
+      "members":{"0":{"level":20,"items":{"2":89}},"2":{"level":1}},
+      "sample":"promotion",
+      "keys":"1100 e/75/3600 l/75/787 l/75/804 l/75/780*2 e/75/2253 r/75/780*2 r/75/1143 e/75/780*2 e/75/3395 400 e/75/4650 e/75/780*3 e/75/3524 e/75/2446 e/75/1046 400 x/75/1722 l/75/805 e/75/2703 r/75/1142 2000",
+      "require":["0x2ab9c","0x2ac7d"]
+    },
+    "store-weapon-up": {
+      "base":"timed-p1-buy-equip-yes",
+      "stage":2,
+      "party":"team7_3",
+      "sample":"town",
+      "gold":8400,
+      "members":{"0":{"ap":1,"dp":1},"1":{"ap":1,"dp":1},"2":{"ap":1,"dp":1}},
+      "keys":"1100 e/75/3600 l/75/916 e/75/3050 e/75/1650 e/75/1700 e/75/1830 d/75/840 u/75/840 l/75/820 x/75/2020 x/75/1910 x/75/2900",
+      "require":["0x28626","0x286d4"]
+    },
+    "spell-east": {
+      "base":"magic-23",
+      "actors":{"0":{"x":22,"y":15,"job":19},"1":{"x":22,"y":16,"xp":0}},
+      "sample":"actors",
+      "keys":"e*2 l e*3 r e/75/8900 540*16",
+      "require":["0x220d4","0x22253"],
+      "camera":[11,11],
+      "cursor":[22,16],
+      "focus":[11,5]
+    },
+    "focus-last": {
+      "base":"overview",
+      "actors":{
+        "0":{"flags":128},
+        "1":{"flags":128},
+        "2":{"flags":128},
+        "3":{"flags":128},
+        "11":{"side":2,"flags":0,"x":8,"y":14,"atkUp":2,"defUp":3,"hitUp":4}
+      },
+      "keys":"1100 delete/75/760 z/75/370 60*19 home/75/2600 120*10 x/75/2250 d/75/1280 u/75/1320 140*10",
+      "sample":"actors",
+      "require":["0x11b38","0x1185e","0x18178"]
+    },
+    "town-cancel-slot": {
+      "base":"timed-p1-buy-equip-yes",
+      "keys":"1150 d/75/940 e/75/2700 delete/75/6000 x/80/1200 x/80/1380 x/80/3700 150*12",
+      "require":["0x29d0a","0x260a9"]
+    },
+    "spell-thirty": {
+      "base":"magic-17",
+      "actors":{"1":{"level":29,"icon":9,"xp":98}},
+      "keys":"e*2 l e*3 5100 e/75/1150*12",
+      "sample":"growth",
+      "require":["0x1e4ff","0x1e517"],
+      "stop":["0x1e517",2140]
+    },
+    "derived-full-28": {
+      "base":"magic-28",
+      "keys":"e*2 l e*3 360*125",
+      "sample":"actors",
+      "require":["0x2d4c5","0x1e292"],
+      "actors":{"1":{"icon":19,"ap":100}}
+    },
+    "derived-full-29": {
+      "base":"magic-28",
+      "actors":{"1":{"icon":18,"ap":120,"spells":536870912}},
+      "keys":"e*2 l e*3 360*125",
+      "sample":"actors",
+      "require":["0x2d031","0x1e292"]
+    },
+    "depart-town-18": {
+      "base":"deploy-18",
+      "party":"team24_12",
+      "sample":"town",
+      "keys":"1100 e/75/5200 l/75/850 l/75/850 e/75/2600 e/75/3500 delete/75/3100 e/75/2560 e/75/3310 insert/75/830*15 2400 x/75/3220",
+      "require":["0x2b301","0x2b736","0x2b0b3"]
+    },
+    "depart-town-20": {
+      "base":"deploy-20",
+      "party":"team24_12",
+      "sample":"town",
+      "keys":"1100 e/75/5200 l/75/850 l/75/850 e/75/2600 e/75/3500 insert/75/830*15 2400 x/75/3220",
+      "require":["0x2b30e","0x2b380"]
+    },
+    "attack-keypad": {
+      "base":"physical-full-cap",
+      "keys":"1100 z/75/1094 insert/75/1093 kpenter/75/869 insert/75/1480 delete/75/1600 delete/75/540 60*16 delete/75/1600 r/75/1100 l/75/1560 143*9",
+      "sample":"actors",
+      "require":["0x11b25","0x179b0","0x179c3","0x12e27"]
+    },
+    "hotel-keypad": {
+      "base":"timed-p2-sell-equipped",
+      "party":"team7_3",
+      "gold":3200,
+      "second_stage":27,
+      "sample":"town",
+      "keys":"1100 insert/75/3600 e/75/2500 r/75/950*2 insert/75/1550 d/75/900 insert/75/2200 insert/75/2200 delete/75/1800 delete/75/3200",
+      "require":["0x29cf7","0x27050","0x16dfe","0x16e11"]
+    },
+    "ai-venom-fall": {
+      "base":"ai-strike-0",
+      "actors":{"4":{"flags":0,"x":10,"y":8,"ai":8,"hp":1,"maxHp":120,"poison":2,"drop":3,"reward":255},"5":{"flags":0,"ai":8,"move":0}},
+      "sample":"actors",
+      "keys":"1600 e 800 d 900 e 1200 e 320*95",
+      "require":["0x1a8ce"]
+    },
+    "first-save": {
+      "base":"new-game",
+      "menu":"first-save",
+      "keys":"l/75/680 40*13 e/75/520 40*22 e/75/520 40*22 l/75/320 40*16 e/75/780 40*23 e/75/4500",
+      "sample":"actors",
+      "require":["0x117e7","0x19e71","0x19fcd"]
+    },
+    "store-temple-check": {
+      "base":"timed-p1-buy-equip-yes",
+      "party":"team7_3",
+      "sample":"town",
+      "members":{"0":{"level":20},"1":{"level":21},"2":{"level":22},"3":{"level":23},"4":{"level":24},"5":{"level":25},"6":{"level":26},"7":{"level":27},"8":{"level":28},"9":{"level":29}},
+      "keys":"1100 e/75/3600 l/75/904*4 e/75/2850 r/75/834*4 e/75/1570 r/75/923 x/75/1540 l/75/873 e/75/1820 d/75/830*5 u/75/810*5 x/75/1760 x/75/3160",
+      "require":["0x26ea7","0x29f19","0x2a857"]
+    },
+    "store-weapon-back": {
+      "base":"timed-p1-buy-equip-yes",
+      "party":"team7_3",
+      "sample":"town",
+      "gold":8400,
+      "keys":"1100 e/75/3600 l/75/916 e/75/3050 e/75/1650 e/75/1700 e/75/1830 d/75/840 u/75/840 l/75/820 x/75/2020 x/75/1910 x/75/2900",
+      "require":["0x27f4a","0x280e8","0x286d4"],
+      "stage":2
+    },
+    "map-tall": {
+      "base":"idle-16",
+      "keys":"1800 f1/80/2260 178*7 x/75/1520 r/75/1210 l/75/1460 135*8",
+      "sample":"actors",
+      "require":["0x2000a","0x2005e","0x202db"]
+    },
+    "options-restore": {
+      "base":"overview",
+      "keys":"1600 e 650 r e 600 e 900 l e 650 l e 650 u e 650 x x 800",
+      "sample":"options",
+      "require":["0x1728c","0x173db"]
+    },
+    "choice-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 r/75/1220 l/75/1220 e/80/9000",
+      "exit":true,
+      "require":["0x19dd0","0x1a2dc","0x16f0a"]
+    },
+    "spell-status-17": {
+      "base":"magic-17",
+      "actors":{"0":{"atkUp":3},"1":{"spells":131072,"icon":9,"xp":0}},
+      "keys":"e*2 l e*3 300*75",
+      "sample":"actors",
+      "require":["0x1d479","0x22762"]
+    },
+    "spell-status-18": {
+      "base":"magic-18",
+      "actors":{"0":{"defUp":3},"1":{"spells":262144,"icon":9,"xp":0}},
+      "keys":"e*2 l e*3 300*75",
+      "sample":"actors",
+      "require":["0x1d479","0x228a7"]
+    },
+    "spell-status-19": {
+      "base":"magic-18",
+      "actors":{"0":{"hitUp":3},"1":{"spells":524288,"icon":9,"xp":0}},
+      "keys":"e*2 l e*3 300*75",
+      "sample":"actors",
+      "require":["0x1d479","0x229d8"]
+    },
+    "spell-status-25": {
+      "base":"magic-25",
+      "actors":{"0":{"flags":128,"job":19},"1":{"spells":33554432,"icon":9,"xp":0}},
+      "keys":"e*2 l e*3 300*75",
+      "sample":"actors",
+      "require":["0x1d479","0x22c90"]
+    },
+    "spell-status-22": {
+      "base":"magic-22",
+      "actors":{"1":{"spells":4194304,"icon":9,"xp":0},"11":{"job":25,"poison":2,"lock":2,"silence":2}},
+      "keys":"e*2 l e*3 300*75",
+      "sample":"actors",
+      "require":["0x1d479","0x22e16"]
+    },
+    "ai-sky": {
+      "base":"ai-strike-0",
+      "options":[0,1,0,1],
+      "actors":{"0":{"hp":500,"maxHp":500,"icon":8,"job":19},"11":{"icon":8,"job":19}},
+      "keys":"1600 e 800 d 900 e 1200 e 400*74",
+      "sample":"actors",
+      "require":["0x2e2b0","0x2e3cd"]
+    },
+    "spell-north": {
+      "base":"magic-23",
+      "actors":{"0":{"x":7,"y":1,"job":19},"1":{"x":7,"y":2,"xp":0}},
+      "sample":"actors",
+      "keys":"e*2 l e*3 u e/75/8900 540*16",
+      "require":["0x22253","0x223f5"],
+      "camera":[5,0],
+      "cursor":[7,2],
+      "focus":[2,2]
+    },
+    "ai-counter-chain": {
+      "base":"ai-strike-0",
+      "options":[1,1,1,1],
+      "reinforcements":["u7"],
+      "actors":{"0":{"x":6,"y":13,"hp":2000,"maxHp":2000,"ap":110,"hit":240,"xp":0},"1":{"x":15,"y":12,"hp":2000,"maxHp":2000,"ap":110,"hit":240,"xp":0,"job":19},"2":{"x":5,"y":19,"hp":2000,"maxHp":2000,"ap":110,"hit":240,"xp":0},"3":{"x":15,"y":19,"hp":2000,"maxHp":2000,"ap":110,"hit":240,"xp":0},"4":{"x":5,"y":13,"flags":0,"move":0,"ai":0,"hp":1200,"maxHp":1200,"hit":240,"ap":70,"evade":310},"5":{"x":7,"y":13,"flags":0,"move":0,"ai":0,"hp":1200,"maxHp":1200,"hit":240,"ap":70,"dp":300},"6":{"x":14,"y":12,"flags":0,"move":0,"ai":0,"hp":1200,"maxHp":1200,"hit":240,"ap":70,"level":23},"7":{"x":16,"y":12,"flags":0,"move":0,"ai":0,"hp":1200,"maxHp":1200,"hit":240,"ap":70},"8":{"x":4,"y":19,"flags":0,"move":0,"ai":0,"hp":1200,"maxHp":1200,"hit":240,"ap":70},"9":{"x":6,"y":19,"flags":0,"move":0,"ai":0,"hp":1200,"maxHp":1200,"hit":240,"ap":70},"10":{"x":14,"y":19,"flags":0,"move":0,"ai":0,"hp":1200,"maxHp":1200,"hit":240,"ap":70},"11":{"x":16,"y":19,"flags":0,"move":0,"ai":0,"hp":1200,"maxHp":1200,"hit":240,"ap":70,"spells":0},"12":{"x":6,"y":14,"flags":0,"move":0,"ai":0,"hp":1200,"maxHp":1200,"hit":240,"ap":70}},
+      "keys":"1600 e 800 d 900 e 1200 e 460*192",
+      "sample":"actors",
+      "require":["0x1ea16","0x1ef8f"]
+    },
+    "ai-counter-split": {
+      "base":"ai-strike-0",
+      "options":[1,1,1,1],
+      "actors":{"0":{"x":6,"y":13,"hp":2000,"maxHp":2000,"lock":2},"1":{"x":15,"y":12,"hp":2000,"maxHp":2000,"job":19,"xp":0,"ap":140,"hit":240},"4":{"x":7,"y":13,"flags":0,"move":0,"hp":1200,"maxHp":1200,"ap":70,"hit":240,"ai":0},"5":{"x":14,"y":12,"flags":0,"move":0,"hp":1200,"maxHp":1200,"ap":70,"hit":240,"ai":0},"11":{"flags":1}},
+      "keys":"1600 e 800 d 900 e 1200 e 320*95",
+      "sample":"actors",
+      "require":["0x1eb4c","0x1eff9","0x1f007"]
+    },
+    "spell-empty": {
+      "base":"magic-10",
+      "actors":{"1":{"spells":2048,"icon":9,"xp":0},"8":{"x":1,"y":8},"10":{"x":1,"y":6},"11":{"x":3,"y":7}},
+      "keys":"1100 e/75/1410 e/75/1250 l/75/50 140*7 e/75/1520 e/75/490 155*6 x/75/1340 x/75/1500 x/75/340 120*8 x/75/1200 r/75/1000 l/75/1020 200*10",
+      "sample":"actors",
+      "require":["0x1d3a1"]
+    },
+    "spell-partial": {
+      "base":"magic-32",
+      "actors":{"1":{"xp":0},"11":{"x":5,"y":18,"hp":1800,"maxHp":1800}},
+      "keys":"e*2 l e u e*2 300*99",
+      "sample":"actors",
+      "require":["0x2111a","0x21182","0x1c75e"]
+    },
+    "spell-immune": {
+      "base":"magic-10",
+      "actors":{"1":{"spells":2048,"icon":9,"xp":0},"11":{"job":19}},
+      "keys":"e*2 l e*3 300*75",
+      "sample":"actors",
+      "require":["0x1d479","0x2183a","0x2185f"]
+    },
+    "map-cast-9": {
+      "base":"magic-09",
+      "actors":{"1":{"xp":0}},
+      "keys":"e*2 l e u e*2 300*75",
+      "sample":"actors",
+      "require":["0x214ad","0x1c75e","0x21507"]
+    },
+    "give-last": {
+      "base":"timed-use-23",
+      "actors":{"0":{"spells":1,"silence":3,"items":{"0":193,"1":null,"2":null,"3":null,"4":null,"5":null,"6":null,"7":null}}},
+      "sample":"actors",
+      "keys":"1100 z/75/1094 e/75/1093 e/75/869 e/75/1200 l/75/930 e/75/1800 e/75/1320 e/75/2200 x/75/1800 x/75/1700 r/75/1030 l/75/1110 141*8",
+      "require":["0x18ec1","0x1bf40","0x1bc1e","0x18e7c"]
+    },
+    "teleport-refuse": {
+      "base":"timed-use-23",
+      "actors":{"0":{"mp":19,"maxMp":19}},
+      "sample":"actors",
+      "keys":"1100 z/75/1094 e/75/1093 e/75/869 e/75/820 e/75/780 u/75/804 e/75/805 e/75/1900 x/75/1670 x/75/1700 x/75/1740 x/75/1750 r/75/930 l/75/1200",
+      "require":["0x1bdde"]
+    },
+    "ai-rest-blocked": {
+      "base":"ai-strike-0",
+      "actors":{"4":{"flags":0,"ai":3,"x":17,"y":15,"move":0,"hp":99,"maxHp":100,"spells":0,"ap":2,"arg1":0},"5":{"flags":0,"ai":11,"x":8,"y":10,"move":0,"hp":99,"maxHp":100,"spells":0,"ap":2,"id":28},"6":{"flags":0,"ai":5,"x":12,"y":13,"move":0,"hp":99,"maxHp":100,"spells":0,"ap":2,"target":15},"7":{"flags":1,"x":6,"y":18},"11":{"flags":0,"ai":0,"x":6,"y":18,"move":0,"hp":99,"maxHp":100,"spells":0,"ap":2,"side":1}},
+      "keys":"1600 e 800 d 900 e 1200 e 374*105",
+      "sample":"actors",
+      "require":["0x13bc4","0x14108"]
+    },
+    "attack-return": {
+      "base":"physical-full-cap",
+      "keys":"1100 z/75/1094 e/75/1093 e/75/869 e/75/1480 x/75/1600 x/75/1500 x/75/1600 r/75/1100 l/75/1560 143*9",
+      "sample":"actors",
+      "require":["0x18f9c","0x12cea"]
+    },
+    "ai-triple-event": {
+      "base":"event-opcode26-25-linked-chapter7",
+      "turn":3,
+      "cursor":[9,13],
+      "focus":[6,5],
+      "actors":{"28":{"flags":0,"x":9,"y":12,"side":0,"move":7,"ai":4,"arg1":9,"arg2":13,"hp":40,"maxHp":600,"spells":0,"items":{"2":193}},"29":{"flags":0,"x":10,"y":13,"side":0,"move":7,"ai":4,"arg1":10,"arg2":14,"hp":580,"maxHp":600,"spells":0,"items":{"2":null}},"30":{"flags":0,"x":11,"y":13,"side":1,"move":7,"ai":4,"arg1":11,"arg2":14,"hp":580,"maxHp":600,"spells":0,"items":{"2":null}},"31":{"flags":0,"x":8,"y":20,"side":1,"move":0,"ai":2,"arg1":8,"arg2":20,"hp":48,"maxHp":600,"spells":0,"items":{"2":193}},"32":{"flags":0,"x":15,"y":22,"side":1,"move":0,"ai":2,"arg1":15,"arg2":22,"hp":38,"maxHp":600,"spells":8192,"items":{"2":null},"mp":300,"maxMp":300,"icon":9},"33":{"flags":0,"x":18,"y":22,"side":1,"move":1,"ai":0,"arg1":18,"arg2":22,"hp":600,"maxHp":600,"spells":0,"items":{"2":null}}},
+      "keys":"1600 e 800 d 900 e 1200 e 385*139",
+      "sample":"loot",
+      "require":["0x1d88a","0x1d956","0x1d9e6","0x34cf1"]
+    },
+    "march-26": {
+      "base":"event-opcode26-25-linked-chapter7",
+      "turn":3,
+      "cursor":[9,13],
+      "focus":[6,5],
+      "actors":{"0":{"move":6},"1":{"flags":128},"2":{"flags":128},"3":{"flags":128},"4":{"flags":128},"5":{"flags":128},"6":{"flags":128},"7":{"flags":128},"8":{"flags":128},"9":{"move":0},"10":{"move":0},"11":{"move":0},"12":{"move":0},"13":{"move":0},"14":{"move":0},"15":{"move":0},"16":{"move":0},"17":{"move":0},"18":{"move":0},"19":{"move":0},"20":{"move":0},"21":{"move":0},"22":{"move":0},"23":{"move":0},"24":{"move":0},"25":{"move":0},"26":{"move":0},"27":{"move":0}},
+      "keys":"1600 e 800 l 900 e 1200 e 370*55",
+      "sample":"loot",
+      "require":["0x17127","0x34cf1","0x17159"]
+    },
+    "items-teleport-blocked": {
+      "base":"timed-use-23",
+      "actors":{"1":{"icon":28}},
+      "sample":"actors",
+      "keys":"1100 z/75/1094 e/75/1093 e/75/869 e/75/820 e/75/780 u/75/804 e/75/805 e/75/900 l/75/820 e/75/940 u/75/820 e/75/5600 145*8",
+      "require":["0x11681","0x116c4","0x2103e","0x2218a","0x22253"]
+    },
+    "spell-flight": {
+      "base":"magic-23",
+      "actors":{"0":{"job":19},"1":{"xp":0}},
+      "sample":"actors",
+      "keys":"e*2 l e*3 r*2 e/75/8500 540*16",
+      "require":["0x116d6","0x2218a","0x22253"]
+    },
+    "hotel-clock": {
+      "base":"timed-p2-sell-equipped",
+      "keys":"1100 e/75/3600 e/75/2600 l/75/880 e/75/2250 r/75/760 e/75/2380 e/75/2350 e/75/9700",
+      "exit":true,
+      "ail_log":true,
+      "tz_rules":true,
+      "require":["0x47488","0x47396","0x2942e","0x294d2","0x16f0a"]
+    },
+    "ai-heal-ties": {
+      "base":"ai-strike-0",
+      "options":[1,1,1,1],
+      "actors":{"0":{"x":6,"y":13,"hp":4000,"maxHp":4000},"1":{"x":15,"y":12,"hp":4000,"maxHp":4000},"2":{"x":5,"y":19,"hp":4000,"maxHp":4000},"3":{"x":15,"y":19,"hp":4000,"maxHp":4000},"4":{"flags":0,"x":7,"y":13,"icon":9,"move":0,"ap":68,"hp":230,"maxHp":1200,"mp":680,"maxMp":680,"ai":0,"hit":220,"spells":8192},"5":{"flags":0,"x":14,"y":12,"icon":9,"move":0,"ap":68,"hp":230,"maxHp":1200,"mp":680,"maxMp":680,"ai":64,"hit":220,"spells":8192},"6":{"flags":0,"x":6,"y":19,"icon":9,"move":0,"ap":68,"hp":230,"maxHp":1200,"mp":680,"maxMp":680,"ai":0,"hit":220,"items":{"2":193}},"11":{"flags":0,"x":14,"y":19,"icon":9,"move":0,"ap":68,"hp":230,"maxHp":1200,"mp":680,"maxMp":680,"ai":64,"hit":220,"items":{"2":193}}},
+      "keys":"1600 e 800 d 900 e 1200 e 400*119",
+      "sample":"actors",
+      "require":["0x14fe5","0x15000","0x15311","0x15055"]
+    },
+    "ai-ray-limits": {
+      "base":"ai-strike-0",
+      "options":[1,1,1,1],
+      "actors":{"0":{"x":7,"y":0,"hp":2000,"maxHp":2000},"1":{"x":23,"y":15,"hp":2000,"maxHp":2000},"6":{"x":7,"y":3,"flags":0,"move":0,"hp":1200,"maxHp":1200,"ap":70,"hit":240,"ai":0,"icon":9,"items":{"0":79}},"11":{"x":20,"y":15,"flags":0,"move":0,"hp":1200,"maxHp":1200,"ap":70,"hit":240,"ai":0,"icon":9,"items":{"0":79}}},
+      "keys":"1600 e 800 d 900 e 1200 e 375*99",
+      "sample":"actors",
+      "require":["0x2dfc8","0x15213","0x15267"]
+    },
+    "ai-panel-limits": {
+      "base":"ai-strike-0",
+      "options":[1,1,1,1],
+      "actors":{"0":{"x":23,"y":0,"hp":2000,"maxHp":2000},"1":{"x":19,"y":23,"hp":2000,"maxHp":2000},"2":{"x":0,"y":14,"hp":2000,"maxHp":2000},"3":{"x":11,"y":23,"hp":2000,"maxHp":2000},"4":{"x":22,"y":0,"flags":0,"move":0,"hp":1200,"maxHp":1200,"ap":70,"hit":240,"ai":0},"5":{"x":19,"y":22,"flags":0,"move":0,"hp":1200,"maxHp":1200,"ap":70,"hit":240,"ai":0},"6":{"x":3,"y":14,"flags":0,"move":0,"hp":1200,"maxHp":1200,"ap":70,"hit":240,"ai":0,"icon":9,"items":{"0":79}},"11":{"x":11,"y":20,"flags":0,"move":0,"hp":1200,"maxHp":1200,"ap":70,"hit":240,"ai":0,"icon":9,"items":{"0":79}}},
+      "keys":"1600 e 800 d 900 e 1200 e 430*139",
+      "sample":"actors",
+      "require":["0x1ec2a","0x1ec83"]
+    },
+    "overview-16": {
+      "base":"idle-16",
+      "party":"team0_1",
+      "cursor":[22,36],
+      "focus":[5,4],
+      "sample":"actors",
+      "keys":"1650 e 750 e 800 e/85/2650 135*6 x/75/1780 r/75/1210 l/75/1460 135*8",
+      "require":["0x1b41d","0x1b5b5"]
+    },
+    "math-cast": {
+      "base":"magic-13",
+      "actors":{"1":{"spells":32768,"icon":9,"xp":0}},
+      "keys":"e*2 l e*3 410*170",
+      "sample":"actors",
+      "require":["0x4619b","0x1d479","0x2211c"],
+      "no87":true
+    },
+    "field-ail-exit": {
+      "base":"overview",
+      "keys":"1600 e 750 e 800 d e 1200 e/80/9000",
+      "exit":true,
+      "require":["0x37d74","0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"],
+      "ail_log":true
+    },
+    "ai-camera-left": {
+      "base":"ai-strike-0",
+      "actors":{"0":{"x":1,"y":14},"11":{"x":13,"y":14,"move":16,"ai":9,"arg1":0,"icon":28,"id":28}},
+      "sample":"actors",
+      "keys":"1600 e 800 d 900 e 1200 e 310*90",
+      "require":["0x1305e","0x14b78"]
+    },
+    "store-equipment": {
+      "base":"timed-p1-buy-equip-yes",
+      "party":"team7_3",
+      "sample":"town",
+      "keys":"1100 e/75/3600 l/75/916 e/75/3000 r/75/820*2 e/75/1400 e/75/2690 e/75/1240 r/75/837 e/75/1590 x/75/2700 x/75/1200 x/75/2900",
+      "require":["0x28f35","0x1bffe"]
+    },
+    "system-refuse": {
+      "base":"overview",
+      "sample":"actors",
+      "keys":"1600 e 750 e 800 r e 1200 x/75/195 175*9 r/75/1100 e 750 e 800 l e 1200 x/75/195 175*9 l/75/1500",
+      "require":["0x1a157","0x1a1e8","0x19f5f"]
+    },
+    "auto-after-cast": {
+      "base":"magic-20",
+      "actors":{"0":{"lock":3,"flags":128},"1":{"spells":2097152,"icon":9,"xp":0},"2":{"flags":128},"3":{"flags":128},"4":{"flags":1},"5":{"flags":1},"6":{"flags":1},"7":{"flags":1},"8":{"flags":1},"9":{"flags":1},"10":{"flags":1},"11":{"lock":2}},
+      "keys":"e*2 l e*3 330*85",
+      "sample":"actors",
+      "require":["0x1d479","0x22bc6","0x135b4","0x135d4","0x1a30b"]
+    },
+    "store-members-left": {
+      "base":"timed-p1-buy-equip-yes",
+      "party":"team7_3",
+      "sample":"town",
+      "keys":"1100 e/75/3600 l/75/916 e/75/3000 r/75/820 e/75/1200 r/75/860*6 l/75/838*7 x/75/1200 x/75/2900",
+      "require":["0x27e82","0x27e8f","0x27816","0x278e7"]
+    },
+    "move-corner": {
+      "base":"timed-loot-story",
+      "actors":{"0":{"icon":28,"x":7,"y":5}},
+      "camera":[6,0],
+      "cursor":[8,6],
+      "focus":[2,6],
+      "sample":"actors",
+      "keys":"1550 83*18 z/75/850 83*18 e/75/1120 83*22 u/75/920 83*22 l/75/920 83*22 e/75/1880 83*18 x/75/2210 83*22 x/75/1870 83*18",
+      "require":["0x13214","0x1300d","0x18ad9"]
+    },
+    "hotel-reject": {
+      "base":"timed-p2-sell-equipped",
+      "party":"team7_3",
+      "gold":3200,
+      "second_stage":27,
+      "sample":"town",
+      "keys":"1100 e/75/3600 e/75/2500 r/75/950*2 e/75/1550 d/75/900 e/75/2200 e/75/2200 x/75/1800 x/75/3200",
+      "require":["0x2986f","0x29943","0x16c57"]
+    },
+    "ai-loss-dialogue": {
+      "base":"ai-strike-0",
+      "options":[1,1,1,1],
+      "actors":{"0":{"x":7,"y":14,"hp":600,"maxHp":600},"1":{"x":8,"y":14,"flags":0,"hp":1,"drop":3,"reward":8},"11":{"x":8,"y":13,"icon":9,"spells":2,"ap":1,"move":0}},
+      "keys":"1600 e 800 d 900 e 1200 e 700*16 e/75/1400 400*32",
+      "sample":"actors",
+      "require":["0x1b694","0x1aa1d","0x16c57"]
+    },
+    "ai-showcase": {
+      "base":"ai-strike-0",
+      "options":[0,1,0,1],
+      "actors":{"0":{"hp":4000,"maxHp":4000},"1":{"hp":4000,"maxHp":4000},"2":{"hp":4000,"maxHp":4000},"3":{"hp":4000,"maxHp":4000},"4":{"flags":0,"x":8,"y":14,"spells":2,"icon":9,"move":0,"ap":1,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680},"5":{"flags":0,"x":7,"y":13,"spells":4,"icon":9,"move":0,"ap":1,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680},"11":{"flags":0,"x":7,"y":15,"spells":32,"icon":9,"move":0,"ap":1,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680}},
+      "keys":"1600 e 800 d 900 e 1200 e 530*156",
+      "sample":"actors",
+      "require":["0x2ff01","0x2bb8b","0x2be95","0x2c47e"]
+    },
+    "ai-follow-up": {
+      "base":"ai-strike-0",
+      "options":[1,1,1,1],
+      "actors":{"0":{"hp":4000,"maxHp":4000,"id":6},"1":{"hp":4000,"maxHp":4000},"2":{"hp":4000,"maxHp":4000},"3":{"hp":4000,"maxHp":4000},"4":{"flags":0,"x":8,"y":14,"spells":2,"icon":9,"move":0,"ap":70,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680,"ai":11,"hit":220},"5":{"flags":0,"x":7,"y":13,"spells":2,"icon":9,"move":0,"ap":61,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680,"ai":0,"hit":220},"11":{"flags":0,"x":7,"y":15,"spells":1,"icon":9,"move":0,"ap":200,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680,"ai":0,"hit":220}},
+      "keys":"1600 e 800 d 900 e 1200 e 380*134",
+      "sample":"actors",
+      "require":["0x13e1a","0x13e37","0x14fba"]
+    },
+    "victory-handoff-21": {
+      "base":"victory-21",
+      "keys":"z e x 1800 e*81 3050 x/75/3410 e*15 1500 e/75/1260*158",
+      "sample":"town",
+      "require":["0x244b6","0x245d3","0x11506","0x2968d","0x26336","0x25e2f","0x338bf","0x25e54"],
+      "stop":["0x25e54",3400]
+    },
+    "store-hidden-key": {
+      "base":"intro-13",
+      "gold":125000,
+      "keys":"1100 e/75/4900 g/75/756*10 l/75/854*2 extra_lt_gt/75/811 insert/75/3330 e/75/1825 e/75/2210 e/75/1920 e/75/3230 e/75/2550 x/75/1980 x/75/3330",
+      "sample":"town",
+      "require":["0x264cd","0x26566","0x264bc","0x28c7d"]
+    },
+    "spell-beam": {
+      "base":"magic-10",
+      "actors":{"1":{"spells":1073741824,"icon":19,"xp":0,"ap":130},"7":{"flags":0,"x":7,"y":19,"hp":1500,"maxHp":1500,"drop":255},"9":{"flags":0,"x":7,"y":20,"hp":1400,"maxHp":1400},"11":{"x":7,"y":17,"hp":2300,"maxHp":2300}},
+      "keys":"e*2 l e*3 340*99",
+      "sample":"actors",
+      "require":["0x1d339","0x2ff01","0x1ca89","0x1c81f","0x1aa1d"]
+    },
+    "ai-seven-spells": {
+      "base":"ai-strike-0",
+      "options":[1,1,1,1],
+      "actors":{"0":{"hp":4000,"maxHp":4000},"1":{"hp":4000,"maxHp":4000},"2":{"hp":4000,"maxHp":4000},"3":{"hp":4000,"maxHp":4000},"4":{"flags":0,"x":8,"y":14,"spells":2,"icon":9,"move":0,"ap":1,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680},"5":{"flags":0,"x":7,"y":13,"spells":4,"icon":9,"move":0,"ap":1,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680},"6":{"flags":0,"x":7,"y":15,"spells":8,"icon":9,"move":0,"ap":1,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680},"7":{"flags":0,"x":6,"y":14,"spells":16,"icon":9,"move":0,"ap":1,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680},"8":{"flags":0,"x":9,"y":15,"spells":32,"icon":9,"move":0,"ap":1,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680},"9":{"flags":0,"x":8,"y":17,"spells":128,"icon":9,"move":0,"ap":1,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680},"11":{"flags":0,"x":9,"y":16,"spells":256,"icon":9,"move":0,"ap":1,"hp":1200,"maxHp":1200,"mp":680,"maxMp":680}},
+      "keys":"1600 e 800 d 900 e 1200 e 380*266",
+      "sample":"actors",
+      "require":["0x15311","0x2134b","0x21364","0x2137d","0x21396","0x21449","0x2147b","0x21494"]
+    },
+    "map-cast-11": {
+      "base":"magic-10",
+      "actors":{"1":{"spells":2048,"icon":9,"xp":0}},
+      "keys":"e*2 l e*3 300*75",
+      "sample":"actors",
+      "require":["0x1d479","0x2185f"]
+    },
+    "map-cast-14": {
+      "base":"magic-13",
+      "actors":{"1":{"spells":16384,"icon":9,"xp":0}},
+      "keys":"e*2 l e*3 300*75",
+      "sample":"actors",
+      "require":["0x1d479","0x21b99"]
+    },
+    "map-cast-15": {
+      "base":"magic-13",
+      "actors":{"1":{"spells":32768,"icon":9,"xp":0}},
+      "keys":"e*2 l e*3 300*75",
+      "sample":"actors",
+      "require":["0x1d479","0x2211c"]
+    },
+    "map-cast-19": {
+      "base":"magic-18",
+      "actors":{"1":{"spells":524288,"icon":9,"xp":0}},
+      "keys":"e*2 l e*3 300*75",
+      "sample":"actors",
+      "require":["0x1d479","0x22960"]
+    },
+    "map-cast-25": {
+      "base":"magic-25",
+      "actors":{"0":{"flags":128},"1":{"spells":33554432,"icon":9,"xp":0}},
+      "keys":"e*2 l e*3 300*75",
+      "sample":"actors",
+      "require":["0x1d479","0x22c7f"]
+    },
+    "ai-pursuit": {
+      "base":"ai-strike-0",
+      "actors":{"0":{"kind":4,"hp":600,"maxHp":600},"4":{"x":7,"y":11,"flags":0,"move":3,"ai":9,"arg1":9},"11":{"x":5,"y":14,"move":3,"ai":2,"hit":210,"ap":88,"hp":600,"maxHp":600}},
+      "keys":"1600 e 800 d 900 e 1200 e 390*76",
+      "sample":"actors",
+      "require":["0x13dba","0x13de0","0x14542","0x14584"]
+    },
+    "store-restores": {
+      "base":"timed-p1-buy-equip-yes",
+      "party":"team7_3",
+      "sample":"town",
+      "members":{"0":{"items":{"2":206,"3":207}}},
+      "keys":"1100 e/75/3600 l/75/916 e/75/3000 r/75/820 e/75/1200 e/75/2090 x/75/1210 x/75/1200 x/75/2900",
+      "require":["0x272d0","0x2747b","0x274d1"]
+    },
+    "move-revert": {
+      "base":"timed-loot-story",
+      "actors":{"0":{"icon":28}},
+      "sample":"actors",
+      "keys":"1550 z/75/850 e/75/1120 l/75/920 e/75/1520 x/75/2210 x/75/1870",
+      "require":["0x18902","0x18a95","0x18ad9"]
+    },
+    "loot-bounty": {
+      "base":"timed-loot-story",
+      "actors":{"11":{"drop":1,"reward":1985}},
+      "gold":245,
+      "keys":"1100 z/75/788 e/75/787 e/75/788 e/75/837 e/75/6807 e/75/4055",
+      "sample":"loot",
+      "require":["0x1aa1d","0x1ab95","0x1ac03"]
+    },
+    "spell-dark": {
+      "base":"magic-35",
+      "actors":{"1":{"icon":9,"xp":0},"11":{"x":7,"y":17,"hp":2000,"maxHp":2000}},
+      "keys":"e*2 l e*3 300*108",
+      "sample":"actors",
+      "require":["0x2d80d","0x2daef","0x2de91"]
+    },
+    "ai-quick-shake": {
+      "base":"ai-0-0",
+      "options":[1,1,1,1],
+      "actors":{"0":{"hp":600,"maxHp":600},"1":{"hp":600,"maxHp":600},"2":{"hp":600,"maxHp":600},"3":{"hp":600,"maxHp":600},"11":{"spells":64,"icon":9}},
+      "keys":"1600 e 800 d 900 e 1200 e 430*79",
+      "sample":"actors",
+      "require":["0x213f8","0x1c75e"]
+    },
+    "intro-scroll-24": {
+      "base":"deploy-24",
+      "keys":"e 4500 x 3300 l/75/835 u/75/820 d/75/825 r/75/850 e*15 1500 e/75/3270*50",
+      "sample":"town",
+      "require":["0x3396a","0x33a59","0x33aa9","0x2b0fc","0x2b146"],
+      "stop":["0x33aa9",2800]
+    },
+    "idle-title-intro": {
+      "base":"overview",
+      "menu":"intro",
+      "keys":"d d u d d u x s/80/5200 100*24",
+      "require":["0x1fae2","0x1fb3e","0x1fb61","0x1fb84","0x1fba9","0x1fc4c","0x1fe8c","0x1fea8","0x1febe","0x10010","0x1fecd"]
+    },
+    "inventory-navigate": {
+      "base":"timed-use-08",
+      "actors":{"0":{"items":{"3":200,"4":205,"5":206,"6":211,"7":213}}},
+      "keys":"1100 z/75/1094 e/75/1093 e/75/869 e/75/820 e/75/2070 u/75/900 d/75/950 r/75/910 l/75/900 d/75/880 u/75/810 r/75/915 r/75/935 x/75/2500",
+      "sample":"growth",
+      "require":["0x1b9de","0x1ba68","0x1bae4","0x1bb20"]
+    },
+    "ai-duel-venom": {
+      "base":"ai-strike-0",
+      "options":[0,1,0,1],
+      "actors":{"0":{"hp":3000,"maxHp":3000,"icon":8,"level":40,"hit":255,"items":{"0":"+14"}},"4":{"flags":0,"x":7,"y":13,"move":0,"hp":600,"maxHp":600,"ap":85,"hit":210,"icon":8,"items":{"0":"+14"}},"5":{"flags":0,"x":6,"y":14,"move":0,"hp":600,"maxHp":600,"ap":85,"hit":210,"icon":8,"items":{"0":"+14"}},"6":{"flags":0,"x":7,"y":15,"move":0,"hp":600,"maxHp":600,"ap":85,"hit":210,"icon":8,"items":{"0":"+14"}},"11":{"icon":8,"hit":240,"ap":33,"items":{"0":"+14"}}},
+      "keys":"1600 e 800 d 900 e 1200 e 550*133",
+      "sample":"actors",
+      "require":["0x2ebe1","0x2f0ec","0x2f12a"]
+    },
+    "ai-duel-repeat": {
+      "base":"ai-strike-0",
+      "options":[0,1,0,1],
+      "actors":{"0":{"hp":3000,"maxHp":3000,"icon":8,"level":40,"hit":255,"items":{"0":"+71"}},"4":{"flags":0,"x":7,"y":13,"move":0,"hp":600,"maxHp":600,"ap":85,"hit":210,"icon":8,"items":{"0":"+14"}},"5":{"flags":0,"x":6,"y":14,"move":0,"hp":600,"maxHp":600,"ap":85,"hit":210,"icon":8,"items":{"0":"+14"}},"11":{"icon":8,"hit":240,"ap":33,"items":{"0":"+71"}}},
+      "keys":"1600 e 800 d 900 e 1200 e 550*133",
+      "sample":"actors",
+      "require":["0x2ebe1","0x2f3b7","0x2f445","0x2f4b8"]
+    },
+    "intro-final-29": {
+      "base":"deploy-29",
+      "keys":"e 4500 x 3500 e*19 1500 e*170",
+      "sample":"town",
+      "require":["0x33e3c","0x33ea9","0x33f78","0x33f73"],
+      "stop":["0x33f73",3600]
+    },
+    "victory-dark-23": {
+      "base":"victory-23",
+      "keys":"z e x 1800 e*142",
+      "sample":"town",
+      "require":["0x24c1e","0x24d13","0x24d21"],
+      "stop":["0x24d21",1800]
+    },
+    "intro-waves-22": {
+      "base":"intro-22",
+      "keys":"e 4500 x 3300 e*172",
+      "sample":"town",
+      "require":["0x336a0","0x33805","0x338ba","0x338bf"],
+      "stop":["0x338bf",2600]
+    },
+    "victory-key-20": {
+      "base":"victory-20",
+      "actors":{"0":{"items":{"0":209}},"1":{"items":{"3":210}},"2":{"items":{"2":211}},"3":{"items":{"5":212}},"4":{"items":{"3":213}},"5":{"items":{"4":214}}},
+      "keys":"z e x 1800 e*192",
+      "sample":"town",
+      "require":["0x240fa","0x242c9","0x24336","0x24324","0x24335"],
+      "stop":["0x24335",1650]
+    },
+    "spell-navigate": {
+      "base":"magic-17",
+      "actors":{"1":{"spells":133119}},
+      "keys":"e*2 l e/75/2610 u/75/995 d/75/995 l/75/995 d/75/995 r/75/995 r/75/995 r/75/995 l/75/995 u/75/995 x/75/2700",
+      "sample":"growth",
+      "require":["0x1d51d","0x1d59f","0x1d5ec","0x1d61d","0x1d651","0x1d676"]
+    },
+    "ai-poison": {
+      "base":"ai-strike-0",
+      "options":[1,1,1,1],
+      "keys":"1600 e 800 d 900 e 1200 e 380*90",
+      "sample":"actors",
+      "actors":{"0":{"hp":600,"maxHp":600,"hit":240,"level":40,"items":{"0":"+14"}},"4":{"flags":0,"x":7,"y":13,"items":{"0":"+14"},"hp":200,"maxHp":200,"move":0,"ap":56,"hit":175},"5":{"flags":0,"x":6,"y":14,"items":{"0":"+14"},"hp":200,"maxHp":200,"move":0,"ap":56,"hit":175},"6":{"flags":0,"x":7,"y":15,"items":{"0":"+43"},"hp":200,"maxHp":200,"move":0,"ap":56,"hit":175},"11":{"items":{"0":"+14"},"ap":125,"hit":265}},
+      "require":["0x1ecc7","0x1ee32","0x1ee1c","0x1ee5d"]
+    },
+    "ai-zero-spell": {
+      "base":"ai-strike-0",
+      "options":[1,1,1,1],
+      "keys":"1600 e 800 d 900 e 1200 e 380*62",
+      "sample":"actors",
+      "actors":{"0":{"hp":600,"maxHp":600},"1":{"hp":600,"maxHp":600},"2":{"hp":600,"maxHp":600},"11":{"spells":1,"ap":1,"move":0,"x":9,"y":14,"icon":9}},
+      "require":["0x15311","0x21206","0x21227"]
+    },
+    "spell-learn": {
+      "base":"magic-17",
+      "actors":{"1":{"level":8,"icon":9,"xp":99}},
+      "keys":"e*2 l e*3 5100 e/75/1150*12",
+      "sample":"growth",
+      "require":["0x1e292","0x1e529","0x1d79c","0x1e517"],
+      "stop":["0x1e517",2140]
+    },
+    "spell-cap": {
+      "base":"magic-17",
+      "actors":{"1":{"level":98,"icon":30,"xp":99}},
+      "keys":"e*2 l e*3 5100 e/75/1150*12",
+      "sample":"growth",
+      "require":["0x1e292","0x1e529","0x1e403","0x1e517"],
+      "stop":["0x1e517",2140]
+    },
+    "store-empty": {
+      "base":"timed-p1-buy-equip-yes",
+      "party":"team7_3",
+      "sample":"town",
+      "members":{"0":{"items":{"0":null,"1":null,"2":null,"3":null,"4":null,"5":null,"6":null,"7":null}},"1":{"items":{"7":200}}},
+      "keys":"1100 e/75/3600 l/75/916 e/75/3000 r/75/820 e/75/1200 e/75/2090 e/75/1650 r/75/820 e/75/1200 d/75/815*3 r/75/818 l/75/810 u/75/830*3 x/75/1200 x/75/1800 r/75/830*2 e/75/1950 e/75/1500 e/75/2180 e/75/1600 e/75/1230 r/75/820 e/75/1250 d/75/810*3 r/75/820 e/75/2100 e/75/1600 e/75/1900 e/75/1700 x/75/2050 x/75/2900",
+      "require":["0x28d0d","0x27674","0x27816","0x28f65","0x291e7","0x28f9e","0x29215"]
+    },
+    "store-no-recipient": {
+      "base":"timed-p1-buy-equip-yes",
+      "party":"team0_1",
+      "sample":"town",
+      "members":{"0":{"job":25},"1":{"job":25},"2":{"job":25},"3":{"job":25}},
+      "keys":"1100 e/75/3600 l/75/916 e/75/3000 e/75/1750 e/75/3240 e/75/1950 x/75/1770 x/75/2650",
+      "require":["0x287ce","0x2881e"]
+    },
+    "hotel-quit": {
+      "base":"timed-p2-sell-equipped",
+      "keys":"1100 e/75/3600 e/75/2600 l/75/880 e/75/2250 r/75/760 e/75/2380 e/75/2350 e/75/9700",
+      "exit":true,
+      "require":["0x2942e","0x294d2","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "store-limit": {
+      "base":"timed-p1-buy-equip-yes",
+      "party":"team7_3",
+      "sample":"town",
+      "keys":"1100 e/75/3600 l/75/916 e/75/3000 e/75/1700 r/75/800 e/75/1600 e/75/2000 e/75/1550 l/75/840 e/75/1610 e/75/1780 d/75/830*4 u/75/830*4 e/75/2600 e/75/1800 x/75/1900 x/75/2900",
+      "require":["0x2872b","0x2894e","0x27f4a","0x28046","0x289e8"]
+    },
+    "temple-scroll": {
+      "base":"timed-p1-buy-equip-yes",
+      "party":"team7_3",
+      "sample":"town",
+      "members":{"0":{"level":20},"1":{"level":21},"2":{"level":22},"3":{"level":23},"4":{"flags":1,"hp":0},"5":{"flags":1,"hp":0},"6":{"flags":1,"hp":0},"7":{"flags":1,"hp":0},"8":{"flags":1,"hp":0}},
+      "keys":"1100 e/75/3600 l/75/904*4 e/75/2850 r/75/830*2 e/75/1920 d/75/810*4 u/75/810*4 x/75/1620 r/75/920 e/75/1820 d/75/810*4 u/75/810*4 x/75/1720 x/75/3600",
+      "require":["0x2a29d","0x2a857","0x2a3a1","0x2a95f"]
+    },
+    "loot-hidden": {
+      "base":"schedule-06",
+      "actors":{"0":{"x":21,"y":17,"flags":0,"items":{"7":null}}},
+      "cursor":[20,17],
+      "focus":[11,4],
+      "keys":"1350 z/75/1190 e/75/1050 e/75/1050 d/75/870 e/75/1970 e/75/1850 e/75/3260",
+      "sample":"loot",
+      "require":["0x190ac","0x1920d","0x1922f","0x16c57"]
+    },
+    "loot-empty-last": {
+      "base":"timed-loot-chest-swap",
+      "gold":750,
+      "camera":[0,9],
+      "cursor":[4,13],
+      "focus":[4,4],
+      "actors":{"0":{"x":3,"y":12},"1":{"x":0,"y":10}},
+      "chest_funds":{"2":0},
+      "keys":"1350 z/75/1190 e/75/1050 e/75/1050 d/75/870 e/75/1970 e/75/1850 e/75/3260 z/75/1190 e/75/1050 e/75/1050 d/75/870 e/75/1970 e/75/1850 e/75/3260",
+      "sample":"loot",
+      "require":["0x19432","0x19477","0x194e3","0x194f7","0x1945a","0x19484"]
+    },
+    "loot-empty-first": {
+      "base":"timed-loot-chest-swap",
+      "gold":750,
+      "camera":[0,9],
+      "cursor":[4,13],
+      "focus":[4,4],
+      "actors":{"0":{"x":3,"y":12},"1":{"x":0,"y":10}},
+      "chest_funds":{"1":0},
+      "keys":"1350 z/75/1190 e/75/1050 e/75/1050 d/75/870 e/75/1970 e/75/1850 e/75/3260 z/75/1190 e/75/1050 e/75/1050 d/75/870 e/75/1970 e/75/1850 e/75/3260",
+      "sample":"loot",
+      "require":["0x19432","0x19477","0x194e3","0x194f7","0x1943d","0x194a1"]
+    },
+    "victory-loss-01": {
+      "base":"victory-01",
+      "actors":{"7":{"flags":1,"hp":0},"21":{"flags":1,"hp":0},"22":{"flags":1,"hp":0},"23":{"flags":1,"hp":0},"24":{"flags":1,"hp":0},"25":{"flags":1,"hp":0},"26":{"flags":1,"hp":0}},
+      "keys":"z e x 1800 e*128",
+      "sample":"town",
+      "require":["0x22f68","0x22fa9","0x230f1"],
+      "stop":["0x230f1",1600],
+      "reinforcements":["m1.16","m1.17","m1.18","m1.19","m1.20","m1.21"]
+    },
+    "victory-no-key-26": {
+      "base":"victory-26",
+      "actors":{"0":{"items":{"0":null}}},
+      "members":{"0":{"items":{"0":null},"hp":1}},
+      "keys":"z e x 1800 e*220 2250*380",
+      "sample":"town",
+      "require":["0x2536c","0x2545d","0x31529","0x25462"],
+      "stop":["0x25462",420]
+    },
+    "victory-flash-28": {
+      "base":"clear-28",
+      "keys":"1200 z 740 e 990 x 1500 e*186",
+      "sample":"town",
+      "require":["0x2548c","0x25561","0x256d7","0x25756"],
+      "stop":["0x25756",2400]
+    },
+    "items-miss": {
+      "base":"timed-use-21", "sample":"actors", "actors":{"0":{"items":{"2":11}},"1":{"mp":0,"maxMp":0,"spells":0,"items":{"2":206}}},
+      "keys":"1100 z/75/1094 e/75/1093 e/75/869 e/75/820 e/75/1700 u/75/2700 e/75/805 e/75/5100 z/75/1100 e/75/980*4 u/75/840 e/75/900 e/75/4500",
+      "require":["0x20fdb","0x20e38","0x1c75e"]
+    },
+    "system-reload": {
+      "base":"overview", "sample":"actors",
+      "keys":"1600 e 750 e 800 d e 1200 x 1100 r 700 e 750 e 800 r e 1200 e 5200",
+      "require":["0x1a299","0x1a1e8","0x1a251","0x10010"]
+    },
+    "field-exit": {
+      "base":"overview", "keys":"1600 e 750 e 800 d e 1200 e/80/9000", "exit":true,
+      "require":["0x1a299","0x1a2dc","0x25e97","0x25eb6","0x16f0a"]
+    },
+    "hotel-load": {
+      "base":"timed-p2-sell-equipped", "party":"team7_3", "gold":3200, "sample":"town",
+      "keys":"1100 e/75/3600 e/75/2500 e/75/1600 d/75/840*4 u/75/840*4 x/75/1550 r/75/950*2 e/75/1550 d/75/900 e/75/1650 u/75/900 e/75/2200 e/75/2200 x/75/3200",
+      "require":["0x2986f","0x27816","0x278e7"]
+    },
+    "items-boost": {
+      "base":"timed-use-08", "actors":{"0":{"items":{"2":210}},"1":{"spells":0,"items":{"2":213}},"2":{"items":{"2":214}}}, "sample":"actors",
+      "keys":"1100 z/75/1094 e/75/1093 e/75/869 e/75/820 e/75/780 u/75/804 e/75/805 e/75/4500 z/75/1100 e/75/980*4 u/75/840 e/75/900 e/75/4500 z/75/1100 e/75/980*4 u/75/840 e/75/900 e/75/4500",
+      "require":["0x20e65","0x20ea8","0x20ec6"]
+    },
+    "items-hostile": {
+      "base":"timed-use-21", "actors":{"1":{"spells":0,"items":{"2":212}},"2":{"items":{"2":57}},"4":{"x":8,"y":14,"spells":1}}, "sample":"actors",
+      "keys":"1100 z/75/1094 e/75/1093 e/75/869 r/75/800 e/75/820 e/75/780 u/75/804 e/75/805 e/75/4500 z/75/1100 e/75/980*2 r/75/800 e/75/980*2 u/75/840 e/75/900 e/75/4500 z/75/1100 e/75/980*2 r/75/800 e/75/980*2 u/75/840 e/75/900 e/75/4500",
+      "require":["0x2100b","0x20e87","0x21015","0x22d1b"]
+    },
+    "items-teleport": {
+      "base":"timed-use-23", "sample":"actors",
+      "keys":"1100 z/75/1094 e/75/1093 e/75/869 e/75/820 e/75/780 u/75/804 e/75/805 e/75/900 u/75/820 e/75/5600",
+      "require":["0x2103e","0x2218a","0x22253"]
+    },
+    "items-power": {
+      "base":"timed-use-08", "actors":{"1":{"spells":0,"items":{"2":199}},"2":{"items":{"2":200}}}, "sample":"actors",
+      "keys":"1100 z/75/1094 e/75/1093 e/75/869 e/75/820 e/75/780 u/75/804 e/75/805 e/75/4500 z/75/1100 e/75/980*4 u/75/840 e/75/900 e/75/4500 z/75/1100 e/75/980*4 u/75/840 e/75/900 e/75/4500",
+      "require":["0x20d57","0x20d84","0x20d9e","0x21082"]
+    },
+    "items-capacity": {
+      "base":"timed-use-19", "actors":{"1":{"spells":0,"items":{"2":95}},"2":{"items":{"2":94}}}, "sample":"actors",
+      "keys":"1100 z/75/1094 e/75/1093 e/75/869 e/75/820 e/75/780 u/75/804 e/75/805 e/75/4500 z/75/1100 e/75/980*4 u/75/840 e/75/900 e/75/4500 z/75/1100 e/75/980*4 u/75/840 e/75/900 e/75/4500",
+      "require":["0x20f4b","0x20ef2","0x20ed5","0x21082"]
+    },
+    "items-recovery": {
+      "base":"timed-use-08", "actors":{"0":{"items":{"2":196},"poison":3,"hp":22},"1":{"spells":0,"items":{"2":206},"mp":1},"2":{"items":{"2":197}}}, "sample":"actors",
+      "keys":"1100 z/75/1094 e/75/1093 e/75/869 e/75/820 e/75/780 u/75/804 e/75/805 e/75/4500 z/75/1100 e/75/980*4 u/75/840 e/75/900 e/75/4500 z/75/1100 e/75/980*4 u/75/840 e/75/900 e/75/4500",
+      "require":["0x20d0e","0x20d44","0x20df7","0x1c9dd"]
+    },
+    "ai-status-expire": {
+      "base":"ai-strike-0", "actors":{"0":{"poison":1,"atkUp":1,"defUp":1,"hitUp":1,"lock":1},"11":{"poison":1,"ai":8}},
+      "keys":"1600 e 800 d 900 e 1200 e 400*65", "sample":"actors",
+      "require":["0x1a866"]
+    },
+    "derived-full-24": {
+      "base":"magic-24", "options":[0,1,0,1], "actors":{"1":{"icon":18}},
+      "keys":"e*2 l e*3 450*48", "sample":"actors",
+      "require":["0x2cf30","0x2f4d4"]
+    },
+    "ai-magic-group": {
+      "base":"ai-0-0", "options":[0,1,0,1],
+      "actors":{"0":{"hp":500,"maxHp":500},"1":{"hp":500,"maxHp":500},"2":{"hp":500,"maxHp":500},"3":{"hp":500,"maxHp":500},"11":{"icon":9,"spells":64}},
+      "keys":"1600 e 800 d 900 e 1200 e 480*72", "sample":"actors",
+      "require":["0x2ff01","0x31266","0x1c75e"]
+    },
+    "ai-magic-shake": {
+      "base":"ai-0-0", "options":[0,1,0,1],
+      "actors":{"0":{"hp":700,"maxHp":700},"1":{"hp":700,"maxHp":700},"2":{"hp":700,"maxHp":700},"3":{"hp":700,"maxHp":700},"11":{"icon":9,"spells":128}},
+      "keys":"1600 e 800 d 900 e 1200 e 480*72", "sample":"actors",
+      "require":["0x2ff01","0x31266","0x1c75e"]
+    },
+    "ai-duel-slide": {
+      "base":"ai-strike-0", "options":[0,1,0,1],
+      "actors":{"0":{"hp":500,"maxHp":500,"icon":8},"11":{"icon":8}},
+      "keys":"1600 e 800 d 900 e 1200 e 400*64", "sample":"actors",
+      "require":["0x2ebe1","0x2f4d4","0x2f631"]
+    },
+    "ai-heal-item": {
+      "base":"ai-strike-0", "actors":{"11":{"x":11,"y":13,"hp":230,"items":{"0":193}}},
+      "keys":"1600 e 800 d 900 e 1200 e 320*52", "sample":"actors",
+      "require":["0x15055","0x20c6f","0x1c916"]
+    },
+    "ai-ray": {
+      "base":"ai-strike-0", "actors":{"0":{"hp":500,"maxHp":500},"11":{"x":11,"y":14,"icon":9,"items":{"0":79}}},
+      "keys":"1600 e 800 d 900 e 1200 e 320*64", "sample":"actors",
+      "require":["0x15055","0x2dfc8","0x20c6f","0x1cd17"]
+    },
+    "system-options": {
+      "base":"overview", "keys":"1600 e 650 r e 600 e 900 l e 650 r e 650 d e 650 u e 1300 x x 800",
+      "sample":"options", "require":["0x1728c","0x173a5","0x173ba"]
+    }
+  },
+  "fdps": {
+    "disc-empty-1": {
+      "base":"timed-field-ai-short-physical",
+      "swap_disc":true,
+      "empty_disc":true,
+      "sample":"chest",
+      "keys":"1700 e/100/1560 22900 r/75/1230 l/75/1800",
+      "require":["0x30d5d","0x30de9","0x30dfd","0x30e65","0x30e6c"]
+    },
+    "ending-return": {
+      "base":"stage26-bad-ending",
+      "keys":"e*4 6500 e/75/695*975",
+      "require":["0x3b97c","0x1c263","0x3b981","0x31231","0x293f3"],
+      "stop":["0x3b981",6200],
+      "exit":true
+    },
+    "first-tavern": {
+      "base":"new-game",
+      "cycles":10000,
+      "menu":"first-manual",
+      "keys":"1500 r/75/3600 e/75/8900 r/75/900 e/75/5100 r/75/900 e/75/3900",
+      "require":["0x293a1","0x31210","0x35e32","0x241e0","0x248ef","0x242ce","0x24405"]
+    },
+    "rest-channels": {
+      "base":"timed-field-ai-short-physical",
+      "cycles":144000,
+      "reinforcements":["u1715","u1715","u1715","u1715","u1715","u1715","u1715","u1715","u1715","u1715","u1715","u1715","u1715","u1715","u1715","u1715"],
+      "actors":{
+        "4":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"0":null,"1":null,"2":null},"spells":0,"x":11,"y":10,"ai":3,"arg1":0},
+        "5":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":5,"target":15},
+        "6":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":7,"arg1":14,"arg2":9},
+        "7":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11},
+        "8":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":5,"target":1},
+        "9":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":8,"y":11},
+        "10":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":9,"y":11},
+        "11":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":10,"y":11},
+        "12":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":11,"y":11},
+        "13":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":12,"y":11},
+        "14":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":13,"y":11},
+        "15":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":14,"y":11},
+        "16":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":15,"y":11},
+        "17":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":8,"y":12},
+        "18":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":9,"y":12},
+        "19":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":10,"y":12},
+        "20":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":11,"y":12},
+        "21":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":12,"y":12},
+        "22":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":13,"y":12},
+        "23":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":14,"y":12},
+        "24":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11,"x":15,"y":12}
+      },
+      "sample":"battle",
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 10*970",
+      "require":["0x30a37","0x30a64","0x30a6b"]
+    },
+    "ring-edge": {
+      "base":"attack",
+      "camera":[0,0],
+      "actors":{"0":{"x":15}},
+      "sample":"chest",
+      "keys":"1 e/75/840 80*16 x/75/680 80*17 r/75/520 80*18 l/75/520 80*18",
+      "require":["0x14b3c","0x159ba","0x159cd","0x159e3"],
+      "first_input":true
+    },
+    "opening-key-exit": {
+      "base":"new-game",
+      "menu":"hold-escape",
+      "keys":"1000 u 1000 e/80/8000",
+      "exit":true,
+      "require":["0x30f5f","0x30f64","0x2a8f7","0x29440","0x293bd","0x293ea","0x293f3"]
+    },
+    "tavern-muted": {
+      "base":"timed-village-shop-equip",
+      "options":[1,1,0,1],
+      "sample":"roster",
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3600 e/75/8900 r/75/900 e/75/5100 r/75/900 e/75/2000 x/75/5700 r/75/900 e/75/5100 e/75/1200 x/75/5700 e/75/5100 r/75/900 e/75/8500",
+      "require":["0x30c05","0x35e32","0x241e0","0x35e55","0x35e78"]
+    },
+    "boost-edge": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{
+        "4":{"flags":0,"x":8,"y":11,"ai":2,"move":0,"spells":1048576,"mp":200,"maxMp":200,"ap":5,"items":{"2":null},"side":0},
+        "5":{"flags":0,"x":4,"y":10,"ai":8,"move":0,"spells":0,"items":{"2":null},"silence":0,"side":0},
+        "6":{"flags":0,"x":10,"y":10,"ai":8,"move":0,"spells":0,"items":{"2":null},"silence":0,"side":0},
+        "7":{"flags":0,"x":7,"y":7,"ai":8,"move":0,"spells":0,"items":{"2":null},"silence":0,"side":0},
+        "8":{"flags":0,"x":7,"y":13,"ai":8,"move":0,"spells":0,"items":{"2":null},"silence":0,"side":0}
+      },
+      "sample":"battle",
+      "keys":"2501 e/75/1177 d/75/1161 e/75/1493 e/75/500 69*525",
+      "require":["0x1fc6f","0x1fc8c","0x1fcab"]
+    },
+    "cure-edge": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{
+        "4":{"flags":0,"x":8,"y":11,"ai":2,"move":0,"spells":16777216,"mp":200,"maxMp":200,"ap":5,"items":{"2":null},"side":0},
+        "5":{"flags":0,"x":5,"y":10,"ai":8,"move":0,"spells":0,"items":{"2":null},"silence":4,"side":0},
+        "6":{"flags":0,"x":9,"y":10,"ai":8,"move":0,"spells":0,"items":{"2":null},"silence":4,"side":0},
+        "7":{"flags":0,"x":7,"y":8,"ai":8,"move":0,"spells":0,"items":{"2":null},"silence":4,"side":0},
+        "8":{"flags":0,"x":7,"y":12,"ai":8,"move":0,"spells":0,"items":{"2":null},"silence":4,"side":0}
+      },
+      "sample":"battle",
+      "keys":"2450 e/75/1201 d/75/1173 e/75/1480 e/75/500 70*520",
+      "require":["0x1f840","0x1f85d","0x1f87c"]
+    },
+    "quake-miss": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{
+        "0":{"hp":2400,"maxHp":2400},
+        "1":{"flags":0,"x":3,"y":14,"hp":800,"maxHp":800,"job":22},
+        "2":{"flags":0,"x":11,"y":6,"hp":800,"maxHp":800,"job":23},
+        "3":{"flags":0,"x":12,"y":13,"hp":900,"maxHp":900,"job":24},
+        "4":{"flags":0,"x":11,"y":14,"ai":2,"move":0,"spells":2048,"mp":200,"maxMp":200,"ap":5,"items":{"2":null}}
+      },
+      "sample":"battle",
+      "keys":"2511 e/75/1201 d/75/1173 e/75/1494 e/75/500 70*451",
+      "require":["0x1f700","0x1f71d","0x1f73c"]
+    },
+    "rest-above": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{
+        "0":{"hp":2500,"maxHp":2500,"items":{"0":"+74"},"hit":240},
+        "1":{"flags":0,"x":6,"y":1,"hp":50,"maxHp":200},
+        "4":{"flags":0,"x":11,"y":10,"items":{"0":"+74"},"ai":2,"move":0,"hp":1700,"maxHp":1700,"hit":230,"ap":140}
+      },
+      "sample":"battle",
+      "keys":"2450 e/75/1201 d/75/1173 e/75/1480 e/75/500 65*485",
+      "require":["0x1ee98","0x1e4e8"]
+    },
+    "title-load-cancel": {
+      "base":"timed-village-shop-equip",
+      "disc":1,
+      "keys":"2450 u/75/5471 x/75/5400 d/75/910 u/75/880",
+      "require":["0x2470c","0x2a8b5"]
+    },
+    "cursor-outside": {
+      "base":"attack",
+      "camera":[0,0],
+      "sample":"chest",
+      "keys":"850 80*20 e/75/840 80*16 x/75/680 80*17 r/75/520 80*18 l/75/520 80*18",
+      "require":["0x2cc46","0x15470"]
+    },
+    "tavern-chapter": {
+      "base":"timed-village-shop-equip",
+      "disc":1,
+      "sample":"members",
+      "tavern_load":[16,"team16_25"],
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3600 e/75/8420 80*6 r/75/900*2 e/75/4460 80*8 e/75/8500 100*19",
+      "require":["0x35e78","0x3144d","0x31458","0x31463"]
+    },
+    "tavern-member": {
+      "base":"timed-village-shop-equip",
+      "disc":1,
+      "sample":"members",
+      "party":"team5_8",
+      "tavern_load":[1,"team1_39"],
+      "keys":"2450 u/75/5471 e/75/8200 t/75/990*3 r/75/3600 e/75/8420 80*6 r/75/900*2 e/75/4460 80*8 e/75/8500",
+      "require":["0x35e78","0x31bfe"]
+    },
+    "target-cycle": {
+      "base":"attack",
+      "actors":{"4":{"x":17,"y":16,"flags":0}},
+      "sample":"chest",
+      "keys":"850 80*20 e/75/460 60*12 e/75/400 60*18 e/75/460 60*21 z/95/410 65*17 z/95/430 65*17 x/75/580 65*14 x/75/500 65*17 x/75/460 65*17 r/75/490 65*15 l/75/430 65*15",
+      "require":["0x2b82d","0x2b822","0x15f72"]
+    },
+    "cycle-spent": {
+      "base":"attack",
+      "actors":{"0":{"flags":128},"2":{"flags":128}},
+      "sample":"chest",
+      "keys":"850 80*20 z/75/540 60*15 r/75/540 60*15 l/75/530 60*15",
+      "require":["0x2bc67"]
+    },
+    "defeat-continue": {
+      "base":"attack",
+      "actors":{"3":{"drop":5,"reward":255}},
+      "options":[0,1,1,1],
+      "keys":"2450 e/75/1250 e/75/1350 e/75/1350 e/75/22500 e/75/22000 x/75/6200 d/75/920 d/75/920 e/75/7250 60*16",
+      "require":["0x1dd0d","0x29393"]
+    },
+    "miles-absent-exit": {
+      "base":"new-game",
+      "menu":"idle",
+      "keys":"1000 u 1000 e/80/8000",
+      "exit":true,
+      "ail_log":true,
+      "miles":"absent",
+      "require":["0x470de","0x2a8f7","0x29440","0x293bd","0x293ea","0x293f3"]
+    },
+    "miles-unknown-exit": {
+      "base":"new-game",
+      "menu":"idle",
+      "keys":"1000 u 1000 e/80/8000",
+      "exit":true,
+      "ail_log":true,
+      "miles":"unknown",
+      "require":["0x3d19f","0x3d1f0","0x2a8f7","0x29440","0x293bd","0x293ea","0x293f3"]
+    },
+    "miles-pro-exit": {
+      "base":"new-game",
+      "menu":"idle",
+      "keys":"1000 u 1000 e/80/8000",
+      "exit":true,
+      "ail_log":true,
+      "miles":"pro",
+      "require":["0x46883","0x49705","0x2a8f7","0x29440","0x293bd","0x293ea","0x293f3"]
+    },
+    "miles-rap-exit": {
+      "base":"new-game",
+      "menu":"idle",
+      "keys":"1000 u 1000 e/80/8000",
+      "exit":true,
+      "ail_log":true,
+      "miles":"rap",
+      "require":["0x46bd5","0x49a75","0x2a8f7","0x29440","0x293bd","0x293ea","0x293f3"]
+    },
+    "miles-jammer-exit": {
+      "base":"new-game",
+      "menu":"idle",
+      "keys":"1000 u 1000 e/80/8000",
+      "exit":true,
+      "ail_log":true,
+      "miles":"jammer",
+      "require":["0x459d4","0x2a8f7","0x29440","0x293bd","0x293ea","0x293f3"]
+    },
+    "miles-gus-exit": {
+      "base":"new-game",
+      "menu":"idle",
+      "keys":"1000 u 1000 e/80/8000",
+      "exit":true,
+      "ail_log":true,
+      "miles":"gus",
+      "require":["0x45288","0x498bf","0x2a8f7","0x29440","0x293bd","0x293ea","0x293f3"]
+    },
+    "dos-silent-exit": {
+      "base":"timed-field-settings",
+      "keys":"2805 e/75/1700 e/75/1600 d/75/800 e/75/1940 r/75/920 e/75/3500 d/75/780 e/75/2100 e/75/7000",
+      "exit":true,
+      "ail_log":true,
+      "fd2_mdi":true,
+      "sound_card":"absent",
+      "guest_time":"leap-day",
+      "require":["0x142ee","0x4706a","0x49f0a","0x521f9","0x14fce","0x15014","0x29440"]
+    },
+    "dos-port-exit": {
+      "base":"timed-field-settings",
+      "keys":"2805 e/75/1700 e/75/1600 d/75/800 e/75/940 50*20 r/75/920 e/75/3500 d/75/780 e/75/1100 50*20 e/75/7000",
+      "exit":true,
+      "ail_log":true,
+      "fd2_mdi":true,
+      "sound_card":"relocated",
+      "guest_time":"year-end",
+      "require":["0x459a8","0x46b27","0x499c7","0x527e7","0x14fce","0x15014","0x29440"]
+    },
+    "dos-april-exit": {
+      "base":"timed-field-settings",
+      "keys":"3190 e/175/1900 e/75/1600 d/75/800 e/75/1940 r/75/920 e/75/3500 d/75/780 e/75/2100 e/75/7000",
+      "exit":true,
+      "ail_log":true,
+      "fd2_mdi":true,
+      "guest_time":"southern-end",
+      "require":["0x5260b","0x51f07","0x14fce","0x15014","0x29440"]
+    },
+    "dos-october-exit": {
+      "base":"timed-field-settings",
+      "keys":"3190 e/175/1900 e/75/1600 d/75/800 e/75/1940 r/75/920 e/75/3500 d/75/780 e/75/2100 e/75/7000",
+      "exit":true,
+      "ail_log":true,
+      "fd2_mdi":true,
+      "guest_time":"southern-start",
+      "require":["0x52743","0x51f07","0x14fce","0x15014","0x29440"]
+    },
+    "objective-no-item": {
+      "base":"objective-17",
+      "actors":{"0":{"items":{"7":null}}},
+      "sample":"roster",
+      "keys":"2200 e 900 e 1200 e 1300 e 7200 enter*31 5800",
+      "require":["0x3adca","0x3ae53","0x3ae58","0x3ae60"]
+    },
+    "church-inspect": {
+      "base":"timed-village-shop-equip",
+      "sample":"roster",
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3900*2 e/75/8900 r/75/980*3 e/75/1520 e/75/1400 e/75/1830 280*4 x/75/1500 x/75/2020 x/75/7800 160*3",
+      "require":["0x35c2c","0x33f80"]
+    },
+    "spell-self-back": {
+      "base":"timed-field-ai-short-physical",
+      "sample":"chest",
+      "keys":"850 75*20 e/95/1120 60*18 e/115/1220 60*18 l/90/580 60*12 e/100/2000 65*20 e/105/1860 65*20 l/95/720 60*20 e/110/2350 65*20 x/80/1610 65*20 x/80/900 60*20 x/80/1300 65*20 r/75/580 60*12 l/75/620 65*12 200*5",
+      "require":["0x27fdf"],
+      "camera":[5,12],
+      "cursor":[11,17],
+      "focus":[6,5],
+      "actors":{
+        "0":{"x":12,"y":17},
+        "1":{"x":11,"y":17,"flags":0,"spells":2097152,"mp":600,"maxMp":600},
+        "4":{"x":3,"y":3,"ai":8}
+      }
+    },
+    "spell-empty-area": {
+      "base":"timed-field-ai-short-physical",
+      "sample":"chest",
+      "actors":{"0":{"spells":1024,"mp":600,"maxMp":600},"4":{"x":3,"y":3,"ai":8}},
+      "camera":[5,12],
+      "cursor":[11,17],
+      "focus":[6,5],
+      "keys":"1030 60*12 e/75/1190 60*10 e/75/1330 60*10 l/75/360 60*7 e/75/1200 60*19 e/75/1320 65*20 60*10 e/75/1030 60*20 x/75/2060 65*20 x/75/1700 65*20 x/75/1100 60*20 x/75/1000 60*20 r/75/760 60*12 l/75/800 65*12 190*6",
+      "require":["0x27f92"]
+    },
+    "ai-no-opponent": {
+      "base":"arrive-13",
+      "actors":{
+        "5":{"flags":1},
+        "6":{"flags":1},
+        "7":{"flags":1},
+        "8":{"flags":1},
+        "9":{"flags":1},
+        "10":{"flags":1},
+        "11":{"flags":1},
+        "12":{"flags":1},
+        "13":{"flags":1},
+        "14":{"flags":1},
+        "15":{"flags":1},
+        "16":{"ai":8},
+        "17":{"ai":8},
+        "18":{"ai":8},
+        "19":{"x":23,"y":6,"ai":0,"move":4,"spells":0,"hp":80,"maxHp":160,"items":{"0":null,"1":null,"2":null}}
+      },
+      "keys":"590 60*26 r/75/1400 e/75/1201 d/75/1173 e/75/1480 e/75/500 70*550",
+      "sample":"battle",
+      "require":["0x128e5"],
+      "turn":6
+    },
+    "full-defense": {
+      "base":"attack",
+      "options":[0,1,1,1],
+      "actors":{"0":{"hp":900,"maxHp":1250,"hit":230,"ap":135,"dp":500,"items":{"0":"+2"},"level":40},"3":{"hp":910,"maxHp":1170,"icon":79,"ap":120,"dp":460,"hit":230,"items":{"0":"+2"}}},
+      "keys":"2450 e/75/1280 e/75/1580 e/75/1700 e/75/580 75*320",
+      "sample":"battle",
+      "require":["0x18d60","0x1a286"]
+    },
+    "item-wrap": {
+      "base":"timed-field-ai-short-physical",
+      "cursor":[11,17],
+      "actors":{
+        "0":{"items":{"2":190}},
+        "1":{"x":13,"y":16,"flags":0,"hp":125,"maxHp":250},
+        "4":{"x":10,"y":17,"flags":0,"hp":900,"maxHp":900},
+        "5":{"x":9,"y":17,"flags":0,"hp":950,"maxHp":950},
+        "6":{"x":7,"y":17,"flags":0,"hp":800,"maxHp":800}
+      },
+      "keys":"2450 e/75/1190 e/75/1207 r/75/1190 e/75/1207 e/75/1190 u/75/1200 d/75/1200*3 e/75/5100 e/75/500 80*141",
+      "sample":"battle",
+      "require":["0x25c30","0x25516","0x26230"]
+    },
+    "short-signed-hp": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{
+        "0":{"x":20,"y":17},
+        "1":{"x":11,"y":17,"flags":0,"side":1,"level":10,"move":0,"ai":0,"hp":900,"maxHp":900,"items":{"0":"+2","1":null,"2":null,"3":null,"4":null,"5":null,"6":null,"7":null},"ap":240,"hit":220,"spells":0,"mp":0,"maxMp":0},
+        "4":{"x":11,"y":16,"flags":0,"ai":4,"move":0,"arg1":11,"arg2":16,"hp":65280,"maxHp":900,"items":{"0":null,"1":null,"2":null,"3":null},"ap":110,"hit":220,"spells":0},
+        "5":{"x":3,"y":14,"flags":0,"ai":8,"hp":210,"maxHp":210}
+      },
+      "keys":"2681 e/75/1188 d/75/1215 e/75/1515 e/75/615 73*429",
+      "sample":"battle",
+      "require":["0x1cb24"]
+    },
+    "ai-walk-fast": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{
+        "0":{"x":22,"y":17},
+        "4":{"flags":0,"x":3,"y":17,"ai":4,"move":25,"arg1":15,"arg2":17,"spells":0,"items":{"2":null}},
+        "5":{"flags":0,"x":21,"y":18,"ai":4,"move":25,"arg1":10,"arg2":18,"spells":0,"items":{"2":null}},
+        "6":{"flags":0,"x":4,"y":12,"ai":4,"move":25,"arg1":4,"arg2":16,"spells":0,"items":{"2":null}},
+        "7":{"flags":0,"x":16,"y":17,"ai":4,"move":25,"arg1":16,"arg2":11,"spells":0,"items":{"2":null}}
+      },
+      "sample":"battle",
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 1/65/0*129 2/65/0*65 70*310",
+      "require":["0x2d415","0x2d42f","0x2d51e","0x2d538","0x2d62d","0x2d647","0x2d757","0x2d771"]
+    },
+    "ai-three-way": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"hp":4000,"maxHp":4000,"id":6,"dp":47},"4":{"flags":0,"x":11,"y":16,"ai":0,"spells":8589934592,"mp":300,"maxMp":300,"hp":185,"maxHp":900,"ap":175,"move":0,"items":{"2":199}}},
+      "sample":"battle",
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 55*550",
+      "require":["0x12e14"]
+    },
+    "shop-signed-mp": {
+      "base":"timed-village-shop-equip",
+      "members":{"0":{"mp":65280,"maxMp":700,"atkUp":2,"defUp":3,"hitUp":4}},
+      "sample":"roster",
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3500*3 e/75/7800 r/75/870*4 e/75/460 190*5 e/75/1830 280*4 x/75/1500 x/75/2020 x/75/1740 160*3",
+      "require":["0x17786","0x16300"]
+    },
+    "full-signed-mp": {
+      "base":"attack",
+      "options":[0,1,1,1],
+      "actors":{"0":{"hp":900,"maxHp":1250,"mp":65280,"maxMp":700,"hit":230,"ap":135,"items":{"0":"+2"},"level":40},"3":{"hp":910,"maxHp":1170,"icon":79,"ap":120,"hit":230,"items":{"0":"+2"}}},
+      "keys":"2450 e/75/1280 e/75/1580 e/75/1700 e/75/580 75*320",
+      "sample":"battle",
+      "require":["0x18d60","0x19274"]
+    },
+    "no-magic-damage": {
+      "base":"spell-full-27",
+      "actors":{"4":{"ap":10}},
+      "keys":"1350 e/80/1180 e/80/1330 l/80/1210 e/80/2460 e/80/2210 e/80/510 76*330",
+      "sample":"battle",
+      "require":["0x1a4c0","0x283dc","0x28460"]
+    },
+    "ai-cure-opponent": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"hp":70,"maxHp":1300},"4":{"flags":0,"ai":10,"x":11,"y":16,"ap":5,"move":0,"spells":0,"items":{"2":194}}},
+      "keys":"2450 e/75/1174 d/75/1158 e/75/1480 e/75/500 62*529",
+      "sample":"battle",
+      "require":["0x271f9"]
+    },
+    "gate-22": {
+      "base":"arrive-22",
+      "flags":{"16":1},
+      "sample":"chest",
+      "keys":"680 75*16 e/75/450 60*13 l/75/570 60*15 e/75/930 80*21 d/75/285 45*12 e/75/1120 80*16 300*12 r/75/560 60*14 l/75/640 60*16",
+      "require":["0x160bd","0x37cf2","0x37cfd"],
+      "camera":[2,8]
+    },
+    "gate-28": {
+      "base":"arrive-28",
+      "turn":21,
+      "sample":"chest",
+      "keys":"680 75*16 e/75/450 60*13 u/75/570 60*15 e/75/930 80*21 d/75/285 45*12 e/75/1120 80*16 300*12 r/75/560 60*14 l/75/640 60*16",
+      "require":["0x160bd","0x3831f","0x38327"],
+      "actors":{"1":{"flags":0}}
+    },
+    "gate-35": {
+      "base":"arrive-35",
+      "flags":{"16":1},
+      "sample":"chest",
+      "keys":"680 75*16 e/75/450 60*13 l/75/570 60*15 e/75/930 80*21 d/75/285 45*12 e/75/1120 80*16 300*12 r/75/560 60*14 l/75/640 60*16",
+      "require":["0x160bd","0x38b94","0x38ba7"]
+    },
+    "gate-37": {
+      "base":"arrive-37",
+      "flags":{"16":1},
+      "sample":"chest",
+      "keys":"480 60*12 e/150/480 60*12 d/80/560 60*15 e/150/1520 80*21 d/80/580 60*13 e/150/820 80*16 300*12 r/75/560 60*14 l/75/640 60*16",
+      "require":["0x160bd","0x38e94"],
+      "actors":{"1":{"flags":0}}
+    },
+    "gate-38": {
+      "base":"arrive-38",
+      "actors":{"0":{"items":{"7":null}}},
+      "sample":"chest",
+      "keys":"1880 e/75/1230 u/75/1470 e/75/2610 d/75/825 e/75/2400 300*12 r/75/1400 l/75/1600",
+      "require":["0x160bd","0x38ffc"]
+    },
+    "ai-gate-13": {
+      "base":"arrive-13",
+      "actors":{
+        "5":{"ai":8},
+        "6":{"ai":8},
+        "7":{"ai":8},
+        "8":{"ai":8},
+        "9":{"ai":8},
+        "10":{"ai":8},
+        "11":{"ai":8},
+        "12":{"ai":8},
+        "13":{"ai":8},
+        "14":{"ai":8},
+        "15":{"flags":1},
+        "16":{"ai":8},
+        "17":{"ai":8},
+        "18":{"ai":8},
+        "19":{"x":23,"y":6,"ai":4,"arg1":23,"arg2":5,"move":4}
+      },
+      "keys":"590 60*26 r/75/1400 e/75/1201 d/75/1173 e/75/1480 e/75/500 70*892",
+      "sample":"battle",
+      "require":["0x12bd6","0x3761f"],
+      "turn":6
+    },
+    "ai-ally-ray": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{
+        "0":{"x":14,"y":17},
+        "1":{"flags":0,"side":0,"move":0,"ai":8,"hp":1000,"maxHp":1000,"x":6,"y":10},
+        "4":{"flags":0,"side":0,"move":0,"ai":8,"hp":1000,"maxHp":1000,"x":11,"y":17},
+        "5":{"flags":0,"ai":10,"side":1,"ap":5,"move":0,"spells":0,"items":{"2":199},"x":11,"y":16},
+        "6":{"flags":0,"ai":10,"side":1,"ap":5,"move":0,"spells":0,"items":{"2":199},"x":9,"y":10},
+        "7":{"flags":0,"side":0,"move":0,"ai":8,"hp":1000,"maxHp":1000,"x":8,"y":10},
+        "8":{"flags":0,"ai":10,"side":1,"ap":5,"move":0,"spells":0,"items":{"2":199},"x":6,"y":11}
+      },
+      "sample":"battle",
+      "keys":"2450 e/75/1201 d/75/1173 e/75/1480 e/75/500 70*915",
+      "require":["0x2720b","0x27180"]
+    },
+    "full-double-weapon": {
+      "base":"attack",
+      "options":[0,1,1,1],
+      "actors":{"0":{"hit":230,"ap":145,"hp":1200,"maxHp":1200,"items":{"0":"+38"},"level":40},"3":{"hit":230,"ap":145,"hp":1200,"maxHp":1200,"items":{"0":"+38"},"icon":79}},
+      "keys":"2450 e/75/1280 e/75/1580 e/75/1700 e/75/580 100*420",
+      "sample":"battle",
+      "require":["0x19827","0x18d60","0x196d0"]
+    },
+    "short-double-weapon": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"hit":230,"ap":145,"hp":1200,"maxHp":1200,"items":{"0":"+38"},"level":40},"4":{"hit":230,"ap":145,"hp":1200,"maxHp":1200,"items":{"0":"+38"},"move":0}},
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 64*600",
+      "sample":"battle",
+      "require":["0x1c43e","0x1c3a0"]
+    },
+    "ai-status-refresh": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{
+        "0":{"hp":1300,"maxHp":1300,"spells":0,"atkUp":1,"defUp":1,"hitUp":1},
+        "4":{"flags":0,"x":11,"y":16,"ai":2,"move":0,"spells":131072,"mp":200,"maxMp":200,"ap":5,"items":{"2":null}},
+        "5":{"flags":0,"x":10,"y":14,"ai":8,"hp":160,"maxHp":600,"defUp":1,"silence":1}
+      },
+      "keys":"2450 e/75/1174 d/75/1158 e/75/1480 e/75/500 62*475",
+      "sample":"battle",
+      "require":["0x13a6f","0x1fbdb"]
+    },
+    "defeat-token": {
+      "base":"attack",
+      "actors":{"3":{"drop":5,"reward":255}},
+      "options":[0,1,1,1],
+      "sample":"chest",
+      "keys":"850 80*20 e/75/460 60*12 e/75/400 60*13 e/75/460 60*12 e/75/501 120*170",
+      "require":["0x1d990","0x1dd0d"],
+      "stop":["0x1dd0d",18000]
+    },
+    "first-save": {
+      "base":"new-game",
+      "menu":"first-save",
+      "keys":"l/75/520 60*13 e/75/620 60*18 e/75/630 60*17 l/75/340 60*10 e/75/1400 60*30 e/75/4200",
+      "sample":"chest",
+      "require":["0x20e8c","0x14ea0","0x1512a"]
+    },
+    "ai-stalled": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{
+        "4":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"0":null,"1":null,"2":null},"spells":0,"x":11,"y":10,"ai":3,"arg1":0},
+        "5":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":5,"target":15},
+        "6":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":7,"arg1":14,"arg2":9},
+        "7":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":11},
+        "8":{"flags":0,"hp":151,"maxHp":200,"move":0,"items":{"2":null},"spells":0,"ai":5,"target":1}
+      },
+      "sample":"battle",
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 70*512",
+      "require":["0x101e2","0x13e42","0x10423","0x106eb"]
+    },
+    "ai-half-medicine": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{
+        "0":{"hp":1500,"maxHp":1500,"items":{"0":2}},
+        "4":{"x":11,"y":16,"move":0,"ai":10,"spells":0,"ap":140,"items":{"2":182}},
+        "5":{"flags":0,"x":10,"y":16,"ai":136,"move":0,"hp":300,"maxHp":600,"items":{"2":null}}
+      },
+      "sample":"battle",
+      "keys":"2450 e/75/1174 d/75/1158 e/75/1480 e/75/500 70*512",
+      "require":["0x1336a","0x1338b","0x27180"]
+    },
+    "ai-distant-chest": {
+      "base":"timed-field-ai-chest",
+      "actors":{"11":{"x":22,"y":3,"move":0,"hp":301}},
+      "sample":"battle",
+      "keys":"2450 e/75/1143 d/75/1142 e/75/1513 e/75/500 80*410",
+      "require":["0x13e10","0x102f9","0x10329"]
+    },
+    "full-empty-bars": {
+      "base":"attack",
+      "options":[0,1,1,1],
+      "actors":{"0":{"hp":900,"maxHp":65535,"hit":230,"ap":135,"items":{"0":"+2"},"level":40},"3":{"hp":910,"maxHp":65535,"icon":79,"ap":120,"hit":230,"items":{"0":"+2"}}},
+      "keys":"2450 e/75/1280 e/75/1580 e/75/1700 e/75/580 75*320",
+      "sample":"battle",
+      "require":["0x18d60","0x19310","0x19426"]
+    },
+    "short-zero-bars": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"x":20,"y":17},"1":{"x":11,"y":17,"flags":0,"side":1,"level":10,"move":0,"ai":0,"hp":900,"maxHp":65535,"items":{"0":"+2","1":null,"2":null,"3":null,"4":null,"5":null,"6":null,"7":null},"ap":240,"hit":220,"spells":0,"mp":0,"maxMp":0},"4":{"x":11,"y":16,"flags":0,"ai":4,"move":0,"arg1":11,"arg2":16,"hp":750,"maxHp":65535,"items":{"0":"+2","1":null,"2":null,"3":null},"ap":110,"hit":220,"spells":0}},
+      "keys":"2681 e/75/1188 d/75/1215 e/75/1515 e/75/615 73*429",
+      "sample":"battle",
+      "require":["0x1cdc0","0x1ce41","0x1ce51","0x1d02e","0x1d1a9"]
+    },
+    "short-forty": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"level":39,"icon":0,"xp":99,"hp":1700,"maxHp":1700,"hit":230,"ap":380,"items":{"0":"+2"}},"4":{"level":70,"hp":700,"maxHp":700,"ap":200,"hit":220,"items":{"0":"+2"}}},
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 50*800",
+      "sample":"battle",
+      "require":["0x1e311"]
+    },
+    "short-cap": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"level":98,"icon":9,"xp":99,"hp":1700,"maxHp":1700,"hit":230,"ap":380,"items":{"0":"+2"}},"4":{"level":70,"hp":700,"maxHp":700,"ap":200,"hit":220,"items":{"0":"+2"}}},
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 50*800",
+      "sample":"battle",
+      "require":["0x1e302"]
+    },
+    "battle-mdi-exit": {
+      "base":"timed-field-settings",
+      "keys":"2805 e/75/1700 e/75/1600 d/75/800 e/75/1940 r/75/920 e/75/3500 d/75/780 e/75/2100 e/75/7000",
+      "exit":true,
+      "require":["0x49f92","0x40523","0x497f0","0x29440"],
+      "ail_log":true,
+      "fd2_mdi":true
+    },
+    "trade-poor": {
+      "base":"arrive-39",
+      "gold":29999,
+      "sample":"chest",
+      "keys":"1880 e/75/1230 u/75/1470 e/75/2610 d/75/825 e/75/2400 300*12 r/75/1400 l/75/1600",
+      "require":["0x39097","0x390a2","0x390b5"]
+    },
+    "short-corners": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"flags":0,"x":0,"y":0,"hp":2400,"maxHp":2400,"items":{"0":"+2"},"hit":220,"ap":133,"xp":0},"1":{"flags":0,"x":25,"y":0,"hp":2400,"maxHp":2400,"items":{"0":"+2"},"hit":220,"ap":133,"xp":0},"4":{"flags":0,"x":1,"y":0,"hp":1800,"maxHp":1800,"items":{"0":"+2"},"hit":220,"ap":135,"ai":2,"move":0},"5":{"flags":0,"x":24,"y":0,"hp":1800,"maxHp":1800,"items":{"0":"+2"},"hit":220,"ap":135,"ai":2,"move":0}},
+      "keys":"2607 e/75/1181 d/75/1213 e/75/1517 e/75/488 61*532",
+      "sample":"battle",
+      "require":["0x1d642","0x1d661"]
+    },
+    "shop-stat": {
+      "base":"timed-village-shop-equip",
+      "members":{"0":{"hp":0,"maxHp":0,"atkUp":2,"defUp":3,"hitUp":4}},
+      "sample":"roster",
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3500*3 e/75/7800 r/75/870*4 e/75/460 190*5 e/75/1830 280*4 x/75/1500 x/75/2020 x/75/1740 160*3",
+      "require":["0x359fc","0x16300","0x35a05"]
+    },
+    "shop-markers": {
+      "base":"timed-village-shop-equip",
+      "stage":23,
+      "party":"team5_8",
+      "gold":75000,
+      "members":{"0":{"ap":350,"dp":1,"hit":160,"evade":1}},
+      "sample":"roster",
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3500*4 e/75/8200 r/75/900 e/75/1000 150*4 e/75/1700 r/75/760*3 e/75/950 l/75/760*3 x/75/1420 x/75/1500",
+      "require":["0x32cd0","0x333d1","0x33419","0x3348e","0x334fe"]
+    },
+    "shop-switch": {
+      "base":"timed-village-shop-equip",
+      "sample":"roster",
+      "keys":"2450 u/75/5471 e/75/8200 l/75/3500 e/75/7800 r/75/900 e/75/1600 d/75/1150 r/75/1130 x/75/2020 x/75/6100 l/75/4100 e/75/7800 r/75/340 140*4 e/75/1700 r/75/1030 x/75/1750",
+      "require":["0x35fd0","0x35860","0x32740"]
+    },
+    "attack-bare": {
+      "base":"attack",
+      "actors":{"0":{"silence":2,"spells":2,"items":{"0":null,"1":null,"2":null,"3":null,"4":null,"5":null,"6":null,"7":null}}},
+      "sample":"chest",
+      "keys":"2450 e/75/1280 e/75/1580 e/75/1700 x/75/1450 x/75/1580 x/75/1620 r/75/1110 l/75/1300",
+      "require":["0x15de5","0x15e23","0x15d00"]
+    },
+    "weapon-return": {
+      "base":"timed-village-shop-equip",
+      "sample":"roster",
+      "keys":"2450 u/75/5471 e/75/8200 l/75/3500 e/75/7800 r/75/900*3 e/75/1670 x/75/1600 x/75/2800",
+      "require":["0x36165","0x3616a","0x34210"]
+    },
+    "shop-armor": {
+      "base":"timed-village-shop-equip",
+      "sample":"roster",
+      "members":{"0":{"items":{"0":"+11"}}},
+      "keys":"2450 u/75/5471 e/75/8200 l/75/3500 e/75/7800 r/75/900 e/75/1400 r/75/930 e/75/1254 104*4 r/75/784 104*4 l/75/784 104*4 x/75/1400 x/75/1750 160*4",
+      "require":["0x33570","0x3365d"]
+    },
+    "church-pass": {
+      "base":"timed-village-shop-equip",
+      "sample":"roster",
+      "members":{"0":{"items":{"6":191,"7":192}}},
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3900*2 e/75/8900 r/75/980*2 e/75/1400 e/75/1940 e/75/2100 e/75/1860 e/75/1860 e/75/1900 e/75/2100 e/75/2120 e/75/1570 r/75/1100 e/75/2250 x/75/1700 x/75/3200",
+      "require":["0x35c15","0x34210","0x34396","0x343df"]
+    },
+    "village-tab": {
+      "base":"timed-village-shop-equip",
+      "stage":23,
+      "party":"team5_8",
+      "sample":"members",
+      "keys":"2450 u/75/5471 e/75/8200 t/75/990*5 r/75/3000 l/75/3000",
+      "require":["0x31d39","0x31bc0"]
+    },
+    "attack-abort": {
+      "base":"attack",
+      "sample":"chest",
+      "keys":"2450 e/75/1280 e/75/1580 e/75/1700 x/75/1450 x/75/1580 x/75/1620 r/75/1110 l/75/1300",
+      "require":["0x15f72","0x2b4f0","0x15d00"]
+    },
+    "ai-tie-physical": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"hp":4000,"maxHp":4000,"id":6,"dp":47},"4":{"flags":0,"x":11,"y":16,"ai":64,"spells":8589934592,"mp":300,"maxMp":300,"hp":185,"maxHp":900,"ap":175,"move":0,"items":{"2":null}}},
+      "sample":"battle",
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 65*400",
+      "require":["0x12d71","0x12d79","0x12e50"]
+    },
+    "ai-cross-event": {
+      "base":"arrive-07",
+      "actors":{"0":{"flags":0,"x":16,"y":16,"hp":1800,"maxHp":1800},"5":{"flags":1},"8":{"flags":1},"9":{"flags":1},"10":{"flags":1},"11":{"flags":1},"12":{"flags":1},"13":{"flags":1},"14":{"flags":1},"15":{"flags":1},"16":{"flags":1},"17":{"flags":1},"18":{"flags":1},"19":{"flags":1},"20":{"flags":1},"21":{"flags":1},"22":{"flags":1},"23":{"flags":1},"24":{"flags":1},"25":{"flags":1},"26":{"flags":1},"27":{"flags":1},"28":{"flags":1},"29":{"flags":1},"30":{"flags":1},"31":{"flags":1},"32":{"flags":1},"33":{"flags":1},"34":{"flags":0,"x":14,"y":16,"move":5,"ai":9,"arg1":0,"hp":38,"maxHp":600,"spells":0,"items":{"2":182}}},
+      "cursor":[15,16],
+      "sample":"battle",
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 72*430",
+      "require":["0x12a22","0x370e0"]
+    },
+    "march-event": {
+      "base":"arrive-07",
+      "actors":{"0":{"x":14,"y":16,"flags":0},"5":{"flags":1},"8":{"flags":1},"9":{"flags":1},"10":{"flags":1},"11":{"flags":1},"12":{"flags":1},"13":{"flags":1},"14":{"flags":1},"15":{"flags":1},"16":{"flags":1},"17":{"flags":1},"18":{"flags":1},"19":{"flags":1},"20":{"flags":1},"21":{"flags":1},"22":{"flags":1},"23":{"flags":1},"24":{"flags":1},"25":{"flags":1},"26":{"flags":1},"27":{"flags":1},"28":{"flags":1},"29":{"flags":1},"30":{"flags":1},"31":{"flags":1},"32":{"flags":1},"33":{"flags":1},"34":{"x":28,"y":12,"move":0,"spells":0}},
+      "cursor":[15,16],
+      "keys":"2450 e/75/1143 l/75/1158 e/75/2300 r/75/700 e/75/2700 e/75/2330 e/75/500 73*414",
+      "sample":"battle",
+      "require":["0x14d69","0x14d17","0x370e0","0x14bdd","0x14d28"]
+    },
+    "ai-spell-fallen": {
+      "base":"timed-field-ai-short-physical",
+      "options":[1,1,1,1],
+      "reinforcements":["u463"],
+      "actors":{"0":{"hp":1600,"maxHp":1600},"1":{"flags":0,"hp":1,"maxHp":1,"drop":3,"reward":255},"4":{"flags":1},"9":{"x":11,"y":16,"move":0,"ai":2,"ap":1}},
+      "sample":"battle",
+      "keys":"2450 e/75/1185 d/75/1173 e/75/1480 e/75/500 63*607",
+      "require":["0x13c90","0x27562","0x1d990"]
+    },
+    "tavern-clock": {
+      "base":"timed-village-shop-equip",
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3600 e/75/8900 r/75/900*3 e/75/2200 r/75/720 e/75/3200 e/75/2000 e/75/13200",
+      "stage":18,
+      "exit":true,
+      "ail_log":true,
+      "tz_rules":true,
+      "require":["0x521cd","0x35e89","0x35ed0","0x35ef0","0x293ea","0x293f3"]
+    },
+    "disc-switch-1": {
+      "base":"timed-field-ai-short-physical",
+      "swap_disc":true,
+      "sample":"chest",
+      "keys":"1700 e/100/1560 22900 r/75/1230 l/75/1800",
+      "require":["0x30dfd","0x30e65","0x30e6c"]
+    },
+    "disc-switch-2": {
+      "base":"timed-field-settings",
+      "swap_disc":true,
+      "sample":"chest",
+      "keys":"1700 e/100/1560 22900 r/75/1230 111*12 l/75/1800 111*10",
+      "require":["0x30d71","0x30e6c"]
+    },
+    "math-title-exit": {
+      "base":"new-game",
+      "menu":"idle",
+      "keys":"1000 u 1000 e/80/8000",
+      "exit":true,
+      "require":["0x444b9","0x2a8f7","0x29440","0x293bd","0x293ea","0x293f3"],
+      "no87":true
+    },
+    "battle-ail-exit": {
+      "base":"timed-field-settings",
+      "keys":"2450 e/75/1700 e/75/1600 d/75/800 e/75/2100 r/75/650 e/75/3500 d/75/780 e/75/2100 e/75/7000",
+      "exit":true,
+      "require":["0x3d74e","0x14fce","0x15014","0x29440","0x293ea","0x293f3"],
+      "ail_log":true
+    },
+    "chest-event": {
+      "base":"arrive-07",
+      "actors":{"0":{"x":2,"y":11},"1":{"flags":0}},
+      "camera":[0,7],
+      "cursor":[2,11],
+      "sample":"chest",
+      "chest_events":{"0":7},
+      "keys":"2450 e/75/1000 e/75/1200 d/75/900 e/75/2670 l/75/875 e/75/2600 r/75/1090 l/75/1720",
+      "require":["0x188b8","0x188d8","0x370e0"]
+    },
+    "full-spell-13": {
+      "base":"timed-field-ai-short-physical",
+      "options":[1,1,1,1],
+      "reinforcements":["u463"],
+      "actors":{"0":{"hp":1600,"maxHp":1600},"1":{"flags":0,"hp":1600,"maxHp":1600},"4":{"flags":1},"9":{"x":11,"y":16,"move":0,"ai":2,"ap":1}},
+      "sample":"battle",
+      "keys":"2450 e/75/1185 d/75/1173 e/75/1480 e/75/500 63*607",
+      "require":["0x1a4c0","0x1ae8f","0x1aea5"]
+    },
+    "ai-resist": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"hp":1000,"maxHp":1000,"job":25},"1":{"flags":0,"hp":1000,"maxHp":1000,"job":33},"4":{"flags":0,"x":11,"y":16,"ai":2,"move":0,"spells":131072,"mp":200,"maxMp":200,"ap":5,"items":{"2":null}},"5":{"flags":0,"x":10,"y":17,"ai":2,"move":0,"spells":262144,"mp":200,"maxMp":200,"ap":5,"items":{"2":null}},"6":{"flags":0,"x":10,"y":16,"ai":2,"move":0,"spells":524288,"mp":200,"maxMp":200,"ap":5,"items":{"2":null}}},
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 65*630",
+      "sample":"battle",
+      "require":["0x28d58","0x28d66","0x29080"]
+    },
+    "ai-heal-follow": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"maxHp":1500,"hp":1500},"4":{"x":11,"y":16,"ai":10,"spells":0,"ap":145,"move":0,"items":{"2":182}},"5":{"flags":0,"x":10,"y":16,"ai":8,"move":0,"hp":95,"maxHp":650,"items":{"2":null}}},
+      "sample":"battle",
+      "keys":"2450 e/75/1174 d/75/1158 e/75/1480 e/75/500 62*473",
+      "require":["0x27276","0x272d2","0x27180","0x262a0"]
+    },
+    "shop-pass": {
+      "base":"timed-village-shop-equip",
+      "sample":"roster",
+      "members":{"0":{"items":{"6":191,"7":192}}},
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3500*3 e/75/7800 r/75/900*3 e/75/1400 e/75/1940 e/75/2100 e/75/1860 e/75/1860 e/75/1900 e/75/2100 e/75/2120 e/75/1570 r/75/1100 e/75/2250 x/75/1700 x/75/3200",
+      "require":["0x34210","0x34396","0x343df"]
+    },
+    "spell-list-scroll": {
+      "base":"spell-full-21",
+      "actors":{"2":{"spells":4095,"mp":7}},
+      "keys":"2450 e/75/1280 e/75/1440 l/75/960 e/75/2800 u/125/1410 d/140/1440*12 2100 e/140/2880 u/140/1470*12 x/140/3490 x/140/2850 x/140/2790 r/75/1520 l/75/2170 190*7",
+      "sample":"chest",
+      "require":["0x281dd","0x2822a","0x2827f","0x2828d"]
+    },
+    "ai-compare": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"hp":4000,"maxHp":4000,"id":6,"dp":47},"4":{"flags":0,"x":11,"y":16,"ai":0,"spells":8589934592,"mp":300,"maxMp":300,"hp":185,"maxHp":900,"ap":175,"move":0,"items":{"2":null}},"5":{"x":10,"y":17,"flags":0,"spells":0,"ai":0,"ap":150,"move":0,"items":{"2":199}},"6":{"flags":0,"x":11,"y":18,"ai":64,"move":0,"ap":150,"items":{"2":199}},"7":{"flags":0,"x":12,"y":14,"ai":10,"spells":0,"move":0,"ap":1,"items":{"2":null}}},
+      "sample":"battle",
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 55*900",
+      "require":["0x12c10","0x12da2"]
+    },
+    "full-venom": {
+      "base":"timed-field-ai-short-physical",
+      "options":[1,1,1,1],
+      "actors":{"0":{"items":{"0":"+170"},"hit":260,"hp":1800,"maxHp":1800},"4":{"items":{"0":"+170"},"hit":220},"5":{"x":10,"y":17,"flags":0,"items":{"0":"+170"},"hit":250,"hp":700,"maxHp":700},"6":{"x":11,"y":18,"flags":0,"items":{"0":"+170"},"hit":250,"hp":700,"maxHp":700}},
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 70*980",
+      "sample":"battle",
+      "require":["0x19f80","0x1a178","0x1a1bb"]
+    },
+    "shop-hidden-talk": {
+      "base":"timed-village-shop-equip",
+      "sample":"roster",
+      "members":{"0":{"items":{"0":null,"1":null,"2":null,"3":null,"4":null,"5":null,"6":null,"7":null}}},
+      "keys":"2450 u/75/5471 e/75/8200 r/75/2300 d/75/2300 r/75/2300 a/75/2400 e/75/7800 e/75/2200 e/75/2400 r/75/850*3 e/75/1570 e/75/1750 e/75/1910 x/75/1700 x/75/3000",
+      "require":["0x3633d","0x342a2"]
+    },
+    "depart-01": {
+      "base":"timed-village-shop-equip",
+      "stage":1,
+      "party":"team1_15",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x20ef0","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-03": {
+      "base":"timed-village-shop-equip",
+      "stage":3,
+      "party":"team3_17",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x20f70","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-05": {
+      "base":"timed-village-shop-equip",
+      "stage":5,
+      "party":"team5_8",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x20ff0","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-07": {
+      "base":"timed-village-shop-equip",
+      "stage":7,
+      "party":"team7_3",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21070","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-09": {
+      "base":"timed-village-shop-equip",
+      "stage":9,
+      "party":"team9_32",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21100","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-10": {
+      "base":"timed-village-shop-equip",
+      "stage":10,
+      "party":"team10_21",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21140","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-12": {
+      "base":"timed-village-shop-equip",
+      "stage":12,
+      "party":"team12_9",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x211c0","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-13": {
+      "base":"timed-village-shop-equip",
+      "stage":13,
+      "party":"team13_23",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21200","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-15": {
+      "base":"timed-village-shop-equip",
+      "stage":15,
+      "party":"team15_24",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21290","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-16": {
+      "base":"timed-village-shop-equip",
+      "stage":16,
+      "party":"team16_25",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x212d0","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-17": {
+      "base":"timed-village-shop-equip",
+      "stage":17,
+      "party":"team16_25",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21310","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-18": {
+      "base":"timed-village-shop-equip",
+      "stage":18,
+      "party":"team18_4",
+      "disc":2,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21350","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-19": {
+      "base":"timed-village-shop-equip",
+      "stage":19,
+      "party":"team19_26",
+      "disc":2,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*82 e/75/390 e/75/1190*217",
+      "require":["0x21390","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-20": {
+      "base":"timed-village-shop-equip",
+      "stage":20,
+      "party":"team20_27",
+      "disc":2,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x213d0","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-21": {
+      "base":"timed-village-shop-equip",
+      "stage":21,
+      "party":"team21_28",
+      "disc":2,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21410","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-22": {
+      "base":"timed-village-shop-equip",
+      "stage":22,
+      "party":"team22_29",
+      "disc":2,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21450","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-24": {
+      "base":"timed-village-shop-equip",
+      "stage":24,
+      "party":"team21_28",
+      "disc":2,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x214d0","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-25": {
+      "base":"timed-village-shop-equip",
+      "stage":25,
+      "party":"team25_10",
+      "disc":2,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21510","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-26": {
+      "base":"timed-village-shop-equip",
+      "stage":26,
+      "party":"team26_11",
+      "disc":2,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21550","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-27": {
+      "base":"timed-village-shop-equip",
+      "stage":27,
+      "party":"team27_14",
+      "disc":2,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21590","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-28": {
+      "base":"timed-village-shop-equip",
+      "stage":28,
+      "party":"team28_31",
+      "disc":2,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x215d0","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-02": {
+      "base":"timed-village-shop-equip",
+      "stage":2,
+      "party":"team2_16",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x20f30","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-04": {
+      "base":"timed-village-shop-equip",
+      "stage":4,
+      "party":"team4_18",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x20fb0","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-06": {
+      "base":"timed-village-shop-equip",
+      "stage":6,
+      "party":"team6_19",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21030","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-08": {
+      "base":"timed-village-shop-equip",
+      "stage":8,
+      "party":"team8_20",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x210b0","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-23": {
+      "base":"timed-village-shop-equip",
+      "stage":23,
+      "party":"team23_30",
+      "disc":2,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21490","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "depart-29": {
+      "base":"timed-village-shop-equip",
+      "stage":29,
+      "party":"team29_12",
+      "disc":2,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*300",
+      "require":["0x21610","0x21650","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "spell-reactivate": {
+      "base":"spell-full-21",
+      "sample":"chest",
+      "actors":{"0":{"flags":128},"1":{"flags":128},"2":{"spells":4194304},"3":{"flags":128}},
+      "keys":"1350 e/75/1190 e/75/1330 l/75/780 e/75/2340 e/75/1550 135*9 e/75/18200 150*9",
+      "require":["0x288f0","0x28bc9","0x28bfe","0x28c04"]
+    },
+    "spell-transfer": {
+      "base":"spell-full-21",
+      "sample":"chest",
+      "keys":"1350 e/75/1190 e/75/1330 l/75/780 e/75/2340 e/75/2120 e/75/1630 l/75/810*2 e/75/750 l/75/880 e/75/15700 150*9",
+      "require":["0x27ff9","0x2b6cc","0x2800a","0x288f0","0x28b65"]
+    },
+    "shop-preview": {
+      "base":"timed-village-shop-equip",
+      "stage":23,
+      "party":"team5_8",
+      "gold":75000,
+      "sample":"roster",
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3500*4 e/75/8200 r/75/900 e/75/1600 e/75/1700 r/75/760*3 l/75/760*3 x/75/1420 x/75/1500",
+      "require":["0x33230","0x332df","0x33312"]
+    },
+    "move-back": {
+      "base":"attack",
+      "sample":"chest",
+      "keys":"2450 e/75/1280 l/75/750 e/75/1580 x/75/1670 x/75/1480",
+      "require":["0x15470","0x156b2","0x156ee","0x15729"]
+    },
+    "drop-refuse": {
+      "base":"attack",
+      "actors":{"0":{"items":{"5":181,"6":183,"7":184}},"3":{"drop":0,"reward":194}},
+      "options":[0,1,1,1],
+      "sample":"battle",
+      "keys":"2477 e/75/1180*3 e/75/6700 e/75/1590 x/75/1600 e/75/510 80*51",
+      "require":["0x1d990","0x1dbb8"]
+    },
+    "drop-back": {
+      "base":"attack",
+      "actors":{"0":{"items":{"5":181,"6":183,"7":184}},"3":{"drop":0,"reward":194}},
+      "options":[0,1,1,1],
+      "sample":"battle",
+      "keys":"2450 e/75/1180*3 e/75/6700 e/75/1590 e/75/1600 x/75/1600 e/75/510 80*51",
+      "require":["0x1d990","0x1db5c"]
+    },
+    "village-orders": {
+      "base":"timed-village-shop-equip",
+      "stage":14,
+      "party":"team14_7",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*210",
+      "require":["0x21650","0x21d9f","0x21da4","0x20e8c"],
+      "stop":["0x20e8c",7300]
+    },
+    "village-rooms": {
+      "base":"timed-village-shop-equip",
+      "stage":11,
+      "party":"team11_22",
+      "disc":1,
+      "keys":"2450 u/75/5471 e/75/8200 e/75/3100 e/75/1190*200",
+      "require":["0x21650","0x21dad","0x22743","0x21db2","0x20e8c","0x21937"],
+      "stop":["0x20e8c",7300]
+    },
+    "ending-short": {
+      "base":"stage26-bad-ending",
+      "keys":"e*4 6500 e/75/695*825",
+      "require":["0x3b97c","0x1ba6f","0x1bb53","0x1bb5b"],
+      "stop":["0x1bb5b",12500]
+    },
+    "award-return": {
+      "base":"stage26-good",
+      "keys":"e*4 10000 e*64 2300",
+      "sample":"awards",
+      "require":["0x3b955","0x1dd30","0x21d74","0x21d79"]
+    },
+    "ending-movie": {
+      "base":"ending-credits",
+      "keys":"e*4 6500 e/75/695*995 20000*8",
+      "require":["0x1ba40","0x1c1bb","0x1c263","0x30f40","0x3bab7","0x3baca"],
+      "stop":["0x3baca",6300]
+    },
+    "round-mana": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"items":{"2":179},"maxMp":60,"mp":3},"4":{"items":{"2":"+166","3":179},"maxMp":60,"mp":10,"hit":250,"move":0},"8":{"items":{"2":"+177"},"flags":0,"x":13,"y":15,"ai":8,"move":0,"mp":45,"maxMp":50}},
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 65*470",
+      "sample":"battle",
+      "require":["0x1e6b8","0x1e742","0x1e7d1","0x275a0"]
+    },
+    "opening-return": {
+      "base":"new-game",
+      "keys":"enter*950",
+      "stop":["0x20e8c",6400],
+      "require":["0x20c60","0x20dc2","0x20e8c"]
+    },
+    "field-reload": {
+      "base":"timed-field-ai-short-physical",
+      "cursor":[12,17],
+      "keys":"2450 r/75/1100 e/75/1900 e/75/1700 r/75/900 e/75/3000 r/75/900 e/75/3900 e/75/1800 e/75/1700 r/75/950 e/75/3000 e/75/11500 r/75/1300 e/75/1700 e/75/1650 x/75/1450 e/75/1750 l/75/910 e/75/2740 r/75/890 e/75/3900 e/75/1700 e/75/1650 l/75/940 e/75/3200 e/75/4200",
+      "sample":"chest",
+      "require":["0x1539d","0x15413","0x23e20","0x14f88","0x1534a","0x150c7","0x15333"]
+    },
+    "item-ray": {
+      "base":"timed-field-ai-short-physical",
+      "cursor":[11,17],
+      "actors":{"0":{"items":{"2":190}},"1":{"x":13,"y":16,"flags":0,"hp":125,"maxHp":250},"4":{"x":10,"y":17,"flags":0,"hp":900,"maxHp":900},"5":{"x":9,"y":17,"flags":0,"hp":950,"maxHp":950},"6":{"x":7,"y":17,"flags":0,"hp":800,"maxHp":800}},
+      "keys":"2450 e/75/1190 e/75/1207 r/75/1190 e/75/1207 e/75/1190 d/75/1200*2 e/75/5100 e/75/500 80*121",
+      "sample":"battle",
+      "require":["0x252b0","0x25516","0x13670","0x262a0","0x26230"]
+    },
+    "item-cures": {
+      "base":"item-214",
+      "actors":{"0":{"items":{"2":223}},"1":{"items":{"0":222},"poison":4,"lock":3}},
+      "keys":"2450 e/75/1190 e/75/1207 r/75/1190 e/75/1207 e/75/1190 d/75/1200*2 e/75/5300 u/125/1550 e/75/7900 135*9 e/75/1207 e/75/1206 r/75/1191 e/75/1207 e/75/1190 e/75/5800 z/120/1750 e/75/7900 135*9",
+      "sample":"chest",
+      "require":["0x26925","0x26967","0x26899","0x268db"]
+    },
+    "duel-refuse-23": {
+      "base":"finish-23",
+      "turn":25,
+      "options":[1,1,1,1],
+      "reinforcements":["u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121"],
+      "actors":{"4":{"items":{"7":166}},"11":{"flags":1,"hp":0}},
+      "keys":"2450 e/75/890 d/75/810 e/75/900 d/75/830 e/75/3760 e/75/1800 r/75/1050 e/75/1800*8",
+      "sample":"chest",
+      "require":["0x3b51a","0x3b54f","0x3b5e6","0x3b5ee","0x39e10","0x23980","0x21650"],
+      "stop":["0x21650",5]
+    },
+    "duel-invite-23": {
+      "base":"finish-23",
+      "turn":25,
+      "options":[1,1,1,1],
+      "reinforcements":["u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121","u1121"],
+      "actors":{"4":{"items":{"7":166}},"11":{"flags":1,"hp":0}},
+      "keys":"2450 e/75/890 d/75/810 e/75/900 d/75/830 e/75/3760 e/75/1800*24",
+      "sample":"chest",
+      "require":["0x3b51a","0x3b54f","0x3b5b9","0x3b5ee"],
+      "stop":["0x3b5ee",1650]
+    },
+    "duel-refuse": {
+      "base":"finish-18",
+      "turn":6,
+      "options":[1,1,1,1],
+      "cursor":[11,6],
+      "reinforcements":["u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308"],
+      "actors":{"4":{"items":{"7":165}},"10":{"flags":1,"hp":0}},
+      "keys":"2450 e/75/890 d/75/810 e/75/900 d/75/830 e/75/3760 e/75/1800 r/75/1050 e/75/1800*8",
+      "sample":"chest",
+      "require":["0x3afca","0x3afff","0x3b091","0x3b099"],
+      "stop":["0x3b099",100]
+    },
+    "duel-invite": {
+      "base":"finish-18",
+      "turn":6,
+      "options":[1,1,1,1],
+      "cursor":[11,6],
+      "reinforcements":["u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308","u308"],
+      "actors":{"4":{"items":{"7":165}},"10":{"flags":1,"hp":0}},
+      "keys":"2450 e/75/890 d/75/810 e/75/900 d/75/830 e/75/3760 e/75/1800*24",
+      "sample":"chest",
+      "require":["0x3afca","0x3afff","0x3b064","0x3b099"],
+      "stop":["0x3b099",1650]
+    },
+    "store-late": {
+      "base":"timed-village-shop-equip",
+      "stage":23,
+      "party":"team23_30",
+      "gold":65432,
+      "sample":"roster",
+      "keys":"2450 u/75/5471 e/75/8900 l/75/3500 e/75/8700 r/75/950 e/75/1680 r/75/680*6 l/75/680*6 d/75/740*4 u/75/740*4 x/75/1990 r/75/920 e/75/1700 d/75/780 e/75/1500 d/75/780*2 u/75/780*3 r/75/735*6 l/75/735*6 x/75/2500",
+      "require":["0x32710","0x3299e","0x329c8","0x336d0","0x339ba","0x33ac7","0x33a9a"]
+    },
+    "church-rank": {
+      "base":"timed-village-shop-equip",
+      "party":"team6_42",
+      "members":{"0":{"level":22,"items":{"2":225,"3":224,"4":219}},"1":{"level":21,"items":{"2":225}},"2":{"level":23},"4":{"level":24,"items":{"2":224,"3":225}}},
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3900*2 e/75/8900 r/75/980 e/75/2100 r/75/500*3 l/75/500*3 d/75/700 u/75/700 e/75/2000 r/75/600 e/75/2050 e/75/2000 e/75/27000 e/75/2000 e/75/27000 r/75/800 e/75/2000 e/75/27000 x/75/2700",
+      "sample":"roster",
+      "require":["0x345a0","0x352c0","0x35397","0x353ca","0x356c6","0x356ee","0x34843","0x34928","0x3578b"]
+    },
+    "tavern-save-load": {
+      "base":"timed-village-shop-equip",
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3600 e/75/8900 r/75/900 e/75/5100 r/75/900 e/75/2000 x/75/5700 r/75/900 e/75/5100 e/75/1200 x/75/5700 e/75/5100 r/75/900 e/75/8500",
+      "sample":"roster",
+      "require":["0x35e32","0x241e0","0x35e55","0x35e78"]
+    },
+    "tavern-quit": {
+      "base":"timed-village-shop-equip",
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3600 e/75/8900 r/75/900*3 e/75/2200 r/75/720 e/75/3200 e/75/2000 e/75/13200",
+      "exit":true,
+      "require":["0x35e89","0x35ed0","0x35ef0","0x293ea","0x293f3"],
+      "stage":18
+    },
+    "ai-duel-choice": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"id":9,"hit":500,"hp":1200,"maxHp":1200},"4":{"ai":1,"spells":1,"mp":120,"maxMp":120,"ap":80,"items":{"2":null}},"5":{"x":10,"y":17,"flags":0,"ai":1,"spells":1,"mp":120,"maxMp":120,"hit":280,"items":{"2":null}},"6":{"x":11,"y":18,"flags":0,"ai":1,"spells":16384,"mp":120,"maxMp":120,"hp":42,"items":{"2":null}}},
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 60*705",
+      "sample":"battle",
+      "require":["0x12d0a","0x12e50","0x13c90"]
+    },
+    "short-volley": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"hp":3000,"maxHp":3000,"items":{"0":"+71"}},"4":{"flags":0,"x":11,"y":16,"ai":2,"move":0,"items":{"0":"+170"},"ap":80,"hit":260},"5":{"flags":0,"x":10,"y":17,"ai":2,"move":0,"items":{"0":"+170"},"ap":80,"hit":260},"6":{"flags":0,"x":11,"y":18,"ai":2,"move":0,"items":{"0":"+171"},"ap":80,"hit":260},"7":{"flags":0,"x":9,"y":17,"ai":2,"move":0,"items":{"0":"+171"},"ap":80,"hit":260},"8":{"flags":0,"x":11,"y":15,"ai":2,"move":0,"items":{"0":"+171"},"ap":80,"hit":260}},
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 50*735",
+      "sample":"battle",
+      "require":["0x1c6e8","0x1c7d4"]
+    },
+    "ai-debuff": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"hp":1000,"maxHp":1000},"1":{"flags":0,"hp":1000,"maxHp":1000},"4":{"flags":0,"x":11,"y":16,"ai":2,"move":0,"spells":131072,"mp":200,"maxMp":200,"ap":5,"items":{"2":null}},"5":{"flags":0,"x":10,"y":17,"ai":2,"move":0,"spells":262144,"mp":200,"maxMp":200,"ap":5,"items":{"2":null}},"6":{"flags":0,"x":10,"y":16,"ai":2,"move":0,"spells":524288,"mp":200,"maxMp":200,"ap":5,"items":{"2":null}}},
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 50*790",
+      "sample":"battle",
+      "require":["0x13a18","0x13a82","0x13b04","0x28cec","0x28d4c"]
+    },
+    "ai-restore": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"4":{"flags":0,"x":11,"y":16,"ai":2,"move":0,"spells":16777216,"mp":200,"maxMp":200,"ap":5,"items":{"2":null}},"5":{"flags":0,"x":10,"y":17,"ai":2,"move":0,"spells":16384,"mp":200,"maxMp":200,"ap":5,"items":{"2":null}},"6":{"x":10,"y":16,"flags":0,"ai":8,"poison":3,"hp":180,"maxHp":600,"items":{"2":null}},"7":{"x":10,"y":15,"flags":0,"ai":8,"hp":235,"maxHp":600,"items":{"2":null}}},
+      "keys":"2450 e/75/1163 d/75/1158 e/75/1480 e/75/500 60*650",
+      "sample":"battle",
+      "require":["0x139c3","0x139de","0x13aa4","0x288f0"]
+    },
+    "ai-fallback": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"4":{"x":11,"y":10,"ai":9,"arg1":0,"move":0},"5":{"flags":0,"ai":9,"arg1":255,"move":0},"6":{"flags":0,"ai":3,"arg1":255,"move":0},"7":{"flags":0,"ai":1,"move":0},"8":{"flags":0,"ai":5,"target":1,"move":0}},
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 250*113",
+      "sample":"battle",
+      "require":["0x104d5","0x1052c","0x10582","0x101fa","0x100e9","0x103ae"],
+      "flags":{"1":1}
+    },
+    "short-critical": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"items":{"0":"+36"},"hit":270},"4":{"items":{"0":"+36"},"hit":240,"dp":510}},
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 50*400",
+      "sample":"battle",
+      "require":["0x1c520","0x1c6d3","0x1c8f5","0x1c9ad"]
+    },
+    "short-status": {
+      "base":"timed-field-ai-short-physical",
+      "actors":{"0":{"items":{"0":"+171"},"hit":270},"4":{"items":{"0":"+170"},"hit":240}},
+      "keys":"2450 e/75/1143 d/75/1158 e/75/1480 e/75/500 50*420",
+      "sample":"battle",
+      "require":["0x1c520","0x1c6e8","0x1c7d4"]
+    },
+    "battle-cache-exit": {
+      "base":"timed-field-settings", "palette_cache":true, "exit":true,
+      "keys":"2450 e/75/1700 e/75/1600 d/75/800 e/75/2100 r/75/650 e/75/3500 d/75/780 e/75/2100 e/75/7000",
+      "require":["0x2a0ba","0x2a0e2","0x2a11e","0x14fce","0x15014","0x29440","0x293ea","0x293f3"]
+    },
+    "battle-exit": {
+      "base":"timed-field-settings", "keys":"2450 e/75/1700 e/75/1600 d/75/800 e/75/2100 r/75/650 e/75/3500 d/75/780 e/75/2100 e/75/7000", "exit":true,
+      "require":["0x14fce","0x15014","0x29440","0x293ea","0x293f3"]
+    },
+    "title-exit": {
+      "base":"new-game", "menu":"idle", "keys":"1000 u 1000 e/80/8000", "exit":true,
+      "require":["0x2a8f7","0x29440","0x293bd","0x293ea","0x293f3"]
+    },
+    "shop-credit": {
+      "base":"timed-village-shop-equip", "sample":"roster", "members":{"0":{"items":{"0":"+11"}}},
+      "keys":"2450 u/75/5471 e/75/8200 l/75/3500 e/75/7800 r/75/900 e/75/1400 e/75/1300 e/75/1600 e/75/1750 e/75/2200 x/75/1500",
+      "require":["0x33ec4","0x33ecc","0x33f25","0x33f67"]
+    },
+    "shop-blocked": {
+      "base":"timed-village-shop-trade", "sample":"roster", "gold":0,
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3500*3 e/75/7800 r/75/900 e/75/1400 e/75/1500 e/75/1700 e/75/1500 e/75/1600 r/75/900 e/75/1700 e/75/1550 x/75/1300",
+      "require":["0x33dc8","0x33e8e"]
+    },
+    "shop-secret": {
+      "base":"timed-village-shop-equip", "sample":"roster",
+      "keys":"2450 u/75/5471 e/75/8200 r/75/2300 d/75/2300 r/75/2300 a/75/2400 e/75/7800 r/75/800 e/75/1400 x/75/2300 r/75/800 e/75/1400 x/75/2300 r/75/800 e/75/1400 x/75/2300 r/75/800 e/75/1400 x/75/2300 r/75/800 e/75/1400 x/75/2300 x/75/3500",
+      "require":["0x3638d","0x3639b","0x363a9","0x363b7","0x363c5"]
+    },
+    "shop-scroll": {
+      "base":"timed-village-shop-equip", "party":"team5_8", "gold":80000, "sample":"roster",
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3500*4 e/75/7800 r/75/900 e/75/1400 d/75/640 u/75/640 e/75/1300 r/75/550*3 l/75/550*3 d/75/550 u/75/550 e/75/1600 e/75/1750 e/75/2200 x/75/1200*2",
+      "require":["0x32c40","0x32d8f","0x32e47","0x32ee8","0x32f97"]
+    },
+    "chest-funds": {
+      "base":"timed-stage23-hidden-chest", "actors":{"6":{"x":28,"y":1}}, "camera":[21,0], "cursor":[28,1], "sample":"chest",
+      "keys":"2450 e/75/788 d/75/787 e/75/788 d/75/788 e/75/2670 l/75/788 e/75/3000 e/75/2700",
+      "require":["0x1888f","0x188aa"]
+    },
+    "chest-empty": {
+      "base":"timed-stage23-hidden-chest", "actors":{"6":{"x":28,"y":1}}, "camera":[21,0], "cursor":[28,1], "sample":"chest", "chest_funds":{"0":0},
+      "keys":"2450 e/75/788 d/75/787 e/75/788 d/75/788 e/75/2670 l/75/788 e/75/3000 e/75/2700",
+      "require":["0x18867","0x188aa"]
+    },
+    "chest-decline": {
+      "base":"timed-stage23-hidden-chest", "sample":"chest",
+      "keys":"2450 e/75/788 d/75/787 e/75/788 d/75/788 e/75/2670 r/75/788 e/75/3000 e/75/2700",
+      "require":["0x18922"]
+    },
+    "shop-sale": {
+      "base":"timed-village-shop-equip", "sample":"roster",
+      "keys":"2450 u/75/5471 e/75/8200 r/75/3500*3 e/75/7800 r/75/900*2 e/75/1400 r/75/900 e/75/1800 e/75/900 l/75/900 e/75/1200 e/75/1900 e/75/2800 x/75/1500 x/75/1800",
+      "require":["0x34000","0x341fb"]
+    },
+    "chest-exchange": {
+      "base":"timed-stage23-hidden-chest", "actors":{"6":{"items":{"7":194}}}, "sample":"chest",
+      "keys":"2450 e/75/788 d/75/787 e/75/788 d/75/788 e/75/2670 l/75/788 e/75/3000 e/75/2700 e/75/2200 e/75/2400 e/75/1900",
+      "require":["0x186c7","0x18728","0x1878c"]
+    },
+    "chest-refuse": {
+      "base":"timed-stage23-hidden-chest", "actors":{"6":{"items":{"7":194}}}, "sample":"chest",
+      "keys":"2450 e/75/788 d/75/787 e/75/788 d/75/788 e/75/2670 l/75/788 e/75/3000 e/75/2700 r/75/800 e/75/2200 e/75/2000",
+      "require":["0x186c7","0x1880e"]
+    },
+    "chest-cancel": {
+      "base":"timed-stage23-hidden-chest", "actors":{"6":{"items":{"7":194}}}, "sample":"chest",
+      "keys":"2450 e/75/788 d/75/787 e/75/788 d/75/788 e/75/2670 l/75/788 e/75/3000 e/75/2700 e/75/2200 x/75/2400 e/75/1900",
+      "require":["0x186e8","0x187cd"]
+    },
+    "opening-chapter": {
+      "base":"new-game", "keys":"enter*950", "stop":["0x20c60",1850], "require":["0x20c60"]
+    },
+    "demo-exit": {
+      "base":"new-game", "menu":"idle", "keys":"68000 160*38 1000*4 esc/4500/1800 7000 esc 5000",
+      "sample":"demo", "require":["0x2adbd","0x2addf","0x2ae00"]
+    },
+    "demo-two-passes": {
+      "base":"new-game", "menu":"idle", "keys":"65000 5000*220", "stop":["0x2ae00",6200],
+      "sample":"demo", "require":["0x2adcb","0x2ad84","0x2ae00"]
+    },
+    "revive-after-04": {
+      "base": "finish-04", "actors": {"1":{"hp":0,"flags":1},"2":{"hp":0,"flags":1}},
+      "gold": 0, "keys": "e*4 3300 enter*46 esc enter*8", "sample": "roster",
+      "require": ["0x39f23","0x3a23f","0x3a2a8"]
+    },
+    "revive-after-10": {
+      "base":"finish-10", "members":{"9":{"hp":0,"flags":1},"10":{"hp":0,"flags":1},"11":{"hp":0,"flags":1},"12":{"hp":0,"flags":1},"13":{"hp":0,"flags":1},"14":{"hp":0,"flags":1},"15":{"hp":0,"flags":1}},
+      "gold": 80000, "keys": "e*4 3300 enter*46 esc enter*8", "sample":"roster",
+      "require":["0x39f23","0x3a247","0x3a2a8"]
+    }
+  }
+}

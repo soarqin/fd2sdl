@@ -51,33 +51,29 @@ def fd2_units(home, players):
         yield data, units
 
 
-def fdps_units(home, players):
+def fdps_builders(home, stages):
     # sub_23830 读取 COD，按模板顺序调用 sub_232B0。沿用倒地探针的文件、内存及图标替身。
     from unicorn import UC_HOOK_CODE
     from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EIP, UC_X86_REG_ESP
-    from verify_fdps_callbacks import machine, ACTORS, STACK, RETURN, put, word
+    from verify_fdps_callbacks import machine, ACTORS, put
 
     image, _ = original("fdps", home / "FDPS.EXE")
     entries = dict(iter_resources(home / "FIELD.VFS", ".DAT"))
     cods = dict(iter_resources(home / "FIELD.VFS", ".COD"))
     layers = dict(iter_resources(home / "FIELD1.VFS", ".MPL"))
     tables = dict(iter_resources(home / "MISC.VFS", ".DAT"))
-    for stage in range(30):
+    for stage in stages:
         # 留一个空槽走已有队伍的追加路径，免去第一次调用 DOS 堆分配器。
         cpu = machine(image, bytes(80), stage, 1)
         cpu.mem_map(0x400000, 0x80000)
         data = bytes(entries[f"FIELD.VFS/MAP{stage:02}.DAT"])
-        batch = bytearray(data)
-        # 只在构造器的临时 MAP 中合并到第 0 组，一次按原表顺序生成所有模板，坐标取固定模式。
-        for i in range(data[2]):
-            batch[0x83 + 26 * i + 21] = 0
         put(cpu, 0x6013C, 0x400000)
         mpl = layers[f"FIELD1.VFS/M{stage:02}0.MPL"]
         put(cpu, 0x69CB0, 0x460000)
         cpu.mem_write(0x460000, bytes(mpl))
         put(cpu, 0x60144, 0x470000)
         cpu.mem_write(0x470000, bytes(mpl[7:11]))
-        cpu.mem_write(0x400000, bytes(batch))
+        cpu.mem_write(0x400000, data)
         cpu.mem_write(0x410000, bytes(cods[f"FIELD.VFS/MAP{stage:02}.COD"]))
         for i, (ptr, key) in enumerate(
             ((0x63FE0, "ITEM"), (0x63FD4, "ENEMYDAT"), (0x63FD8, "FRIAPRDA"), (0x63FEC, "FRILEVUP"))
@@ -104,6 +100,19 @@ def fdps_units(home, players):
 
         for pc in (0x4265E, 0x39AB0, 0x42D41, 0x29400, 0x428BE, 0x3D478, 0x4308C, 0x23050, 0x567B3):
             cpu.hook_add(UC_HOOK_CODE, hook, begin=pc, end=pc)
+        yield stage, data, cpu
+
+
+def fdps_units(home, players):
+    from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP
+    from verify_fdps_callbacks import ACTORS, STACK, RETURN, put, word
+
+    for stage, data, cpu in fdps_builders(home, range(30)):
+        # 只在构造器的临时 MAP 中合并到第 0 组，一次按原表顺序生成所有模板，坐标取固定模式。
+        batch = bytearray(data)
+        for i in range(data[2]):
+            batch[0x83 + 26 * i + 21] = 0
+        cpu.mem_write(0x400000, bytes(batch))
         sp = STACK + 0xFF00
         if stage == 0:
             # sub_20E90 @0x20e9e 以角色 0 调用 sub_23BC0。名册在独立零初始化区，

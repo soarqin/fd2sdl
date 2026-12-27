@@ -28,8 +28,9 @@ WORK = ART / "runs/original-pc"
 REFERENCE = ART / "dosbox-reference" / ("recovered-pc" if os.getenv("FD_FROM_MEDIA") == "1" else "guest-pc")
 EMULATOR = WORK / "sources/dosbox-0.74-3"
 BINARY = EMULATOR / "src/dosbox"
+SWAP_BINARY = WORK / "sources/swap/dosbox-0.74-3/src/dosbox"
 DEFAULT_PS = Path(os.environ.get("FDPS_INSTALL", "/mnt/d/DOS/FDPS"))
-KEYS = "none 1 2 3 4 5 6 7 8 9 0 q w e r t y u i o p a s d f g h j k l z x c v b n m f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 esc tab backspace enter space leftalt rightalt leftctrl rightctrl leftshift rightshift capslock scrolllock numlock grave minus equals backslash leftbracket rightbracket semicolon quote period comma slash extra_lt_gt printscreen pause insert home pageup delete end pagedown left up down right".split()
+KEYS = "none 1 2 3 4 5 6 7 8 9 0 q w e r t y u i o p a s d f g h j k l z x c v b n m f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 esc tab backspace enter space leftalt rightalt leftctrl rightctrl leftshift rightshift capslock scrolllock numlock grave minus equals backslash leftbracket rightbracket semicolon quote period comma slash extra_lt_gt printscreen pause insert home pageup delete end pagedown left up down right kp1 kp2 kp3 kp4 kp5 kp6 kp7 kp8 kp9 kp0 kpdivide kpmultiply kpminus kpplus kpenter kpperiod".split()
 CONFIG = """[sdl]
 fullscreen=false
 output=surface
@@ -103,10 +104,20 @@ def model(game):
 
 
 class Game:
-    def __init__(self, game, disc=1, cycles=12000, *, bonus_date=False):
+    def __init__(self, game, disc=1, cycles=12000, *, bonus_date=False, observe_exit=False,
+                 ail_log=False, no87=False, tz_rules=False, swap_disc=False, fd2_mdi=False,
+                 sound_card=None, guest_time=None, driver_profile=None, empty_disc=False):
+        import miles
+        from recover import diagnostic_config, dos_settings, empty_iso, mdi_assets
+
         if not __debug__ or sys.byteorder != "little":
             raise ValueError("requires assertions and a little-endian host")
         self.name, self.disc, self.cycles = game, disc, cycles
+        if (swap_disc and game != "fdps") or (empty_disc and not swap_disc):
+            raise ValueError("disc swapping requires FDPS")
+        self.swap_disc = swap_disc
+        self.empty_disc = empty_iso() if empty_disc else None
+        self.binary = SWAP_BINARY if swap_disc else BINARY
         self.home, self.canonical, self.identity, self.le, self.objects, self.raw, self.fix, self.anchor = (
             model(game)
         )
@@ -123,13 +134,16 @@ class Game:
         if game == "fdps":
             media = json.loads((ROOT / "docs/fdps/reference-identity.json").read_bytes())
             required = media["installation"]
-            for ext in ("bin", "cue"):
-                file = self.home / f"CD/FDPS{disc}.{ext}"
-                expected = media["disc"][str(disc)][ext]
-                if file.resolve(strict=True) != file or fingerprint(file) != expected["sha256"]:
-                    raise ValueError(f"wrong disc: {file}")
-                self.hashes[file.name] = expected["sha256"]
-            disc_line = f'imgmount I "{file}" -t iso\n'
+            mounts = ['"empty.iso"'] if empty_disc else []
+            for number in ((3 - disc, disc) if swap_disc and not empty_disc else (disc,)):
+                for ext in ("bin", "cue"):
+                    file = self.home / f"CD/FDPS{number}.{ext}"
+                    expected = media["disc"][str(number)][ext]
+                    if file.resolve(strict=True) != file or fingerprint(file) != expected["sha256"]:
+                        raise ValueError(f"wrong disc: {file}")
+                    self.hashes[file.name] = expected["sha256"]
+                mounts.append(f'"{file}"')
+            disc_line = 'imgmount I ' + ' '.join(mounts) + ' -t iso\n'
         else:
             required = json.loads((ROOT / "docs/formats/original-reference.json").read_bytes())["files"]
         for name, meta in required.items():
@@ -148,17 +162,41 @@ class Game:
                 raise ValueError(f"redirected asset {src}")
             self.sources[src.name] = src
             self.hashes[src.name] = fingerprint(src)
+        self.fd2_mdi = fd2_mdi
+        self.driver_profile = driver_profile
+        self.driver_ini, files, gus = miles.settings(game, self.home, driver_profile, ail_log, fd2_mdi)
+        for name, path in files.items():
+            self.sources[name] = path
+            self.hashes[name] = fingerprint(path)
+        for name, path in mdi_assets(game, self.home, ail_log, fd2_mdi).items():
+            self.sources[name] = path
+            self.hashes[name] = fingerprint(path)
         self.config = CONFIG.format(cycles=cycles, disc=disc_line, exe=game.upper() + ".EXE")
-        self.clock = None
+        # 只在隔离的 DOS 会话里设置原版读的环境变量，保留介质上的驱动和配置原样。
+        self.ail_log = ail_log
+        if ail_log and any(name.upper() == "AIL.LOG" for name in self.sources):
+            raise ValueError("original directory already contains AIL.LOG")
+        hardware, self.clock = diagnostic_config(sound_card, guest_time, ail_log, bonus_date, tz_rules)
+        self.config = self.config.replace("[autoexec]", hardware + gus + "[autoexec]")
+        settings = "".join(s + "\n" for s in dos_settings(ail_log, no87, tz_rules, guest_time))
+        self.config = self.config.replace("C:\n", "C:\n" + settings)
+        # 游戏退回 DOS 后继续保留解释器，供主机取回最后一次取指和正常返回的证据。
+        self.observe_exit = observe_exit
+        if observe_exit:
+            if any(name.upper() == "FDEXIT.OK" for name in self.sources):
+                raise ValueError("return marker already exists")
+            self.config = self.config.removesuffix("exit\n") + "echo returned>FDEXIT.OK\n"
         if bonus_date:
             # 0.74-3 没有内建 DATE，INT 21h/AH=2Bh 仅改变 DOSBox 内部 dos.date。
             # mov cx,1998 / mov dx,011Ch / mov ah,2Bh / int 21h / ret
             self.clock = bytes.fromhex("b9 ce07 ba 1c01 b4 2b cd21 c3")
-            if game != "fdps" or "DAY.COM" in self.hashes:
+            if game != "fdps":
                 raise ValueError("unsupported guest date")
-            self.config = self.config.replace(
-                "C:\nFDPS.EXE", f"C:\nrem {self.clock.hex()}\nDAY.COM\nFDPS.EXE"
-            )
+        if self.clock:
+            if any(name.upper() == "DAY.COM" for name in self.sources):
+                raise ValueError("guest date file already present")
+            command = f"\n{game.upper()}.EXE\n"
+            self.config = self.config.replace(command, f"\nrem {self.clock.hex()}\nDAY.COM" + command)
 
     def __enter__(self):
         safe_folder(WORK)
@@ -168,6 +206,8 @@ class Game:
         self.work = Path(self.scratch.name)
         self.directory = self.work / "game"
         self.directory.mkdir()
+        if self.empty_disc:
+            (self.work / "empty.iso").write_bytes(self.empty_disc)
         (self.work / "dosbox.conf").write_text(self.config, encoding="utf8")
         for name, source in self.sources.items():
             shutil.copyfile(source, self.directory / name)
@@ -183,14 +223,23 @@ class Game:
             finally:
                 self.lock.close()
 
-    def start(self, fixture):
+    def start(self, fixture, *, palette_cache=False):
+        from recover import palette_files
+
+        if self.empty_disc and (self.work / "empty.iso").read_bytes() != self.empty_disc:
+            raise ValueError("wrong initial disc")
         if self.play:
             self.play.close()
-        # 每次冷启动恢复全部受游戏改写的副本。仅清理本轮副本内的文件。
+        # 仅允许保留本轮原版启动生成并核对过的四份混色表，仍恢复其他文件。
+        keep = palette_files(self.name, palette_cache)
+        for name, expected in keep.items():
+            path = self.directory / name
+            if path.resolve() != path or not path.is_file() or fingerprint(path) != expected:
+                raise ValueError(f"wrong generated palette cache: {name}")
         for path in self.directory.iterdir():
             if path.resolve() != path or not path.is_file():
                 raise ValueError(f"unexpected path {path}")
-            if path.name not in self.sources:
+            if path.name not in self.sources and path.name not in keep:
                 path.unlink()
         for name, source in self.sources.items():
             copy = self.directory / name
@@ -198,6 +247,17 @@ class Game:
                 shutil.copyfile(source, copy)
             if fingerprint(copy) != self.hashes[name]:
                 raise ValueError(f"changed asset {name}")
+        # 先核对介质，再只改本次副本。媒体摘要保留原文件，另外记录游戏启动时实际可见的 INI。
+        for name, data in self.driver_ini.items():
+            copy = self.directory / name
+            if copy.resolve() != copy:
+                raise ValueError(f"redirected INI: {name}")
+            if data is None:
+                copy.unlink()
+            else:
+                copy.write_bytes(data)
+            if (copy.read_bytes() if copy.exists() else None) != data:
+                raise ValueError(f"wrong startup INI: {name}")
         if fixture:
             (self.directory / self.save).write_bytes(fixture)
         if self.clock:
@@ -226,7 +286,7 @@ class Session:
         self.log = game.work / "guest.log"
         with remote, self.log.open("wb") as log:
             self.proc = subprocess.Popen(
-                [BINARY, "-conf", "dosbox.conf", "-noconsole"],
+                [game.binary, "-conf", "dosbox.conf", "-noconsole"],
                 cwd=game.work,
                 env=env,
                 pass_fds=(remote.fileno(),),
@@ -299,6 +359,15 @@ class Session:
     def key(self, key, hold=65, gap=150):
         self.step(hold, key)
         self.step(gap)
+
+    def swap_disc(self):
+        if not self.game.swap_disc:
+            raise ValueError("not a two-disc session")
+        self.send(9)
+        tick, = self.words(1)
+        if tick != self.age:
+            raise ValueError("unexpected disc swap time")
+        return tick
 
     def watch(self, addrs):
         self.send(6, len(addrs), *addrs)

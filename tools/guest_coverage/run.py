@@ -167,7 +167,19 @@ def field_state(s):
     )
 
 
-def capture(g, name, fixture, route, *, menu="continue", require=(), source=None, play=commands, field=False):
+def capture(
+    g,
+    name,
+    fixture,
+    route,
+    *,
+    menu="continue",
+    require=(),
+    source=None,
+    previous_source=None,
+    play=commands,
+    field=False,
+):
     """成功条件包括精确标题、原版存档解码、读档响应和指定的分支。不会把计划中的动作自动算作已到达。"""
     safe_folder(REFERENCE)
     if not name or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789_-" for c in name):
@@ -193,8 +205,17 @@ def capture(g, name, fixture, route, *, menu="continue", require=(), source=None
     )
     if field:
         scenario["field_snapshots"] = True
-    key = sha(json.dumps(scenario, sort_keys=True).encode())[:16]
-    path = REFERENCE / f"{g.name}-{name}-{key}"
+
+    def folder(plan):
+        key = sha(json.dumps(plan, sort_keys=True).encode())[:16]
+        return REFERENCE / f"{g.name}-{name}-{key}"
+
+    path = folder(scenario)
+    if previous_source and not path.exists():
+        previous = dict(scenario, source=previous_source)
+        earlier = folder(previous)
+        if earlier.exists():
+            path, scenario = earlier, previous
     if path.exists():
         if path.is_symlink() or path.resolve() != path:
             raise ValueError(f"redirected evidence {path}")

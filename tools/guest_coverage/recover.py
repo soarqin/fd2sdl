@@ -3,6 +3,7 @@
 import argparse
 from collections import defaultdict
 from functools import lru_cache
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -13,7 +14,12 @@ if __package__:
 else:
     from templates import ROOT, fd2_units, fdps_units, validate
 from fd2_save_checks import FILE_SIZE, META, SLOT_BASE, SLOT_STRIDE, ROSTER_SIZE, UNITS, STRIDE, crypt
-from original_trace import digest
+
+# 63745b9 的记录使用整份输入清单的摘要。兼容它时仍要逐项核对存档、按键和必经入口。
+FIRST_MANIFEST = {
+    "fd2": "22f898b5b111ec024548821535ac06d9af7b93914908efd25c6feec572efc4f8",
+    "fdps": "7b7e198e341e514d5bf5ad43a29831d0cee9c0ae11229a63922d90ab5c777827",
+}
 
 # 只给新档的有意义字段赋值。原版写入不完整的堆尾和缓存不参与输入定义。
 FIELDS = {
@@ -213,6 +219,15 @@ def recipe_path(game):
     return Path(__file__).with_name("scenarios") / (game + ".json")
 
 
+def recipe_sources(game, name, case):
+    # 单条路线以外的调整不影响本条。模板、队伍、关卡变化由生成后的存档摘要核对。
+    data = json.dumps(case, sort_keys=True, separators=(",", ":")).encode()
+    return {"recipe": name, "route_sha256": sha256(data).hexdigest()}, {
+        "recipe": name,
+        "sha256": FIRST_MANIFEST[game],
+    }
+
+
 @lru_cache(maxsize=2)
 def inputs(game, home):
     spec = json.loads(recipe_path(game).read_bytes())
@@ -287,6 +302,7 @@ def collect(game, home, selected, verify_only):
                 raise ValueError("game source changed")
             for name, case, raw, script in group:
                 try:
+                    source, previous_source = recipe_sources(game, name, case)
                     capture(
                         g,
                         name,
@@ -294,7 +310,8 @@ def collect(game, home, selected, verify_only):
                         script,
                         menu=case.get("menu", "continue"),
                         field=case.get("field", False),
-                        source={"recipe": name, "sha256": digest(recipe_path(game))},
+                        source=source,
+                        previous_source=previous_source,
                         require=[int(v, 16) for v in case.get("require", [])],
                     )
                 except Exception as exc:

@@ -3529,7 +3529,7 @@
     "victory-00": {"stage":0,"turn":1,"camera":[5,11],"cursor":[8,15],"focus":[3,4],"gold":0,"options":[0,1,1,1],"party":"team0_1","formation":"map0_145","cycles":8000,"keys":"z e x 1800 enter*27"},
     "victory-01": {"stage":1,"turn":1,"camera":[9,13],"cursor":[19,14],"focus":[10,1],"gold":1000,"options":[0,1,1,1],"party":"team1_8","formation":"map1_146","cycles":8000,"keys":"z e x 1800 enter*27"},
     "victory-02": {"stage":2,"turn":1,"camera":[3,18],"cursor":[6,22],"focus":[3,4],"gold":0,"options":[0,1,1,1],"party":"team2_9","formation":"map2_147","cycles":8000,"keys":"z e x 1800 enter*27"},
-    "victory-03": {"stage":3,"turn":1,"camera":[3,3],"cursor":[8,9],"focus":[5,6],"gold":0,"options":[0,1,1,1],"party":"team4_2","formation":"map3_148","cycles":8000,"keys":"z e x 1800 enter*27"},
+    "victory-03": {"stage":3,"turn":1,"camera":[3,3],"cursor":[8,9],"focus":[5,6],"gold":0,"options":[0,1,1,1],"party":"team4_2","formation":"map3_148","cycles":8000,"keys":"z 1000 enter/160/800 esc/140/1800 enter*27","require":["0x231bc"]},
     "victory-04": {"stage":4,"turn":9,"camera":[26,4],"cursor":[34,8],"focus":[8,4],"gold":0,"options":[0,1,1,1],"party":"team4_2","formation":"map4_149","cycles":8000,"keys":"z e x 1800 enter*27"},
     "victory-05": {"stage":5,"turn":15,"camera":[5,17],"cursor":[10,19],"focus":[5,2],"gold":0,"options":[0,1,1,1],"party":"team5_17","formation":"map5_150","cycles":8000,"keys":"z e x 1800 enter*27"},
     "victory-06": {"stage":6,"turn":10,"camera":[3,8],"cursor":[8,13],"focus":[5,5],"gold":0,"options":[0,1,1,1],"party":"team6_18","formation":"map6_151","cycles":8000,"keys":"z e x 1800 enter*27"},

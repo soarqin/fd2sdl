@@ -196,17 +196,17 @@ class Audit:
         if isinstance(src, str):
             check(asset(local(src)) == cfg["fixture_sha256"], "archived fixture mismatch")
         elif "recipe" in src:
-            from recover import inputs, rebuild, recipe_path, route
+            from recover import inputs, rebuild, recipe_sources, route
 
+            case = inputs(self.name, self.home)[1][cfg["name"]]
             check(
-                src["recipe"] == cfg["name"] and digest(recipe_path(self.name)) == src["sha256"],
+                src in recipe_sources(self.name, cfg["name"], case),
                 "different recovery recipe",
             )
             check(
                 checksum(rebuild(self.name, self.home, cfg["name"])) == cfg["fixture_sha256"],
                 "reconstructed fixture differs from the media",
             )
-            case = inputs(self.name, self.home)[1][cfg["name"]]
             check(
                 cfg["menu"] == case.get("menu", "continue")
                 and cfg["route"] == route(case["keys"])

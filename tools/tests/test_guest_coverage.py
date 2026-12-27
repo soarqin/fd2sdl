@@ -13,6 +13,18 @@ from original_cases import fd2_cases, fdps_cases, media_cases
 
 
 class GuestTest(unittest.TestCase):
+    def test_recipe_identity_tracks_only_the_selected_route(self):
+        routes = {"a": {"keys": "e", "stage": 1}, "b": {"keys": "z", "stage": 2}}
+        first, archived = recover.recipe_sources("fd2", "a", routes["a"])
+        routes["b"]["keys"] = "e*2"
+        self.assertEqual(recover.recipe_sources("fd2", "a", dict(stage=1, keys="e"))[0], first)
+        routes["a"]["require"] = ["0x231bc"]
+        updated, old = recover.recipe_sources("fd2", "a", routes["a"])
+        self.assertNotEqual(first, updated)
+        self.assertNotEqual(old, updated)
+        self.assertEqual(archived, old)
+        self.assertNotIn(archived, recover.recipe_sources("fdps", "a", routes["a"]))
+
     def test_fdps_media_checks_fixed_assets_without_a_player_save(self):
         install = Path("installation")
         manifest = templates.ROOT / "docs/fdps/reference-identity.json"

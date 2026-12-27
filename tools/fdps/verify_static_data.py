@@ -63,7 +63,7 @@ def verify_ai_revival(raw, document, clip):
         raise ValueError("original revival effect or actor fields differ")
 
 
-def verify_field_commands(raw, document):
+def verify_field_commands(raw, fixups, document):
     # sub_14AB0 / sub_14EA0 的问题、肯定答复和否定答复各有独立的原版调用点。
     sites = {
         "field.1": (0x14BCA, 0x14C02, 0x14D7C),
@@ -100,6 +100,15 @@ def verify_field_commands(raw, document):
     flow = flows["chest.0"]
     nodes = {node["id"]: node for node in flow["nodes"]}
     terrain = nodes[flow["entry"]]
+    # sub_184F0 先播放 CHESS.WAV，类型 2 等待、收框，再按奖励编号调用 0x601c4 的事件表。
+    event = nodes[nodes["open_sound"]["on"]["next"]]
+    if (event["op"] != "chest_event" or event["on"] != {"yes": "award", "no": "reward_type"} or
+            raw[0x188d8:0x188da] != b"\xff\x92" or fixups.get(0x188da) != (4, 2, 0x1c4) or
+            fixups.get(0x601c4 + 7 * 4) != (4, 1, 0x270e0)):
+        raise ValueError("original player chest event dispatch differs")
+    check_push(0x188b8, event["args"][0])
+    check_call(raw, 0x188bd, 0x3d370, "chest event delay")
+    check_call(raw, 0x188c5, 0x20820, "chest event panel close")
     for edge, address in (("no", 0x1859D), ("yes", 0x185A6)):
         question = nodes[terrain["on"][edge]]
         if raw[address:address + 3] != bytes.fromhex("c745f8") or \
@@ -604,8 +613,53 @@ def verify_fallen_and_duels(raw, campaign):
         check_call(raw, at, dest, "stage 23 original call")
 
 
+def verify_title_demo(raw, flow):
+    # sub_2AC10 单独编队，绕过章节入口表。逐条核对加入次序、坐标、法术和演示专用属性。
+    if unpack_from("<I", raw, 0x2ac22)[0] != 25 or raw[0x2acfe:0x2ad02] != bytes.fromhex("83 7d f4 0c"):
+        raise ValueError("unexpected demo stage or roster size")
+    steps = []
+    for site in range(0x2ac37, 0x2acaf, 10):
+        if raw[site] != 0x6a or raw[site + 7:site + 10] != bytes.fromhex("83 c4 04"):
+            raise ValueError(f"unexpected demo recruit at {site:#x}")
+        check_call(raw, site + 2, 0x23bc0, "demo recruit")
+        steps.append(("recruit", [raw[site + 1]]))
+    check_call(raw, 0x2acaf, 0x22750, "demo deployment")
+    check_call(raw, 0x2acc0, 0x2d210, "demo positioning")
+    if raw[0x2acbe] != 0x6a or raw[0x2acce:0x2acd0] != b"\xc6\x00":
+        raise ValueError("unexpected demo position")
+    steps.extend([("deploy", []), ("demo_position", [raw[0x2acbf], raw[0x2acd0]])])
+    for site in (0x2acdf, 0x2aceb):
+        if raw[site:site + 4:2] != b"\x6a\x6a":
+            raise ValueError(f"unexpected demo spell at {site:#x}")
+        check_call(raw, site + 4, 0x282b0, "demo spell")
+        steps.append(("learn_spell", [raw[site + 3], raw[site + 1]]))
+    stats = []
+    for i, offset in enumerate((64, 66, 68, 70, 72, 76)):
+        site = 0x2ad27 + i * 9
+        if raw[site:site + 4] != bytes((0x66, 0xc7, 0x40, offset)):
+            raise ValueError(f"unexpected demo stat at {site:#x}")
+        stats.append(unpack_from("<H", raw, site + 4)[0])
+    if (stats[0] != stats[1] or stats[2] != stats[3] or raw[0x2ad20:0x2ad24] != bytes.fromhex("c6 40 06 01")
+            or raw[0x2ad5c:0x2ad5f] != bytes.fromhex("c7 45 f8")
+            or raw[0x2adc5:0x2adc8] != bytes.fromhex("83 7d f4")):
+        raise ValueError("unexpected demo attributes or loop")
+    for site in (0x2adcb, 0x2adea):
+        check_call(raw, site, 0x2db50, "demo action reset")
+    steps.append(("demo_start", [stats[0], stats[2], *stats[4:], unpack_from("<I", raw, 0x2ad5f)[0], raw[0x2adc8]]))
+    nodes = {node["id"]: node for node in flow["nodes"]}
+    key = flow["entry"]
+    for op, args in steps:
+        node = nodes.pop(key)
+        if (node["op"], node["args"]) != (op, args):
+            raise ValueError(f"demo deployment differs at {key}")
+        key = node["on"].get("next")
+    if key or nodes:
+        raise ValueError("unexpected demo continuation")
+
+
 def verify_deployments(raw, document):
     flows = {flow["id"]: flow for flow in document["flows"]}
+    verify_title_demo(raw, flows["demo.25"])
 
     for stage in range(30):
         key = f"stage.{stage}"
@@ -680,6 +734,11 @@ def verify_scripted_ray(raw, flow):
              (0x10749, 0x2beb0))
     for site, target in calls:
         check_call(raw, site, target, "scripted ray call")
+    # sub_27180 读取偏移 0、2 的两个有符号字，光标到达上限时取上限减一。
+    if (raw[0x27360:0x27377] != bytes.fromhex("a1b09c00000fbf008945f0a1b09c00000fbf40028945f4") or
+            raw[0x273fd:0x27412] != bytes.fromhex("a1983f00003b45f07c0b8b45f048a3983f0000eb13") or
+            raw[0x27425:0x2743a] != bytes.fromhex("a1943f00003b45f47c0b8b45f448a3943f0000eb13")):
+        raise ValueError("AI ray cursor bounds differ")
     name = 0x60000 + unpack_from("<I", raw, 0x1d822)[0]
     if (raw[name:name + 10] != b"Explo.Saf\0" or raw[0x26a5e:0x26a61] != bytes.fromhex("83 f8 1e") or
             raw[0x1d727:0x1d72e] != bytes.fromhex("66 83 78 40 00 74 02") or
@@ -898,7 +957,7 @@ def verify(executable, tables):
     identity = load_json(ROOT / "docs/fdps/reference-identity.json")
     if hashlib.sha256(data).hexdigest() != identity["installation"]["FDPS.EXE"]["sha256"]:
         raise ValueError("FDPS.EXE reference SHA-256 mismatch")
-    raw = read_model(data)[3]
+    raw, fixups = read_model(data)[3:5]
 
     def read(name):
         return load_json(tables / (name + ".json"))
@@ -992,7 +1051,7 @@ def verify(executable, tables):
             raise ValueError(f"{label} at LE VA {address:#x}: expected {original}, found {values}")
     verify_village_services(raw, shops, load_json(tables.parent / "flows/village_service.json"),
                            read("fdps_village_scene")["growth_fragments"])
-    commands = verify_field_commands(raw, load_json(tables.parent / "flows/field_command.json"))
+    commands = verify_field_commands(raw, fixups, load_json(tables.parent / "flows/field_command.json"))
     verify_ai_revival(raw, load_json(tables.parent / "flows/field_turn.json"),
                       load_json(tables / "fdps_interface.json")["round_clips"]["recovery"])
     verify_field_items(raw, load_json(tables.parent / "flows/field_item.json"), read("fdps_interface")["spell_hit_saf_alias"])
@@ -1012,15 +1071,69 @@ def verify(executable, tables):
     return len(fields), commands, len(routes)
 
 
+def verify_layer_flags(layers, attributes):
+    """sub_2C330 的两个待覆盖分支分别要求 ATTR 低三位为 1 或最高位置位。"""
+    records = cells = 0
+    for name, layer in layers.items():
+        table = attributes[f"FIELD2.VFS/ATTR{name[-7:-4]}.DAT"]
+        count, = unpack_from("<H", table, 7)
+        width, height = unpack_from("<HH", layer, 7)
+        if not count or len(table) < 17 + 4 * count or len(layer) < 11 + 2 * width * height:
+            raise ValueError(f"truncated layer or attributes for {name}")
+        # 检查整张表，包含开门、开箱和剧本换格后才有机会读到的图块。
+        for tile in range(count):
+            flags = table[17 + tile * 4]
+            if flags & 0x80 or flags & 7 == 1:
+                raise ValueError(f"check sub_2C330 coverage for {name} tile {tile}, flags {flags:#x}")
+        if any(i >= count for i in unpack_from(f"<{width * height}H", layer, 11)):
+            raise ValueError(f"tile outside attribute table for {name}")
+        records += count
+        cells += width * height
+    print(f"{len(layers)} layers, {cells} cells, {records} attributes: none select 0x2c52e or 0x2c579")
+
+
+def verify_ray_limits(layers, items):
+    # 上下限取自 MPL 标记。只对第一层地图内起点、合法道具和轴向相邻选格作结论。
+    if any(bytes(layer[:4]) != b"MPL\0" for layer in layers.values()):
+        raise ValueError("unexpected MPL signature")
+    rays = {i: items[i*23 + 16] - 16 for i in range(len(items) // 23)
+            if items[i*23 + 13] == 30 and items[i*23 + 16] > 16}
+    if len(items) != 251 * 23 or rays != {99: 14, 199: 14}:
+        raise ValueError("unexpected AI ray ranges")
+    grids = [unpack_from("<HH", layer, 7) for name, layer in layers.items() if name.endswith("0.MPL")]
+    limits = unpack_from("<hh", b"MPL\0")
+    reach = [max(axis) - 1 + max(rays.values()) for axis in zip(*grids)]
+    if len(reach) != 2 or any(pos >= bound for pos, bound in zip(reach, limits)):
+        raise ValueError("recheck upper AI ray branches")
+    print(f"{len(grids)} base layers: AI ray maxima {reach}, MPL bounds {limits}, "
+          "in-map origins cannot reach 0x27407 or 0x2742f")
+
+
+def verify_target_types(items, spells):
+    # sub_252B0 @0x25496、sub_27C20 @0x27dda 将表中目标类型传给 sub_11E50。
+    # 只约束表内的有效编号，不能据此推断其他调用点的参数。
+    if len(items) != 251 * 23 or len(spells) != 40 * 7:
+        raise ValueError("unexpected item or spell table size")
+    if 2 in items[21::23] or 2 in spells[6::7]:
+        raise ValueError("recheck target type 2 in sub_11E50")
+    if set(items[13::23]) & {25, 28}:
+        raise ValueError("recheck second item selection at 0x25602")
+    print("251 items and 40 spells: none target type 2 at 0x1206c, no item effect 25 or 28 at 0x25602")
+
+
 def verify_field_grids(install, events):
     identity = load_json(ROOT / "docs/fdps/reference-identity.json")["installation"]
-    for name in ("FIELD.VFS", "FIELD1.VFS", "FIELD2.VFS"):
+    for name in ("FIELD.VFS", "FIELD1.VFS", "FIELD2.VFS", "MISC.VFS"):
         if hashlib.sha256((install / name).read_bytes()).hexdigest() != identity[name]["sha256"]:
             raise ValueError(f"{name} differs from the original installation")
     maps = dict(iter_resources(install / "FIELD.VFS", ".DAT"))
     details = dict(iter_resources(install / "FIELD1.VFS", ".DTL"))
     layers = dict(iter_resources(install / "FIELD1.VFS", ".MPL"))
     attributes = dict(iter_resources(install / "FIELD2.VFS", ".DAT"))
+    verify_layer_flags(layers, attributes)
+    misc = dict(iter_resources(install / "MISC.VFS", ".DAT"))
+    verify_ray_limits(layers, misc["MISC.VFS/ITEM.DAT"])
+    verify_target_types(misc["MISC.VFS/ITEM.DAT"], misc["MISC.VFS/MAGICDAT.DAT"])
     expected = set()
     for group in ("arrivals", "arrival_strategies", "arrival_scripts", "arrival_departures", "landing_events"):
         for row in events[group]:
@@ -1030,6 +1143,7 @@ def verify_field_grids(install, events):
             expected.add(key)
     observed = set()
     cells = event_cells = 0
+    rewards = [0, 0]
     mode_one = []
     # sub_2E030：分别按 MPL、DTL 行宽取格；开箱和门的属性位优先于事件号。
     for stage in range(30):
@@ -1046,7 +1160,13 @@ def verify_field_grids(install, events):
             for x in range(width):
                 index = detail[16 + y * detail_width + x]
                 tile, = unpack_from("<H", layer, 11 + 2 * (y * width + x))
-                if not index or attribute[17 + 4 * tile] & 0x60:
+                terrain = attribute[17 + 4 * tile] & 0x60
+                if terrain in (0x20, 0x40):
+                    # 0 号箱有效。特殊档才把该三字节记录改为类型 2。
+                    if index >= 16 or metadata[83 + 3 * index] not in (0, 1):
+                        raise ValueError(f"unexpected reward in MAP{stage:02} at ({x},{y})")
+                    rewards[metadata[83 + 3 * index]] += 1
+                if not index or terrain:
                     continue
                 event, mode = unpack_from("BB", metadata, 49 + 2 * index)
                 if event == 255:
@@ -1055,6 +1175,9 @@ def verify_field_grids(install, events):
                 event_cells += 1
                 if mode == 1:
                     mode_one.append(f"MAP{stage:02}/{event}@({x},{y})")
+    if rewards != [130, 28]:
+        raise ValueError(f"unexpected item and funds chest counts {rewards}")
+    print(f"{sum(rewards)} chest cells: {rewards[0]} item, {rewards[1]} funds, no event rewards")
     if observed != expected:
         raise ValueError(f"field arrival bindings differ: missing {sorted(observed - expected)}, "
                          f"absent from maps {sorted(expected - observed)}")
@@ -1075,7 +1198,7 @@ def main():
     except (OSError, KeyError, ValueError) as error:
         parser.exit(1, f"FDPS reference check failed: {error}\n")
     print(f"FDPS.EXE: {tables} table projections, {commands} field command dialogues, 3 conditional field items, 8 attack effect graphs, earthquake sound and camera loops, spell 11 film, white fade and hit SAF, player duel backdrops and ray selection, spell 33 map overlay and healing order, 30 chapter entries and focus slots, "
-          f"30 recruitment and deployment sequences, the mode 11 revival, 3 room outcomes, the ICON14 ray, {routes} victory routes, "
+          f"30 recruitment and deployment sequences, the title demo, the mode 11 revival, 3 room outcomes, the ICON14 ray, {routes} victory routes, "
           "3 slot images, 5 shop dialogues, 24 village key rows, member inspection, purchases, refunds, sales, full and empty bags, "
           "promotion candidates, cancellation, 3 growth pages, equipment, item transfer and the tavern service branches match")
 

@@ -174,6 +174,13 @@ fail:
     return NULL;
 }
 
+/* sub_336D0 @0x339ba 的不可选成员和村庄行走残影都使用 FDE.PAL 混色。
+ * 标题读手工槽时还没有载入地图，不能依赖地图入口先建表。 */
+bool fdps_opening_scene_set_palette(fdps_opening_scene *scene, const uint8_t palette[VGA_PALETTE_SIZE]) {
+    return (scene && fdps_saf_palette_init(&scene->mix, palette, VGA_PALETTE_SIZE) == 0) ||
+           SDL_SetError("Invalid original scene palette");
+}
+
 void fdps_opening_scene_close(fdps_opening_scene *scene) {
     if (!scene) return;
     fdps_opening_scene_unload_village(scene);
@@ -257,10 +264,7 @@ static bool load_map(fdps_opening_scene *scene, const fdps_resume_state *state) 
             }
         }
     }
-    if (fdps_saf_palette_init(&scene->mix, state->palette, sizeof(state->palette)) != 0) {
-        SDL_SetError("Invalid opening scene palette for map %u", stage);
-        goto fail;
-    }
+    if (!fdps_opening_scene_set_palette(scene, state->palette)) goto fail;
     for (unsigned i = 0; i < SCENE_LAYERS; ++i) {
         scene_image *slot = &scene->images[i == 0 ? MAP : MAP_BACKGROUND];
         close_image(slot);
@@ -652,6 +656,16 @@ static unsigned idle_phase(unsigned tick) {
     return phase == 3 ? 1 : phase;
 }
 
+/* sub_288F0 @0x28c73 先登记解咒提示，再于 0x28c86 清除目标状态。 */
+static bool cure_spell_target(const fdps_field_view *field, const fdps_resume_state *state,
+                              const fdps_saved_unit *actor) {
+    const fdps_field_spell_choice *spell = field ? field->cure_spell : NULL;
+    if (!spell) return false;
+    for (unsigned i = 0; i < spell->count; ++i)
+        if (actor == &state->snapshot.actors[spell->targets[i]]) return true;
+    return false;
+}
+
 static bool draw_actor(fdps_opening_scene *scene, fdps_opening_view view, unsigned tick, bool shadow,
                        const fdps_saved_unit *actor, const fdps_field_view *field) {
     /* sub_2CDA0 @0x2cda0 在每个槽重新取时。末关测得空槽约 4 µs，裁剪分支继续算坐标。 */
@@ -679,7 +693,8 @@ static bool draw_actor(fdps_opening_scene *scene, fdps_opening_view view, unsign
     unsigned phase = idle_phase(tick);
     int x = TILE * cell.x - view.camera_x + walk_dx[facing] * 4 * (int)step;
     int y = TILE * cell.y - view.camera_y + walk_dy[facing] * 4 * (int)step - 6;
-    const bool locked = actor->action_lock &&
+    const bool cured = cure_spell_target(field, view.scene, actor);
+    const bool locked = !cured && actor->action_lock &&
                         (!field || field->cure_target != actor || field->cure_kind != FDPS_FIELD_CURE_LOCK);
     if (locked) {
         phase = 0;
@@ -722,7 +737,7 @@ static bool draw_actor(fdps_opening_scene *scene, fdps_opening_view view, unsign
     uint8_t poison = actor->poison_turns;
     if (field && field->cure_target == actor && field->cure_kind == FDPS_FIELD_CURE_POISON) poison = 0;
     const uint8_t statuses[] = {actor->defense_boost, actor->attack_boost, actor->accuracy_boost,
-                                poison, actor->bytes_27_36[0]};
+                                cured ? 0 : poison, cured ? 0 : actor->bytes_27_36[0]};
     unsigned count = 0;
     for (unsigned status = 0; status < SDL_arraysize(statuses); ++status) count += statuses[status] != 0;
     if (count) {
@@ -1047,7 +1062,9 @@ bool fdps_opening_scene_draw_field(fdps_opening_scene *scene, const fdps_session
         view.cursor_y = field->cursor_y;
     }
     const fdps_session *range = mode == FDPS_FIELD_SELECT_LANDING || targeting ? session : NULL;
-    if (!draw_world(scene, view, time, player_cursor || phase_cursor, WORLD_FIELD, range, field)) return false;
+    /* sub_15860 @0x15973 重画菜单底图，sub_2C6A0 @0x2c6ac 在影子和单位下方画普通光标。 */
+    const bool menu_cursor = mode == FDPS_FIELD_UNIT_MENU && field->menu_cursor;
+    if (!draw_world(scene, view, time, player_cursor || phase_cursor || menu_cursor, WORLD_FIELD, range, field)) return false;
     if (mode == FDPS_FIELD_UNIT_MENU || mode == FDPS_FIELD_SYSTEM_MENU || mode == FDPS_FIELD_ITEM_MENU ||
         mode == FDPS_FIELD_SAVE_MENU || mode == FDPS_FIELD_SETTINGS_MENU) {
         if (!draw_field_menu(scene, view, time, field)) return false;
@@ -1435,6 +1452,13 @@ static bool inventory_number(const fdps_opening_scene *scene, unsigned pos, int 
 }
 
 /* sub_17740 @0x17740 将 BAR.CEL 的填充段和空白段合并。 */
+/* sub_16300 @0x16300、sub_19310 @0x19310 和 sub_1CDC0 @0x1cdc0 都读有符号
+ * 16 位数。上限非正时不填充，正值向上取整。显示时限宽，保留存档原字节。 */
+unsigned fdps_gauge_width(unsigned value, unsigned maximum, unsigned width) {
+    if (!maximum || maximum > INT16_MAX || value > INT16_MAX) return 0;
+    return (width * SDL_min(value, maximum) + maximum - 1) / maximum;
+}
+
 static bool inventory_gauge(const fdps_opening_scene *scene, unsigned pos, unsigned frame, unsigned value, unsigned max) {
     enum { WIDTH = 117, HEIGHT = 8 };
     const fdps_cel *cel = &scene->images[INVENTORY_GAUGE].cel;
@@ -1442,7 +1466,7 @@ static bool inventory_gauge(const fdps_opening_scene *scene, unsigned pos, unsig
     if (cel->info.width != WIDTH || cel->info.height != HEIGHT ||
         fdps_cel_decode(cel, 0, empty, WIDTH, sizeof(empty)) != 0 ||
         fdps_cel_decode(cel, frame, bar, WIDTH, sizeof(bar)) != 0) return SDL_SetError("Invalid BAR.CEL");
-    const unsigned filled = max ? SDL_min(WIDTH, (WIDTH * value + max - 1) / max) : 0;
+    const unsigned filled = fdps_gauge_width(value, max, WIDTH);
     for (unsigned y = 0; y < HEIGHT; ++y) {
         for (unsigned x = 0; x < WIDTH; ++x) {
             const uint8_t pixel = (x < filled ? bar : empty)[y * WIDTH + x];
@@ -1488,10 +1512,11 @@ static bool inventory_status(fdps_opening_scene *scene, const fdps_saved_unit *a
         !inventory_text(scene, actor->class_id + 161u, 192, 23) ||
         !inventory_text(scene, actor->byte_1f + 151u, 263, 23) ||
         !inventory_gauge(scene, 37782, 1, hp, max_hp) || !inventory_gauge(scene, 43862, 2, mp, max_mp) ||
-        !inventory_number(scene, 39128, (int)hp, 4, hp != max_hp ? 3 : 0) ||
-        !inventory_number(scene, 39157, (int)max_hp, 4, 0) ||
-        !inventory_number(scene, 45208, (int)mp, 4, mp != max_mp ? 3 : 0) ||
-        !inventory_number(scene, 45237, (int)max_mp, 4, 0) ||
+        /* sub_16300 @0x1633a..0x16358 对四个 WORD 都作符号扩展，再交给 sub_17530。 */
+        !inventory_number(scene, 39128, (int16_t)hp, 4, hp != max_hp ? 3 : 0) ||
+        !inventory_number(scene, 39157, (int16_t)max_hp, 4, 0) ||
+        !inventory_number(scene, 45208, (int16_t)mp, 4, mp != max_mp ? 3 : 0) ||
+        !inventory_number(scene, 45237, (int16_t)max_mp, 4, 0) ||
         !inventory_number(scene, 49662, actor->level, 2, 0) ||
         !inventory_number(scene, 52536, actor->experience == 255 ? 1000 : actor->experience, 3, 0) ||
         !inventory_number(scene, 49718, actor->movement_points, 2, 0) ||
@@ -1817,10 +1842,10 @@ static bool village_glyph(const fdps_opening_scene *scene, uint16_t glyph, unsig
     return true;
 }
 
-static bool village_text(const fdps_opening_scene *scene, unsigned fragment, const fdps_text_values *values,
-                         unsigned x, unsigned y, uint8_t color, uint8_t *pixels) {
+static bool village_text_from(const fdps_opening_scene *scene, const char *name, unsigned fragment,
+                              const fdps_text_values *values, unsigned x, unsigned y, uint8_t color, uint8_t *pixels) {
     fdps_text_dialogue text = {0};
-    if (!fdps_text_load_dialogue(&text, scene->field.file, &scene->field.index, "FDETXT00.TXT", fragment, values))
+    if (!fdps_text_load_dialogue(&text, scene->field.file, &scene->field.index, name, fragment, values))
         return false;
     fdps_text_cursor cursor = {0};
     unsigned column = x;
@@ -1838,6 +1863,11 @@ static bool village_text(const fdps_opening_scene *scene, unsigned fragment, con
     }
     fdps_text_close_dialogue(&text);
     return ok;
+}
+
+static bool village_text(const fdps_opening_scene *scene, unsigned fragment, const fdps_text_values *values,
+                         unsigned x, unsigned y, uint8_t color, uint8_t *pixels) {
+    return village_text_from(scene, "FDETXT00.TXT", fragment, values, x, y, color, pixels);
 }
 
 static bool interlude_images(fdps_opening_scene *scene, unsigned first, unsigned count, const char *const *names) {
@@ -1958,13 +1988,9 @@ bool fdps_opening_scene_draw_slots(fdps_opening_scene *scene, bool loading, cons
         SDL_memcpy(time, date, sizeof(time));
         char name[16];
         SDL_snprintf(name, sizeof(name), "FDETXT%02u.TXT", stage);
-        fdps_text_run title = {0};
-        if (!fdps_text_load_fragment(&title, scene->field.file, &scene->field.index, name, 1)) return false;
-        bool ok = true;
-        for (unsigned j = 0; j < title.count && ok; ++j)
-            ok = village_glyph(scene, title.words[j], 130 + 16 * j, y + 21, 208, pixels);
-        SDL_free(title.words);
-        if (!ok || !overlay_cel(command, 42, 19, y + 26, pixels, NULL) ||
+        /* sub_24A40 用 sub_1FF60 绘制关名。0x1ffae 将 FDETXT16.TXT 末尾的 0xfffe 按换行处理。 */
+        if (!village_text_from(scene, name, 1, NULL, 130, y + 21, 208, pixels) ||
+            !overlay_cel(command, 42, 19, y + 26, pixels, NULL) ||
             !overlay_cel(command, 43, 44, y + 26, pixels, NULL) ||
             !overlay_cel(command, 55, 52, y + 19, pixels, NULL) || !overlay_cel(command, 56, 73, y + 19, pixels, NULL) ||
             !overlay_cel(command, 57, 106, y + 20, pixels, NULL) ||
@@ -2135,22 +2161,46 @@ bool fdps_opening_scene_shop_stock(const fdps_opening_scene *scene, const fdps_v
     return village_shop_arrows(scene, first, 6, stock->count, clock, pixels);
 }
 
+/* sub_33230 @0x332df 和 sub_336D0 @0x339d3 给模式 9 的是底色权重 10。
+ * sub_5761B @0x57647 交换乘法表后，0x57691 读小像的 6 份，0x576a0 读底色的 10 份。 */
+static bool village_shop_icon(const fdps_opening_scene *scene, const fdps_saved_unit *unit,
+                              unsigned stage, unsigned clock, unsigned x, unsigned y, bool preview, uint8_t *pixels) {
+    const fdps_cel *command = &scene->images[COMMAND].cel;
+    const scene_blend dim = {&scene->mix, 6, -1};
+    const bool unavailable = stage >= 23 && unit->character_id == 1;
+    /* sub_32C40 先清零预览页，在上面画底座和小像。sub_330E0 再将非零像素
+     * 盖到选中条上。只有混色小像会读取底色，保留这一格的背景就足够。 */
+    uint8_t background[TILE][TILE];
+    uint8_t *origin = pixels + y * VGA_STRIDE + x;
+    if (preview && unavailable) {
+        for (unsigned i = 0; i < TILE; ++i) {
+            SDL_memcpy(background[i], origin + i * VGA_STRIDE, TILE);
+            SDL_memset(origin + i * VGA_STRIDE, 0, TILE);
+        }
+    }
+    const unsigned pose = idle_phase(4 * (clock / 6));
+    const unsigned base = y + (preview ? 17 : 16);
+    if (!overlay_cel(command, 42, x - 2, base, pixels, NULL) ||
+        !overlay_cel(command, 43, x + 23, base, pixels, NULL) ||
+        !overlay_cel(&scene->images[ICON].cel, 12u * unit->icon_id + pose, x, y, pixels, unavailable ? &dim : NULL))
+        return false;
+    if (preview && unavailable) {
+        for (unsigned i = 0; i < TILE; ++i)
+            for (unsigned j = 0; j < TILE; ++j)
+                if (!origin[i * VGA_STRIDE + j]) origin[i * VGA_STRIDE + j] = background[i][j];
+    }
+    return true;
+}
+
 /* sub_336D0 @0x336d0 的角色网格在面板内按三列排列。 */
 bool fdps_opening_scene_shop_members(const fdps_opening_scene *scene, const fdps_active_snapshot *party,
                                      unsigned first, unsigned selection, unsigned clock, uint8_t *pixels) {
     if (!village_shop_inner_panel(scene, pixels)) return false;
-    const fdps_cel *command = &scene->images[COMMAND].cel;
-    const fdps_cel *icons = &scene->images[ICON].cel;
     for (unsigned i = 0; i < 6 && first + i < party->header.roster_count; ++i) {
         const fdps_saved_unit *unit = &party->roster[first + i];
         const unsigned x = 14 + 101 * (i % 3), y = 131 + 27 * (i / 3);
-        const unsigned pose = idle_phase(4 * (clock / 6));
-        const scene_blend dim = {&scene->mix, 10, -1};
-        const bool unavailable = party->header.stage >= 23 && unit->character_id == 1;
         if ((first + i == selection && !village_member_selection(scene, x - 6, y + 5, pixels)) ||
-            !overlay_cel(command, 42, x - 2, y + 16, pixels, NULL) ||
-            !overlay_cel(command, 43, x + 23, y + 16, pixels, NULL) ||
-            !overlay_cel(icons, 12u * unit->icon_id + pose, x, y, pixels, unavailable ? &dim : NULL) ||
+            !village_shop_icon(scene, unit, party->header.stage, clock, x, y, false, pixels) ||
             !village_text(scene, unit->character_id + 1u, NULL, x + 28, y + 6, 208, pixels)) return false;
     }
     return village_shop_arrows(scene, first, 6, party->header.roster_count, clock, pixels);
@@ -2213,16 +2263,12 @@ bool fdps_opening_scene_shop_equipment(const fdps_opening_scene *scene, const fd
                                        unsigned selection, unsigned clock, uint8_t *pixels) {
     if (!village_shop_inner_panel(scene, pixels)) return false;
     const fdps_cel *command = &scene->images[COMMAND].cel;
-    const fdps_cel *icons = &scene->images[ICON].cel;
     for (unsigned i = 0; i < 3 && first + i < party->header.roster_count; ++i) {
         const fdps_saved_unit *unit = &party->roster[first + i];
         const fdps_village_equipment *preview = &equipment[first + i];
         const unsigned x = 12 + 101 * i, y = 134;
-        const unsigned pose = idle_phase(4 * (clock / 6));
         if ((first + i == selection && !village_member_selection(scene, x - 4, y + 8, pixels)) ||
-            !overlay_cel(command, 42, x - 2, y + 17, pixels, NULL) ||
-            !overlay_cel(command, 43, x + 23, y + 17, pixels, NULL) ||
-            !overlay_cel(icons, 12u * unit->icon_id + pose, x, y, pixels, NULL) ||
+            !village_shop_icon(scene, unit, party->header.stage, clock, x, y, true, pixels) ||
             !village_text(scene, unit->character_id + 1u, NULL, x + 30, y + 9, 208, pixels)) return false;
         if (!preview->eligible) {
             if (!village_text(scene, 503, NULL, x + 14, y + 35, 43, pixels)) return false;

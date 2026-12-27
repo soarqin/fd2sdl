@@ -524,7 +524,7 @@ static void commit_route(fdps_session *session, bool mark_acted) {
 static bool field_wait_recovers(const fdps_session *session, const fdps_saved_unit *actor) {
     const fdps_scene_route *route = session->route;
     return !session->rule_options.disable_rest_healing && route->length == 1 && !route->field_ai_wait_without_rest &&
-           fdps_save_unit_hp(actor) < fdps_save_unit_max_hp(actor) && !actor->poison_turns && !actor->action_lock;
+           fdps_save_unit_hp(actor) != fdps_save_unit_max_hp(actor) && !actor->poison_turns && !actor->action_lock;
 }
 
 bool fdps_session_field_wait_recovers(const fdps_session *session) {
@@ -533,8 +533,10 @@ bool fdps_session_field_wait_recovers(const fdps_session *session) {
 }
 
 static void restore_field_wait_hp(fdps_saved_unit *actor) {
-    const unsigned hp = fdps_save_unit_hp(actor), maximum = fdps_save_unit_max_hp(actor);
-    fdps_save_set_unit_hp(actor, (uint16_t)SDL_min(maximum, hp + maximum / 5u));
+    /* sub_120D0 @0x120d0 以 MOVSX 读 HP 和上限。0x121f4 用 IDIV，0x121ff
+     * 按有符号大小封顶。即使当前 HP 已超过上限也会执行。 */
+    const int hp = (int16_t)fdps_save_unit_hp(actor), maximum = (int16_t)fdps_save_unit_max_hp(actor);
+    fdps_save_set_unit_hp(actor, (uint16_t)SDL_min(maximum, hp + maximum / 5));
 }
 
 static bool field_chest_at(const fdps_session *session, const fdps_saved_unit *unit, fdps_saved_cell cell,
@@ -964,7 +966,7 @@ bool fdps_session_field_cure(const fdps_session *session, fdps_field_cure *cure)
 bool fdps_session_face_field_item_ray(fdps_session *session) {
     fdps_field_cure item;
     if (!fdps_session_field_cure(session, &item) || item.kind != FDPS_FIELD_RAY_DAMAGE ||
-        session->route->command_side != ENEMY_SIDE) return SDL_SetError("No original AI item ray to face");
+        session->route->command_side == FDPS_PLAYER_SIDE) return SDL_SetError("No original AI item ray to face");
     fdps_saved_unit *actors = session->active.snapshot.actors;
     fdps_saved_unit *source = &actors[session->route->actor_index];
     const fdps_saved_cell target = actors[item.target].cell;
@@ -1377,13 +1379,17 @@ static fdps_attack_hit roll_strike_outcome(uint32_t *field_random, const fdps_st
 }
 
 static void apply_strike_damage(uint32_t *field_random, fdps_saved_unit *target, const fdps_stat_strike *strike,
-                                fdps_attack_hit *hit) {
+                                bool short_attack, fdps_attack_hit *hit) {
+    hit->remaining_hp = fdps_save_unit_hp(target);
     if (hit->missed) return;
     unsigned damage = hit->critical ? strike->critical_base : strike->normal_base;
     if (damage / 9) damage += fdps_field_random(field_random) % (damage / 9);
     hit->damage = damage;
-    const uint16_t hp = fdps_save_unit_hp(target);
-    fdps_save_set_unit_hp(target, (uint16_t)(hp - SDL_min(damage, hp)));
+    /* sub_1C520 @0x1c576 将 HP 符号扩展，0x1c9eb 在命中后把负结果归零。
+     * 完整演出的 sub_19F80 @0x1a02f 先清零高位，沿用无符号 HP。 */
+    const unsigned hp = short_attack && hit->remaining_hp > INT16_MAX ? 0 : hit->remaining_hp;
+    hit->remaining_hp = (uint16_t)(hp - SDL_min(damage, hp));
+    fdps_save_set_unit_hp(target, hit->remaining_hp);
 }
 
 static bool status_spell_immune(const fdps_saved_unit *unit) {
@@ -1528,7 +1534,8 @@ bool fdps_session_roll_field_attack(fdps_session *session, fdps_field_attack_ste
     uint32_t seed = *random;
     fdps_saved_unit *target = &attack->units[1u - side];
     const fdps_stat_strike *strike = &attack->strike[side];
-    if (attack->short_phase == SHORT_STRIKE_IDLE) {
+    const bool short_attack = attack->short_phase != SHORT_STRIKE_IDLE;
+    if (!short_attack) {
         roll_weapon_status(random, weapon, target, false);
         *hit = roll_strike_outcome(random, strike);
     } else {
@@ -1537,7 +1544,7 @@ bool fdps_session_roll_field_attack(fdps_session *session, fdps_field_attack_ste
         *hit = attack->short_hit;
         attack->short_phase = SHORT_STRIKE_IDLE;
     }
-    apply_strike_damage(random, target, strike, hit);
+    apply_strike_damage(random, target, strike, short_attack, hit);
     SDL_LogTrace(SDL_LOG_CATEGORY_APPLICATION,
                  "FDPS field strike side=%u index=%u RNG=0x%08" PRIx32 " damage=%u",
                  side, (unsigned)*count, seed, hit->damage);
@@ -2785,20 +2792,16 @@ static bool apply_field_arrival(fdps_session *session, unsigned index, fdps_save
     return true;
 }
 
-/* sub_14AB0 @0x14ab0 在落点事件之后写入行动标记。sub_12B20 @0x12b20 在同盟行动提交后分派落点事件。 */
-static bool commit_field_arrival(fdps_session *session, fdps_field_event_action *arrival, bool march) {
+/* sub_14AB0 @0x14d17 只分派行军路径的模式 0 事件，完成后才写入行动标记。 */
+bool fdps_session_commit_field_march(fdps_session *session, fdps_field_event_action *arrival) {
     if (!fdps_session_can_commit_wait(session)) return SDL_SetError("This field move cannot be committed");
     const fdps_scene_route *route = session->route;
     if (!fdps_session_field_walk_event(session, arrival) || !recheck_route(session) ||
         !apply_field_arrival(session, route->actor_index, route->target, arrival)) return false;
-    const bool defer = march && (arrival->fragment || arrival->script || arrival->focus_frames);
+    const bool defer = arrival->fragment || arrival->script || arrival->focus_frames;
     if (defer) arrival->actor_after = (uint8_t)(route->actor_index + 1);
     commit_route(session, !defer);
     return true;
-}
-
-bool fdps_session_commit_field_march(fdps_session *session, fdps_field_event_action *arrival) {
-    return commit_field_arrival(session, arrival, true);
 }
 
 /* sub_15470 @0x15839 在指令提交后分派。模式 1 命中覆盖移动中记录的模式 0 编号。 */
@@ -2844,12 +2847,19 @@ bool fdps_session_commit_field_ai_wait(fdps_session *session, fdps_field_event_a
         *arrival = (fdps_field_event_action){.code = FDPS_FIELD_EVENT_DONE, .opened_chest = true};
         return true;
     }
-    /* 同盟的普通移动返回 sub_12B20 分派。敌军的行动由另一轮循环处理。 */
-    if (route && route->command_side == 1 && route->length > 1 && !fdps_session_field_ai_exits(session))
-        return commit_field_arrival(session, arrival, false);
     *arrival = (fdps_field_event_action){.code = FDPS_FIELD_EVENT_DONE};
     bool restored_hp;
-    return fdps_session_commit_field_wait(session, &restored_hp);
+    if (!route || route->command_side == FDPS_PLAYER_SIDE || fdps_session_field_ai_exits(session))
+        return fdps_session_commit_field_wait(session, &restored_hp);
+    /* sub_10010 @0x1071f 用落点的模式 1 覆盖沿途模式 0，未命中时保留沿途最后一个事件。
+     * @0x10745 写行动位后，敌军两轮 sub_12960 @0x12a22、@0x12ad9 和同盟 sub_12B20
+     * @0x12bd6 都分派该编号。提交后路线已释放，先保存行动者与目标格。 */
+    const unsigned index = route->actor_index;
+    const fdps_saved_cell target = route->target;
+    if (!fdps_session_field_arrival(session, target, 1, arrival) ||
+        (arrival->code == FDPS_FIELD_EVENT_DONE && !fdps_session_field_walk_event(session, arrival)) ||
+        !fdps_session_commit_field_wait(session, &restored_hp)) return false;
+    return apply_field_arrival(session, index, target, arrival);
 }
 
 /* sub_36D00 @0x36d00、sub_37250 @0x37250、sub_38020 @0x38020、sub_38110 @0x38110、
@@ -3053,19 +3063,22 @@ static bool pursue_field_opponent(const fdps_resume_state *scene, const fdps_sav
     fdps_scene_route *reach = spread_route(scene, actor->cell, costs, 100, NULL, true);
     if (!reach) return false;
     route->planning_ns += reach->spread_ns + (uint64_t)route->width * route->height * ROUTE_CLEAR_CELL_NS;
-    /* sub_126B0 @0x126b0 调用 sub_11460 的模式 2，@0x114b9 逐槽选择耗费最低的目标。 */
+    /* sub_126B0 @0x1271f 给 sub_11460 模式 2 的第四参数固定压入 0。
+     * @0x114dd 因此只看非零阵营，友军通常选中自己而不走动。
+     * 后续 sub_127C0 @0x127c0 才按行动者的实际阵营筛选格距最近的目标。 */
     route->planning_ns += (uint64_t)snapshot->header.actor_count * ROUTE_TARGET_SLOT_NS;
     const fdps_saved_unit *weighted = NULL, *closest = NULL;
     unsigned cost = UINT_MAX, distance = UINT_MAX;
     for (unsigned i = 0; i < snapshot->header.actor_count; ++i) {
         const fdps_saved_unit *unit = &snapshot->actors[i];
-        if ((unit->flags & FDPS_SAVED_UNIT_ABSENT) || !hostile_sides(actor->side, unit->side)) continue;
+        if (unit->flags & FDPS_SAVED_UNIT_ABSENT) continue;
         int at = route_index(reach, unit->cell.x, unit->cell.y);
         if (at < 0) continue;
-        if (reach->nodes[at].previous >= 0 && reach->nodes[at].cost < cost) {
+        if (unit->side != 0 && reach->nodes[at].previous >= 0 && reach->nodes[at].cost < cost) {
             cost = reach->nodes[at].cost;
             weighted = unit;
         }
+        if (!hostile_sides(actor->side, unit->side)) continue;
         unsigned steps = cell_distance(actor->cell, unit->cell);
         if (steps < distance) {
             distance = steps;
@@ -3712,13 +3725,17 @@ static bool select_field_ai_attack(const fdps_session *session, const fdps_saved
 static bool prepare_field_ai_item(const fdps_resume_state *scene, const fdps_saved_unit *actor,
                                   fdps_scene_route *route, const field_ai_item *choice, fdps_item_shot *shot) {
     const fdps_saved_item source = actor->items[choice->slot];
+    /* sub_27180 @0x27180 同盟在 0x2720b 沿用物品的阵营字段。敌军在 0x271f9
+     * 等处分支取反。select_field_ai_item 已按 sub_13040 的同一规则选过目标。 */
     if (choice->item.range > FDPS_ATTACK_AXIAL_RANGE && choice->item.effect == FDPS_FIELD_RAY_DAMAGE &&
-        choice->item.power > 0 && !choice->item.area && actor->side == ENEMY_SIDE) {
+        choice->item.power > 0 && !choice->item.area && actor->side != FDPS_PLAYER_SIDE) {
         const int range = choice->item.range - FDPS_ATTACK_AXIAL_RANGE;
         const int x = actor->cell.x + range * ((int)choice->cell.x - actor->cell.x);
         const int y = actor->cell.y + range * ((int)choice->cell.y - actor->cell.y);
-        const fdps_saved_cell end = {(uint8_t)SDL_clamp(x, 0, (int)scene->layers[0].width - 1),
-                                     (uint8_t)SDL_clamp(y, 0, (int)scene->layers[0].height - 1)};
+        /* sub_27180 @0x27360..0x2744d 把 MPL 文件头的前两个字 0x504d、0x004c
+         * 当作光标上限。光标可以越过地图，镜头和命中检测仍各自使用真实尺寸。
+         * 原版射程内的横坐标可放进单字节，纵坐标上限为 75。 */
+        const fdps_saved_cell end = {(uint8_t)SDL_clamp(x, 0, UINT8_MAX), (uint8_t)SDL_clamp(y, 0, 0x4c - 1)};
         trace_route(route, actor->cell, false);
         if (shot && choice->count == 1) {
             *shot = (fdps_item_shot){route->actor_index, choice->target, source.id, (unsigned)choice->item.power, end};
@@ -4142,9 +4159,21 @@ static bool field_chest_at(const fdps_session *session, const fdps_saved_unit *u
     if (index >= FDPS_SAVE_TERRAIN_STATE_BYTES || active->snapshot.terrain_state[index]) return false;
     const uint8_t *reward = active->snapshot.stage_metadata + 83u + 3u * index;
     const int value = fdps_read_le_i16(reward + 1);
-    if (reward[0] > 1 || (!reward[0] && (value < 0 || value >= FDPS_ITEM_COUNT || !active->has_item_table)))
+    if (reward[0] > 2 || (!reward[0] && (value < 0 || value >= FDPS_ITEM_COUNT || !active->has_item_table)))
         return false;
-    *chest = (fdps_field_chest){.index = index, .value = value, .funds = reward[0] != 0, .hidden = terrain == 0x40u,
+    /* sub_184F0 @0x188d8 调用 0x601c4 的事件表。仅接受本关已登记、可在
+     * 收框后同步执行的策略事件。此处只查绑定，取消时不能修改任何单位。 */
+    const fdps_field_arrival_strategy *strategy = NULL;
+    if (reward[0] == 2) {
+        fdps_field_event_action action;
+        if (value < 0 || value >= 50 || !decode_field_arrival(session, (fdps_field_event)value, 0, &action))
+            return false;
+        strategy = action.arrival_strategy;
+        if (!strategy || strategy->end > active->snapshot.header.actor_count ||
+            strategy->second_end > active->snapshot.header.actor_count) return false;
+    }
+    *chest = (fdps_field_chest){.index = index, .value = value, .funds = reward[0] == 1,
+        .strategy = strategy, .hidden = terrain == 0x40u,
         .full = !reward[0] && first_empty_item_slot(unit) == FDPS_SAVED_ITEM_SLOTS};
     return true;
 }
@@ -4287,6 +4316,11 @@ bool fdps_session_commit_field_chest(fdps_session *session, unsigned actor, int 
         return SDL_SetError("Invalid field chest or inventory slot");
     fdps_resume_state *active = &session->active;
     fdps_saved_unit *unit = &active->snapshot.actors[actor];
+    if (chest.strategy) {
+        /* sub_370E0 @0x370e0 只改事件自己的状态位和策略低四位，保留原箱与地形。 */
+        fdps_field_event_action event = {.code = (fdps_field_event)chest.value, .arrival_strategy = chest.strategy};
+        return apply_field_arrival(session, actor, unit->cell, &event);
+    }
     if (chest.full) {
         const unsigned replaced = unit->items[exchange_slot].id;
         /* 原版只压缩背包并写入新物品，保留队员已缓存的战斗属性。 */

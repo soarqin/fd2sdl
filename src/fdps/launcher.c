@@ -128,7 +128,7 @@ typedef struct {
     fdps_opening_step step;
     fdps_opening_page_entry dialogue;
     enum { OPENING_NEXT_PAGE, OPENING_FOCUS, OPENING_SLIDE_IN, OPENING_WAIT_PAGE,
-           OPENING_FIRST_CHOICE, OPENING_WAIT_CHOICE, OPENING_SLIDE_OUT } dialogue_step;
+           OPENING_FIRST_CHOICE, OPENING_WAIT_CHOICE, OPENING_CHEST_HOLD, OPENING_SLIDE_OUT } dialogue_step;
     enum { OPENING_OUTPUT_IDLE, OPENING_OUTPUT_WORLD, OPENING_OUTPUT_SCRIPT, OPENING_OUTPUT_TEXT } output;
     fdps_saf saf;
     fdps_saf_frame frame;
@@ -270,6 +270,7 @@ typedef struct {
     bool item_ray_flash;
     fdps_field_event_action event;
     fdps_saved_cell march_goal;
+    bool from_march;
     Uint64 banner_draw_ns, world_draw_ns, attack_ready_ns, item_ray_next_ns;
     fdps_frame_wait banner_wait, mp_recovery_wait, revival_wait;
     field_short_attack short_attack;
@@ -278,6 +279,7 @@ typedef struct {
            FIELD_AI_WITHDRAW, FIELD_AI_REVIVAL, FIELD_AI_SPELL_FOCUS, FIELD_AI_SPELL_READY, FIELD_AI_SPELL_PLAY } action;
     enum { FIELD_WORLD_IDLE, FIELD_WORLD_PUBLISH, FIELD_WORLD_AI_ACTION } world_publish;
     bool cue, banner_published, measured_banner, focusing_poison, focusing_mp_recovery, failed;
+    fdps_demo demo;
 } field_round;
 
 enum { FIELD_FALL_SPIN_TICKS = 13, FIELD_GAMEOVER_FRAMES = 32, FIELD_GAMEOVER_FADE_TICKS = 16,
@@ -432,7 +434,7 @@ typedef struct {
     bool information_published, information_ready, information_dismissed;
     fdps_game_clock clock;
     int animation_speed;
-    SDL_Scancode cursor_key, overview_key;
+    SDL_Scancode cursor_key, overview_key, walk_key;
     bool cursor_key_sampled;
     unsigned overview_zoom, overview_pulse;
     enum { OVERVIEW_OPENING, OVERVIEW_WAITING, OVERVIEW_CLOSING } overview_phase;
@@ -457,7 +459,7 @@ typedef struct {
     enum { DISC_PROMPT_BACKGROUND, DISC_PROMPT_BANNER, DISC_PROMPT_RESTORE, DISC_PROMPT_OPEN,
            DISC_PROMPT_WAIT, DISC_PROMPT_ACK, DISC_PROMPT_DELAY, DISC_PROMPT_CLOSE } step;
     fdps_resume_overlay close_overlay;
-    bool quitting;
+    bool quitting, resuming;
     unsigned quit_track;
     char *directory;
     Uint64 slide_draw_ns;
@@ -1330,7 +1332,12 @@ static Uint64 next_world_draw_delay(const field_round *round) {
     return 8850;
 }
 
-static bool damage_number_visible(const original_field *field, fdps_saved_cell cell);
+/* sub_1F510、sub_1F690、sub_1F7D0、sub_1FC00 都在登记浮字前按格筛选。
+ * 纵向允许视口外各一行，横向只允许视口内的 13 列。 */
+static bool field_popup_visible(const original_field *field, fdps_saved_cell cell) {
+    const int left = field->frame.camera_x / FDPS_TILE_PREVIEW_SIDE, top = field->frame.camera_y / FDPS_TILE_PREVIEW_SIDE;
+    return cell.x >= left && cell.x < left + 13 && cell.y >= top - 1 && cell.y <= top + 8;
+}
 
 /* sub_26E00 @0x26e00 为每个目标合成同一 SAF 帧。 */
 static bool draw_field_map_spell(setup *ui, unsigned clock, uint8_t *pixels) {
@@ -1352,13 +1359,13 @@ static bool draw_field_map_spell(setup *ui, unsigned clock, uint8_t *pixels) {
             const int color = (spell->tick & 2u) ? 43 : -1;
             if (!fdps_opening_scene_field_flash(field->scene, &field->frame, unit, color, clock, pixels)) return false;
         } else if (spell->step == MAP_SPELL_POPUP) {
+            if (!field_popup_visible(field, cell)) continue;
             const fdps_map_spell_result result = spell->result[i];
             if (result.kind == FDPS_MAP_SPELL_MISS) {
                 if (!fdps_opening_scene_spell_miss(field->scene, x, y, spell->tick, pixels)) return false;
             } else if (result.kind == FDPS_MAP_SPELL_CURE) {
                 if (!fdps_opening_scene_cure_status(field->scene, x, y, spell->tick, pixels)) return false;
             } else if (result.kind == FDPS_MAP_SPELL_BOOST) {
-                if (!damage_number_visible(field, cell)) continue;
                 if (!fdps_opening_scene_spell_boost(field->scene, x, y, result.value, spell->tick, glyph_phase, pixels)) return false;
                 glyph_phase += 3;
             } else if (result.kind != FDPS_MAP_SPELL_NONE &&
@@ -1367,12 +1374,6 @@ static bool draw_field_map_spell(setup *ui, unsigned clock, uint8_t *pixels) {
         }
     }
     return true;
-}
-
-/* sub_1F510 @0x1f510 先按镜头格筛选，再把伤害数字加入绘制队列。 */
-static bool damage_number_visible(const original_field *field, fdps_saved_cell cell) {
-    const int left = field->frame.camera_x / FDPS_TILE_PREVIEW_SIDE, top = field->frame.camera_y / FDPS_TILE_PREVIEW_SIDE;
-    return cell.x >= left && cell.x < left + 13 && cell.y >= top - 1 && cell.y <= top + 8;
 }
 
 /* sub_26E00 @0x26e00 和 sub_1F340 @0x1f340 按目标顺序叠画。 */
@@ -1396,7 +1397,7 @@ static bool draw_field_cure(setup *ui, unsigned clock, uint8_t *pixels) {
             if (!fdps_opening_scene_field_flash(field->scene, &field->frame, unit, white ? 255 : -1, clock, pixels)) return false;
         } else {
             const unsigned step = cure->tick - flash_end;
-            if (fdps_field_damage_item(kind) && !damage_number_visible(field, cell)) continue;
+            if (!field_popup_visible(field, cell)) continue;
             if (cure->action.missed) {
                 if (!fdps_opening_scene_spell_miss(field->scene, x, y, step, pixels)) return false;
             } else if (fdps_field_damage_item(kind) || boost || kind == FDPS_FIELD_CURE_HP || kind == FDPS_FIELD_CURE_MP || kind == FDPS_FIELD_REUSABLE_HP) {
@@ -1410,8 +1411,7 @@ static bool draw_field_cure(setup *ui, unsigned clock, uint8_t *pixels) {
 }
 
 static unsigned short_bar_width(const field_short_attack *attack, unsigned unit) {
-    const unsigned maximum = attack->maximum[unit];
-    return maximum ? (FDPS_SHORT_BAR_FILL * SDL_min(attack->hp[unit], maximum) + maximum - 1) / maximum : 0;
+    return fdps_gauge_width(attack->hp[unit], attack->maximum[unit], FDPS_SHORT_BAR_FILL);
 }
 
 static void draw_short_bar(const original_field *field, const field_short_attack *attack,
@@ -1691,6 +1691,9 @@ static bool compose_original_field(setup *ui, Uint64 now, bool presenting, Uint6
         if (field_dialogue && !timed_dialogue) time = fdps_opening_scene_tick(field->scene, (unsigned)clock);
         else if (!field_dialogue && !confirmation_waiting && (!inventory || menu_waiting)) {
             fdps_field_view frame = field->frame;
+            /* sub_288F0 @0x28c86 在浮字前清除三种异常。会话仍在法术结束时提交。 */
+            if (spell && spell->step == MAP_SPELL_POPUP && spell->choice.id == 24)
+                frame.cure_spell = &spell->choice;
             /* sub_12E50 @0x12ee8 恢复最初目标格的光标，两次出手期间都留在原格。 */
             if (short_attack && short_attack->phase != SHORT_ATTACK_REFRESH) {
                 frame.mode = FDPS_FIELD_PHASE_CURSOR;
@@ -3075,7 +3078,7 @@ static void draw_duel_bars(scene_phase *phase, const fdps_saved_unit *actor) {
             for (unsigned col = 0; col < DUEL_BAR_WIDTH; ++col)
                 if (src[col]) pixels[row * VGA_W + col] = src[col];
         }
-        const unsigned width = maximum[bar] ? (125 * SDL_min(hp[bar], maximum[bar]) + maximum[bar] - 1) / maximum[bar] : 0;
+        const unsigned width = fdps_gauge_width(hp[bar], maximum[bar], 125);
         const unsigned start = enemy ? 0 : 125 - width;
         for (unsigned row = 0; row < 5; ++row) {
             const uint8_t *src = &duel->bars[index + 4][row * DUEL_BAR_WIDTH + start];
@@ -3762,6 +3765,7 @@ static bool start_disc_prompt(setup *ui, const fdps_resume_state *pending) {
     original_field *field = &ui->field;
     ui->disc_prompt = SDL_calloc(1, sizeof(*ui->disc_prompt));
     if (!ui->disc_prompt) return SDL_OutOfMemory();
+    ui->disc_prompt->resuming = true;
     if (!initialize_original_field(ui, pending, ui->page == DESKTOP_TITLE) ||
         !start_field_resume_banner(ui, false)) {
         close_field_round(field);
@@ -3790,12 +3794,21 @@ static bool prepare_original_resume(setup *ui) {
     return fdps_session_begin_active(&ui->session, &snapshot);
 }
 
+/* sub_23E20 @0x240e2 把 sub_23050 分配的图标槽写回活动单位 +2，
+ * sub_14EA0 @0x150c7 再次保存时会写出这些槽号。预检和换盘取消仍保留原档。 */
+static void restore_actor_slots(fdps_resume_state *scene) {
+    for (unsigned i = 0; i < scene->snapshot.header.actor_count; ++i)
+        scene->snapshot.actors[i].cache_slot = scene->icons.actor_slots[i];
+}
+
 static bool commit_original_field(setup *ui, bool show_resume_banner) {
     fdps_session *session = &ui->session;
     if (ui->disc_prompt && ui->disc_prompt->directory &&
         !fdps_resume_select_directory(session->pending, ui->disc_prompt->directory)) return false;
     if (fdps_session_commit(session, ui->cd.audio ? fdps_cd_audio_release_music : NULL, ui->cd.audio) != FDPS_DISC_OK)
         return false;
+    if (show_resume_banner || (ui->disc_prompt && ui->disc_prompt->resuming))
+        restore_actor_slots(&session->active);
     session->active.snapshot.header.cursor = fdps_resume_field_cursor(&session->active);
     const bool from_title = ui->page == DESKTOP_TITLE;
     ui->page = DESKTOP_SCENE;
@@ -4226,16 +4239,19 @@ static bool finish_field_outcome_round(setup *ui) {
 }
 
 static bool restore_field_after_defeat(setup *ui) {
+    const bool from_march = ui->field.round && ui->field.round->from_march;
     if (!finish_field_outcome_round(ui)) return false;
     original_field *field = &ui->field;
     fdps_session *session = &ui->session;
     if (session->field_event_defeat) {
-        /* sub_14AB0 @0x14ab0 恢复地形栏、光标和行动位，sub_2BAE0 @0x2bae0 于 0x2be8c 提交战败底图。 */
+        /* sub_2BAE0 @0x2bae0 在玩家攻击直接触发战败时跳过 sub_2EA10。
+         * sub_14AB0 @0x14ab0 仅在行军返回处 0x14d58 额外调用 sub_2DB50 清行动位。
+         * 直接结束回合的 0x14e3d 返回后也不清。 */
         const int tile = FDPS_TILE_PREVIEW_SIDE;
         const fdps_saved_cell cursor = {(uint8_t)(field->frame.cursor_x / tile),
                                        (uint8_t)(field->frame.cursor_y / tile)};
         session->active.snapshot.header.cursor = cursor;
-        fdps_save_clear_actions(&session->active.snapshot);
+        if (from_march) fdps_save_clear_actions(&session->active.snapshot);
         field->frame.mode = FDPS_FIELD_FREE;
         fdps_field_follow_cursor(&session->active.layers[0], cursor, &field->frame.camera_x, &field->frame.camera_y);
         sync_field_camera(ui);
@@ -4244,9 +4260,21 @@ static bool restore_field_after_defeat(setup *ui) {
     return true;
 }
 
-static bool show_field_story_step(setup *ui, const fdps_field_story_step *step, opening_flow flow, bool show_cursor) {
+/* sub_3AE80 @0x3ae80、sub_3B3D0 @0x3b3d0 的对白调用 sub_2D7C0 时仍从当前光标开始移镜。
+ * 自由操作的光标由会话持有，演出中的逐像素位置才保存在战场帧中。 */
+static fdps_opening_view field_story_view(setup *ui) {
     const fdps_field_view *frame = &ui->field.frame;
-    const fdps_opening_view view = {&ui->session.active, frame->camera_x, frame->camera_y, frame->cursor_x, frame->cursor_y, NULL};
+    fdps_opening_view view = {&ui->session.active, frame->camera_x, frame->camera_y, frame->cursor_x, frame->cursor_y, NULL};
+    if (frame->mode == FDPS_FIELD_FREE) {
+        const fdps_saved_cell cursor = fdps_session_cursor(&ui->session);
+        view.cursor_x = cursor.x * FDPS_TILE_PREVIEW_SIDE;
+        view.cursor_y = cursor.y * FDPS_TILE_PREVIEW_SIDE;
+    }
+    return view;
+}
+
+static bool show_field_story_step(setup *ui, const fdps_field_story_step *step, opening_flow flow, bool show_cursor) {
+    const fdps_opening_view view = field_story_view(ui);
     const fdps_field_event_action action = {.fragment = step->fragment, .portrait = step->portrait,
                                             .focus_cell = step->focus_cell, .focus_frames = step->focus_frames,
                                             .choice_step = step->kind == FDPS_STORY_QUESTION, .show_cursor = show_cursor};
@@ -4268,14 +4296,15 @@ static bool continue_victory_story(setup *ui, bool refused) {
 
 /* sub_3A3B0 @0x3a3b0 先完成同盟离场对白，再把控制权交给主循环的战败演出。 */
 static bool check_field_outcome(setup *ui) {
+    /* 标题演示直接循环调用 sub_10010，不进入战役的胜负与交接分派。 */
+    if (ui->field.round && ui->field.round->demo.passes) return true;
     uint8_t fragment;
     fdps_field_outcome result;
     if (!fdps_session_check_field_outcome(&ui->session, &result, &fragment)) return false;
     if (result == FDPS_FIELD_UNRESOLVED) return true;
     if (result == FDPS_FIELD_VICTORY_STORY) return continue_victory_story(ui, false);
     if (result == FDPS_FIELD_VICTORY_DIALOGUE) {
-        const fdps_field_view *frame = &ui->field.frame;
-        const fdps_opening_view view = {&ui->session.active, frame->camera_x, frame->camera_y, frame->cursor_x, frame->cursor_y, NULL};
+        const fdps_opening_view view = field_story_view(ui);
         const fdps_field_event_action action = {.fragment = fragment};
         if (!start_field_event(ui, view, action, FIELD_VICTORY_DIALOGUE)) return false;
         SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field victory dialogue fragment=%u", fragment);
@@ -4856,7 +4885,7 @@ static bool begin_short_impact(setup *ui, field_short_attack *attack, bool criti
     if (!fdps_session_roll_field_attack(&ui->session, attack->step, &hit)) return false;
     const unsigned target = 1u - (unsigned)attack->step;
     attack->width = short_bar_width(attack, target);
-    attack->hp[target] -= SDL_min(attack->hp[target], hit.damage);
+    attack->hp[target] = hit.remaining_hp;
     attack->final_width = short_bar_width(attack, target);
     attack->phase = SHORT_ATTACK_HP;
     return true;
@@ -4943,6 +4972,10 @@ static bool start_ai_physical_encounter(setup *ui, const fdps_saved_unit *attack
 
 static void field_round_error(setup *ui) {
     SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "FDPS field round: %s", SDL_GetError());
+    if (ui->field.round->demo.passes) {
+        ui->result = DESKTOP_ERROR;
+        ui->done = true;
+    }
     SDL_SetWindowTitle(ui->window, SDL_GetError());
     ui->field.round->failed = true;
     ui->field.round->cue = false;
@@ -5425,6 +5458,16 @@ focus:
     return true;
 }
 
+/* sub_2AC10 @0x2adc5 在第 13 槽之后清行动位，按键只在当前单位动作结束后生效。 */
+static bool finish_demo_actor(field_round *round, fdps_active_snapshot *snapshot) {
+    if (round->actor == round->demo.clear_after + 1) fdps_save_clear_actions(snapshot);
+    if (!round->demo.skip && round->actor < snapshot->header.actor_count) return false;
+    fdps_save_clear_actions(snapshot);
+    if (round->demo.skip || --round->demo.passes == 0) return true;
+    round->actor = round->outcome_checked = 0;
+    return false;
+}
+
 static bool advance_field_round(setup *ui, Uint64 now) {
     original_field *field = &ui->field;
     field_round *round = field->round;
@@ -5695,7 +5738,13 @@ next_action:
             /* sub_12B20 @0x12beb 和 sub_12960 在每槽的落点事件返回后查胜负，再轮到下一槽。 */
             if (round->outcome_checked < round->actor) {
                 round->outcome_checked = round->actor;
-                if (!check_field_outcome(ui)) {
+                if (round->demo.passes) {
+                    if (finish_demo_actor(round, snapshot)) {
+                        ui->result = DESKTOP_ATTRACT;
+                        ui->done = true;
+                        return false;
+                    }
+                } else if (!check_field_outcome(ui)) {
                     ui->result = DESKTOP_ERROR;
                     ui->done = true;
                     return false;
@@ -5706,7 +5755,7 @@ next_action:
             const fdps_saved_unit *actor = &snapshot->actors[round->actor];
             /* sub_12960 @0x12960 和 sub_12B20 @0x12b20 每槽调用 sub_2DF90。
              * 先取随机数，再重分配、复制及清空单位表；原版 23 个单位耗时约 115 µs。 */
-            if ((priority || side == 1) && !session->route) {
+            if (!round->demo.passes && (priority || side == 1) && !session->route) {
                 const Uint64 started = world_raster_start(round->world_draw_ns);
                 wait_field_until(started);
                 advance_game_clock(ui, started);
@@ -5714,7 +5763,9 @@ next_action:
                 const unsigned records = 2u * snapshot->header.actor_count + 1u;
                 round->world_draw_ns = started + 2500u + (Uint64)records * 80u * 30u;
             }
-            if (!fdps_session_field_actor_ready(session, round->actor, side)) continue;
+            if (round->demo.passes) {
+                if (actor->flags & FDPS_SAVED_UNIT_ABSENT) continue;
+            } else if (!fdps_session_field_actor_ready(session, round->actor, side)) continue;
             if (!session->route) {
                 const Uint64 started = world_raster_start(round->world_draw_ns);
                 Uint64 work;
@@ -5878,6 +5929,9 @@ static void start_field_menu(setup *ui, fdps_field_mode mode) {
     if (mode == FDPS_FIELD_UNIT_MENU && view->mode == FDPS_FIELD_SELECT_LANDING && field->cursor_draw_ns &&
         ui->session.active.snapshot.header.stage == 0)
         field->menu_entry_ns = field->cursor_draw_ns + fdps_session_field_route_spread_ns(&ui->session) + SDL_US_TO_NS(3520);
+    /* sub_15D00 @0x15f37 开启普通光标。取消攻击或经法术列表退回时保留光标。 */
+    view->menu_cursor = mode == FDPS_FIELD_UNIT_MENU &&
+        (view->mode == FDPS_FIELD_TARGET || (view->mode == FDPS_FIELD_SPELL_LIST && view->menu_cursor));
     view->mode = mode;
     view->selected = view->disabled = 0;
     if (mode == FDPS_FIELD_UNIT_MENU) {
@@ -6090,6 +6144,9 @@ static bool start_field_spell_list(setup *ui, bool reset) {
         field->spell_count = learned_spell_ids(actor, field->spell_ids);
     }
     if (!field->spell_count || !draw_field_spells(field) || !prepare_field_inventory_background(ui)) return false;
+    /* sub_27C20 @0x280fa 在取消选格后恢复普通光标，再从 0x2811e 回到法术列表。
+     * 从单位菜单第一次进入列表尚未执行这一步，沿用菜单原有状态。 */
+    if (!reset) field->frame.menu_cursor = true;
     field->frame.mode = FDPS_FIELD_SPELL_LIST;
     field->panel_actor = field->frame.walking;
     field->menu_motion = FIELD_MENU_OPENING;
@@ -6175,6 +6232,7 @@ static bool finish_field_confirmation(setup *ui, Uint64 now, bool *redraw) {
         if (!begin_field_round(ui, now, copied + SDL_US_TO_NS(35))) return false;
         if (!SDL_strcmp(next->op, "march")) {
             field->round->step = FIELD_MARCH_ACTIONS;
+            field->round->from_march = true;
             field->round->march_goal = fdps_session_cursor(&ui->session);
             *redraw = field->round->failed || advance_field_round(ui, now);
         }
@@ -6307,6 +6365,7 @@ static bool step_player_chest(setup *ui, unsigned port) {
         const fd2_static_flow_node *node = chest->node;
         port = FD2_FLOW_NEXT;
         if (!strcmp(node->op, "chest_hidden")) port = chest->reward.hidden ? FD2_FLOW_YES : FD2_FLOW_NO;
+        else if (!strcmp(node->op, "chest_event")) port = chest->reward.strategy ? FD2_FLOW_YES : FD2_FLOW_NO;
         else if (!strcmp(node->op, "chest_funds")) port = chest->reward.funds ? FD2_FLOW_YES : FD2_FLOW_NO;
         else if (!strcmp(node->op, "chest_nonzero")) port = chest->reward.value ? FD2_FLOW_YES : FD2_FLOW_NO;
         else if (!strcmp(node->op, "chest_space")) port = chest->reward.full ? FD2_FLOW_NO : FD2_FLOW_YES;
@@ -6537,40 +6596,10 @@ static void finish_field_menu(setup *ui) {
     start_field_menu(ui, FDPS_FIELD_UNIT_MENU);
 }
 
-/* sub_2D2D0 @0x2d2d0 沿回溯路线逐格移动，四向步进函数每次移动 4 像素。 */
-static bool advance_field_walk(setup *ui, Uint64 now) {
+/* sub_2D360 / 2D480 / 2D590 / 2D6A0 每次移动 4 像素，镜头判断也逐步执行。 */
+static void advance_walk_substep(setup *ui, const fdps_saved_cell *path) {
     original_field *field = &ui->field;
     fdps_field_view *view = &field->frame;
-    if (field->walk_queued) {
-        field->walk_queued = false;
-        view->walking = fdps_session_route_actor(&ui->session);
-        view->mode = FDPS_FIELD_WALK;
-        if (!field->round) place_field_camera(ui, view->walking_cell);
-    }
-    const fdps_saved_cell *path;
-    fdps_session_route_cells(&ui->session, &path);
-    if (view->substep == FIELD_WALK_SUBSTEPS) {
-        view->walking_cell = path[--field->path_index];
-        view->substep = 0;
-        if (!field->path_index) {
-            fdps_session_face_route_actor(&ui->session, (uint8_t)view->facing);
-            if (field->round) {
-                field->next_motion = next_field_tick_ms(field, now);
-                /* 行军或进入另一段演出时，可以直接从移动末帧继续。 */
-                return finish_field_ai(ui, now) || advance_field_round(ui, now);
-            }
-            fdps_field_event_action event;
-            if (!fdps_session_field_walk_event(&ui->session, &event)) {
-                phase_error(ui);
-                ui->result = DESKTOP_ERROR;
-                ui->done = true;
-                return true;
-            }
-            field->walk_event = event.code;
-            start_field_menu(ui, FDPS_FIELD_UNIT_MENU);
-            return true;
-        }
-    }
     const fdps_saved_cell from = path[field->path_index], to = path[field->path_index - 1];
     const fdps_resume_layer *layer = &ui->session.active.layers[0];
     const int tile = FDPS_TILE_PREVIEW_SIDE;
@@ -6589,7 +6618,47 @@ static bool advance_field_walk(setup *ui, Uint64 now) {
     if (view->substep == 1)
         SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field walk (%u,%u) -> (%u,%u)",
                      (unsigned)from.x, (unsigned)from.y, (unsigned)to.x, (unsigned)to.y);
-    /* sub_2D360 @0x2d360 的自动行走在每个子步提交画面后检查 sub_2BEB0 的等待条件。 */
+}
+
+/* sub_2D2D0 @0x2d2d0 按回溯路线行走。扫描码 2 在格末画一次，3 连格末也跳过，
+ * 两者均保留朝向、移镜和最后一格的事件检查。 */
+static bool advance_field_walk(setup *ui, Uint64 now) {
+    original_field *field = &ui->field;
+    fdps_field_view *view = &field->frame;
+    if (field->walk_queued) {
+        field->walk_queued = false;
+        view->walking = fdps_session_route_actor(&ui->session);
+        view->mode = FDPS_FIELD_WALK;
+        if (!field->round) place_field_camera(ui, view->walking_cell);
+    }
+    const fdps_saved_cell *path;
+    fdps_session_route_cells(&ui->session, &path);
+    do {
+        if (view->substep == FIELD_WALK_SUBSTEPS) {
+            view->walking_cell = path[--field->path_index];
+            view->substep = 0;
+            if (!field->path_index) {
+                fdps_session_face_route_actor(&ui->session, (uint8_t)view->facing);
+                if (field->round) {
+                    field->next_motion = next_field_tick_ms(field, now);
+                    /* 行军或进入另一段演出时，可以直接从移动末帧继续。 */
+                    return finish_field_ai(ui, now) || advance_field_round(ui, now);
+                }
+                fdps_field_event_action event;
+                if (!fdps_session_field_walk_event(&ui->session, &event)) {
+                    phase_error(ui);
+                    ui->result = DESKTOP_ERROR;
+                    ui->done = true;
+                    return true;
+                }
+                field->walk_event = event.code;
+                start_field_menu(ui, FDPS_FIELD_UNIT_MENU);
+                return true;
+            }
+        }
+        advance_walk_substep(ui, path);
+    } while (field->walk_key == SDL_SCANCODE_2 ||
+             (field->walk_key == SDL_SCANCODE_1 && view->substep < FIELD_WALK_SUBSTEPS));
     if (field->round)
         field->round->world_publish = field->round->step == FIELD_MARCH_ACTIONS ? FIELD_WORLD_PUBLISH :
                                      FIELD_WORLD_AI_ACTION;
@@ -6890,7 +6959,8 @@ static bool advance_map_spell(setup *ui, Uint64 now) {
                 effect->tick = 0;
                 return play_field_saf_sample(ui, &effect->clip, 0, effect->source);
             }
-            if (kind == FDPS_MAP_SPELL_BOOST && !damage_number_visible(&ui->field, cell)) continue;
+            /* sub_1F340 @0x1f35c 队列为空时跳过 22 帧。效果已经结算。 */
+            if (!field_popup_visible(&ui->field, cell)) continue;
             effect->step = MAP_SPELL_POPUP;
             effect->wait = (fdps_frame_wait){0};
             effect->draw_ns = 0;
@@ -6936,7 +7006,7 @@ static bool start_field_damage_popup(setup *ui, Uint64 now) {
     bool visible = false;
     for (unsigned i = 0; i < cure->action.count; ++i) {
         const unsigned slot = cure->action.targets[i];
-        visible |= damage_number_visible(field, ui->session.active.snapshot.actors[slot].cell);
+        visible |= field_popup_visible(field, ui->session.active.snapshot.actors[slot].cell);
         SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "FDPS field item damage target=%u amount=%u", slot, cure->amounts[i]);
     }
     if (!visible) return finish_field_damage_item(ui, now);
@@ -8025,7 +8095,8 @@ static bool open_title_slots(setup *ui) {
     SDL_memcpy(village->palette, palette, sizeof(village->palette));
     SDL_free(palette);
     village->scene = fdps_opening_scene_create(&ui->disc);
-    if (!village->scene || !init_game_view(ui, &village->view) || !open_manual_slots(ui, village, true)) {
+    if (!village->scene || !fdps_opening_scene_set_palette(village->scene, village->palette) ||
+        !init_game_view(ui, &village->view) || !open_manual_slots(ui, village, true)) {
         close_village(village);
         return false;
     }
@@ -9751,6 +9822,15 @@ static bool advance_opening_dialogue(setup *ui, bool *redraw, bool *finished) {
                     if (next && !strcmp(next->op, "chest_sound")) {
                         play_field_sfx(ui, "CHESS.WAV", "chest");
                         chest->node = next;
+                        /* sub_184F0 @0x188b8 先等 200 ms，sub_20820 收框后才执行事件。 */
+                        if (chest->reward.strategy) {
+                            const fd2_static_flow_node *event = field_chest_next(chest, FD2_FLOW_NEXT);
+                            if (!event || strcmp(event->op, "chest_event"))
+                                return SDL_SetError("Missing FDPSSDL chest event delay");
+                            opening->dialogue_step = OPENING_CHEST_HOLD;
+                            opening->next_tick_ns = SDL_GetTicksNS() + SDL_MS_TO_NS((unsigned)event->args[0]);
+                            return true;
+                        }
                     }
                 } else if (opening->flow == FIELD_VICTORY_STORY) opening->choice_refused = refused;
                 else if (opening->step.choice_portrait) {
@@ -9764,6 +9844,9 @@ static bool advance_opening_dialogue(setup *ui, bool *redraw, bool *finished) {
                 opening->choice_refused = key == SDL_SCANCODE_RIGHT;
             return draw_opening_choice(ui, redraw);
         }
+        case OPENING_CHEST_HOLD:
+            if (!close_opening_dialogue_panel(ui)) return false;
+            break;
         case OPENING_SLIDE_OUT: {
             const unsigned frame = opening->panel_frame++;
             const Uint64 started = frame ? opening_raster_start(opening) : world_raster_start(opening->next_tick_ns);
@@ -10117,6 +10200,20 @@ static bool original_title_event(setup *ui, const SDL_Event *event) {
     }
 }
 
+/* sub_2A2B0 @0x2a929 在待机 1750 拍后先演示战斗，返回后才轮换片头。 */
+static bool start_title_demo(setup *ui, Uint64 now) {
+    fdps_demo demo;
+    if (!fdps_opening_prepare_demo(&ui->disc, &ui->session.active, &demo) ||
+        !original_field_stage(ui, ui->session.active.snapshot.header.stage) ||
+        !initialize_original_field(ui, &ui->session.active, false) ||
+        !begin_field_round(ui, now, SDL_MS_TO_NS(now)) || ui->field.round->failed) return false;
+    ui->field.round->demo = demo;
+    ui->field.round->step = FIELD_ALLY_ACTIONS;
+    ui->field.frame.mode = FDPS_FIELD_PHASE;
+    ui->page = DESKTOP_SCENE;
+    return true;
+}
+
 static bool poll_original_title(setup *ui) {
     if (ui->page != DESKTOP_TITLE || ui->finish_key != SDL_SCANCODE_UNKNOWN) return false;
     original_title *title = ui->title;
@@ -10141,8 +10238,11 @@ static bool poll_original_title(setup *ui) {
     }
     if (now < title->deadline) return false;
     if (title->timed_out) {
-        ui->result = DESKTOP_ATTRACT;
-        ui->done = true;
+        if (!start_title_demo(ui, now)) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "FDPS title demonstration: %s", SDL_GetError());
+            ui->result = DESKTOP_ATTRACT;
+            ui->done = true;
+        }
     } else {
         switch (title->loop->selected) {
         case TITLE_NEW_GAME:
@@ -10239,6 +10339,14 @@ static bool reset_scene_textures(setup *ui) {
 
 static bool handle_event(setup *ui, SDL_Event *event) {
     if (!fd_input_event_for_window(event, SDL_GetWindowID(ui->window))) return false;
+    /* sub_56837 @0x56851 在去重前记录最新扫描码，sub_56799 @0x56799 供行走时读取。
+     * 阶段切换时仍需接收松键，以免快进延续到下一次移动。 */
+    if (event->type == SDL_EVENT_KEY_UP || event->type == SDL_EVENT_WINDOW_FOCUS_LOST)
+        ui->field.walk_key = SDL_SCANCODE_UNKNOWN;
+    else if (event->type == SDL_EVENT_KEY_DOWN && ui->page == DESKTOP_SCENE) {
+        const SDL_Scancode key = event->key.scancode;
+        ui->field.walk_key = key == SDL_SCANCODE_1 || key == SDL_SCANCODE_2 ? key : SDL_SCANCODE_UNKNOWN;
+    }
     if (fd_input_window_close(event)) {
         ui->result = DESKTOP_CLOSED;
         ui->done = true;
@@ -10259,6 +10367,10 @@ static bool handle_event(setup *ui, SDL_Event *event) {
     }
     if (fd_input_window_redraw(event)) return true;
     if (ui->picker) return false;
+    if (ui->field.round && ui->field.round->demo.passes) {
+        if (fd_input_key_pressed(event)) ui->field.round->demo.skip = true;
+        return false;
+    }
     if (ui->disc_prompt) {
         if (ui->disc_prompt->step != DISC_PROMPT_WAIT || !fd_input_key_pressed(event)) return false;
         if (event->key.scancode == SDL_SCANCODE_F5) return choose_disc_directory(ui);

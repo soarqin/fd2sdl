@@ -43,6 +43,12 @@ typedef struct {
 
 /* 从安装归档开始新游戏，过场对象借用 disc，由调用方关闭。 */
 fdps_opening *fdps_opening_begin(const fdps_disc *disc, bool animations, bool terrain_info);
+/* sub_2AC10 @0x2ac10 的标题演示只借用安装资源，不读档或切换战役盘片。 */
+typedef struct {
+    unsigned passes, clear_after;
+    bool skip;
+} fdps_demo;
+bool fdps_opening_prepare_demo(const fdps_disc *disc, fdps_resume_state *field, fdps_demo *demo);
 /* 从胜利战场继续，沿用本次结算选定的剧本和下一关。 */
 fdps_opening *fdps_opening_begin_victory(const fdps_disc *disc, const fdps_active_snapshot *battle,
                                         int camera_x, int camera_y, bool alternate);

@@ -385,6 +385,34 @@ static bool check_inspect_jump_page(fdps_opening_scene *scene, uint8_t icon, uin
     return true;
 }
 
+/* sub_288F0 @0x28c86 先清除异常再绘制浮字。预览应与结算后的画面一致，
+ * 并保留未选中单位的状态、目标的加成，以及当前会话的原始记录。 */
+static bool check_cure_popup(fdps_session *session, fdps_opening_scene *scene) {
+    fdps_active_snapshot *snapshot = &session->active.snapshot;
+    const fdps_field_spell_choice spell = {.id = 24, .count = 2, .targets = {0, 2}};
+    fdps_field_view view = {.mode = FDPS_FIELD_PHASE, .camera_x = snapshot->header.camera.x * FDPS_TILE_PREVIEW_SIDE,
+                            .camera_y = snapshot->header.camera.y * FDPS_TILE_PREVIEW_SIDE};
+    const fdps_opening_frame_time time = {.actor_steps = 5};
+    const fdps_saved_unit saved[3] = {snapshot->actors[0], snapshot->actors[1], snapshot->actors[2]};
+    fdps_saved_unit *actors = snapshot->actors;
+    actors[0].action_lock = 2;
+    actors[0].attack_boost = 3;
+    actors[1].poison_turns = 3;
+    actors[2].bytes_27_36[0] = 3;
+    const fdps_saved_unit before[3] = {actors[0], actors[1], actors[2]};
+    static uint8_t original[VGA_W * VGA_H], preview[VGA_W * VGA_H], applied[VGA_W * VGA_H];
+    bool ok = fdps_opening_scene_draw_field(scene, session, time, &view, original);
+    view.cure_spell = &spell;
+    ok = ok && fdps_opening_scene_draw_field(scene, session, time, &view, preview) &&
+         !SDL_memcmp(before, actors, sizeof(before)) && SDL_memcmp(preview, original, sizeof(preview));
+    view.cure_spell = NULL;
+    actors[0].action_lock = actors[2].poison_turns = actors[2].bytes_27_36[0] = 0;
+    ok = ok && fdps_opening_scene_draw_field(scene, session, time, &view, applied) &&
+         !SDL_memcmp(preview, applied, sizeof(preview));
+    SDL_memcpy(actors, saved, sizeof(saved));
+    return ok || SDL_SetError("Status icons or actor state differ during group cure");
+}
+
 static bool check_first_cure(fdps_session *session, fdps_opening_scene *scene) {
     fdps_active_snapshot *snapshot = &session->active.snapshot;
     fdps_saved_unit *hero = &snapshot->actors[0], *ally = &snapshot->actors[2];
@@ -1129,7 +1157,7 @@ static bool run(fdps_disc *disc, const char *initial, const char *battle, const 
          fdps_session_begin_active(&session, snapshot) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK &&
          check_first_discard(&session) &&
          fdps_session_begin_active(&session, snapshot) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK &&
-         check_first_cure(&session, scene) &&
+         check_cure_popup(&session, scene) && check_first_cure(&session, scene) &&
          fdps_session_begin_active(&session, snapshot) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK &&
          check_first_hp_recovery(&session) &&
          fdps_session_begin_active(&session, snapshot) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK &&
@@ -7347,7 +7375,68 @@ static bool match_stage14_duel(fdps_disc *disc, const char *file, const char *di
     return ok;
 }
 
-static bool check_stage_three_village_display(const fdps_disc *disc, const fdps_active_snapshot *party) {
+/* store-late 的 step0029 和 shop-preview 的 step0013，分别核对普通底色和选中底色上的 24×24 小像。 */
+static bool check_late_shop_icon(fdps_opening_scene *scene, const uint8_t *palette, bool preview) {
+    fdps_active_snapshot party = {0};
+    const fdps_village_equipment equipment[4] = {0};
+    party.header.roster_count = 4;
+    party.roster[3].character_id = 1;
+    party.roster[3].icon_id = preview ? 1 : 16;
+    const unsigned x = preview ? 12 : 14, y = preview ? 134 : 158;
+    uint8_t pixels[VGA_W * VGA_H] = {0};
+    bool found = false;
+    if (!fdps_opening_scene_set_palette(scene, palette)) return false;
+    /* step0013 的选中条色号 8 是 RGB(32,134,65)。先按 FDE.PAL 混色，显示时再轮转色带。 */
+    uint8_t display[VGA_PALETTE_SIZE];
+    SDL_memcpy(display, palette, sizeof(display));
+    if (preview) fdps_opening_scene_menu_palette(display, 2);
+    for (unsigned stage = 22; stage <= 23; ++stage) {
+        party.header.stage = (uint8_t)stage;
+        for (unsigned pose = 0; pose < 3; ++pose) {
+            if (preview) {
+                if (!fdps_opening_scene_shop_equipment(scene, &party, equipment, 3, 3, pose * 6, pixels)) return false;
+            } else if (!fdps_opening_scene_shop_members(scene, &party, 0, 0, pose * 6, pixels)) return false;
+            uint8_t rgb[24 * 24 * 3];
+            for (unsigned i = 0; i < 24 * 24; ++i) {
+                unsigned index = pixels[(y + i / 24) * VGA_W + x + i % 24];
+                for (unsigned c = 0; c < 3; ++c) {
+                    uint8_t value = display[index * 3 + c];
+                    rgb[i * 3 + c] = (uint8_t)((value << 2) | (value >> 4));
+                }
+            }
+            if (SDL_crc32(0, rgb, sizeof(rgb)) == (preview ? 0x4d2fe9c5u : 0x143be76eu)) {
+                if (stage < 23) return SDL_SetError("Early shop icon dimmed");
+                found = true;
+            }
+        }
+    }
+    return found || SDL_SetError("Stage 23 shop icon does not match original palette blending");
+}
+
+/* depart-15 的 step0001。FDETXT16.TXT 第 1 段在六字标题之后还有一个换行。 */
+static bool check_manual_title_line(fdps_opening_scene *scene, const uint8_t *palette) {
+    fdps_manual_slot slots[FDPS_SAVE_MANUAL_SLOTS] = {0};
+    uint8_t pixels[VGA_W * VGA_H], rgb[97 * 17 * 3];
+    slots[0].header.stage = slots[1].header.stage = UINT8_MAX;
+    slots[2].header.stage = 15;
+    slots[2].header.roster_count = 1;
+    slots[2].roster[0].level = 27;
+    for (unsigned load = 0; load <= 1; ++load) {
+        if (!fdps_opening_scene_draw_slots(scene, load != 0, slots, pixels)) return false;
+        for (unsigned i = 0; i < 97 * 17; ++i) {
+            const unsigned index = pixels[(151 + i / 97) * VGA_W + 130 + i % 97];
+            for (unsigned c = 0; c < 3; ++c) {
+                const uint8_t v = palette[3 * index + c];
+                rgb[3 * i + c] = (uint8_t)((v << 2) | (v >> 4));
+            }
+        }
+        if (SDL_crc32(0, rgb, sizeof(rgb)) != 0xab804091u) return SDL_SetError("Bad title on slot page %u", load);
+    }
+    return true;
+}
+
+static bool check_stage_three_village_display(const fdps_disc *disc, const fdps_resume_state *state) {
+    const fdps_active_snapshot *party = &state->snapshot;
     fdps_opening_scene *scene = fdps_opening_scene_create(disc);
     uint8_t pixels[VGA_W * VGA_H] = {0};
     const fdps_village_equipment equipment[3] = {0};
@@ -7360,7 +7449,9 @@ static bool check_stage_three_village_display(const fdps_disc *disc, const fdps_
         fdps_opening_scene_church_ranks(scene, party, members, party->roster, 3, 2, 0, pixels) && pixels[136 * VGA_W + 310] == 8 &&
         fdps_resume_read_village_stock(disc, 3, FDPS_SHOP_WEAPON, &stock) && stock.count == 10 &&
         fdps_opening_scene_shop_stock(scene, &stock, 0, 0, 0, pixels) &&
-        fdps_opening_scene_shop_stock(scene, &stock, 4, 9, 0, pixels);
+        fdps_opening_scene_shop_stock(scene, &stock, 4, 9, 0, pixels) &&
+        check_late_shop_icon(scene, state->palette, false) && check_late_shop_icon(scene, state->palette, true) &&
+        check_manual_title_line(scene, state->palette);
     fdps_opening_scene_close(scene);
     return ok;
 }
@@ -7398,7 +7489,7 @@ static bool match_common_result(fdps_disc *disc, const char *file, unsigned stag
         fdps_field_loot loot[FDPS_SAVE_ACTOR_CAPACITY];
         ok = fdps_session_begin_load(&session, file, 0) && fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK &&
              check_stage_three_cursor_bounds(&session) &&
-             check_stage_three_village_display(disc, &session.active.snapshot);
+             check_stage_three_village_display(disc, &session.active);
         if (ok) {
             fdps_save_set_unit_hp(&session.active.snapshot.actors[slot], 0);
             ok = fdps_session_field_loot(&session, loot) == 1 && loot[0].source == slot &&

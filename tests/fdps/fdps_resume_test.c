@@ -961,6 +961,70 @@ static int check_field_mp_recovery(void) {
     return 0;
 }
 
+/* sub_12960 @0x12a22、@0x12ad9 在敌军两轮行动中都分派移动时遇到的事件。 */
+static int check_enemy_arrival(void) {
+    fdps_disc disc = {0};
+    fdps_session session = {.disc = &disc};
+    CHECK(fdps_disc_init(&disc, "weighted-install", "cd1", "cd2") == 0);
+    CHECK(fdps_session_begin_load(&session, "stage18-zero.sav", 0));
+    CHECK(fdps_session_commit(&session, NULL, NULL) == FDPS_DISC_OK);
+    fdps_resume_state *scene = &session.active;
+    fdps_active_snapshot *snapshot = &scene->snapshot;
+    snapshot->header.stage = 4;
+    snapshot->header.actor_count = 35;
+    snapshot->terrain_state[16] = 0;
+    for (unsigned i = 0; i < 35; ++i) {
+        snapshot->actors[i].flags = FDPS_SAVED_UNIT_ABSENT;
+        snapshot->actors[i].bytes_27_36[13] = 0xa2;
+    }
+    /* (2,2) 是模式 0 落点。首槽以外的离场记录也参与原版的策略更新。 */
+    scene->layers[0].attributes[1].flags = 0;
+    scene->detail.cells[2 * scene->detail.width + 2] = 1;
+    snapshot->stage_metadata[51] = 7;
+    snapshot->stage_metadata[52] = 0;
+    fdps_saved_unit *enemy = &snapshot->actors[34];
+    *enemy = (fdps_saved_unit){.cell = {1, 2}, .side = 0, .movement_points = 3};
+    enemy->bytes_27_36[13] = 4;
+    enemy->bytes_27_36[14] = enemy->bytes_27_36[15] = 2;
+    fdps_save_set_unit_hp(enemy, 56);
+    fdps_save_set_unit_max_hp(enemy, 56);
+    fdps_active_snapshot expected = *snapshot;
+    CHECK(fdps_session_begin_field_ai(&session, 34, false, NULL));
+    fdps_field_event_action arrival;
+    CHECK(fdps_session_field_walk_event(&session, &arrival) && arrival.code == 7);
+    fdps_session_cancel_route(&session);
+    CHECK(!memcmp(snapshot, &expected, sizeof(expected)));
+    CHECK(fdps_session_begin_field_ai(&session, 34, false, NULL));
+    CHECK(fdps_session_commit_field_ai_wait(&session, &arrival) && arrival.code == 7);
+    expected.actors[34].cell.x = 2;
+    expected.actors[34].flags = FDPS_SAVED_UNIT_ACTED;
+    expected.terrain_state[16] = 1;
+    for (unsigned i = 6; i < 35; ++i) expected.actors[i].bytes_27_36[13] &= 0xf0;
+    CHECK(!memcmp(snapshot, &expected, sizeof(expected)));
+    enemy->cell.x = 1;
+    enemy->flags = 0;
+    enemy->bytes_27_36[13] = 4;
+    snapshot->actors[6].bytes_27_36[13] = 0xa9;
+    CHECK(fdps_session_begin_field_ai(&session, 34, false, NULL));
+    CHECK(fdps_session_commit_field_ai_wait(&session, &arrival) && arrival.code == 7);
+    CHECK(snapshot->actors[6].bytes_27_36[13] == 0xa9 && enemy->bytes_27_36[13] == 4);
+    /* 原地待机时恢复量与上限作有符号比较，取消不应提前改写 HP。 */
+    enemy->flags = 0;
+    fdps_save_set_unit_hp(enemy, 608);
+    fdps_save_set_unit_max_hp(enemy, UINT16_MAX);
+    expected = *snapshot;
+    CHECK(fdps_session_begin_field_ai(&session, 34, false, NULL));
+    CHECK(fdps_session_field_wait_recovers(&session));
+    fdps_session_cancel_route(&session);
+    CHECK(!memcmp(snapshot, &expected, sizeof(expected)));
+    CHECK(fdps_session_begin_field_ai(&session, 34, false, NULL));
+    CHECK(fdps_session_commit_field_ai_wait(&session, &arrival));
+    CHECK(fdps_save_unit_hp(enemy) == UINT16_MAX && fdps_save_unit_max_hp(enemy) == UINT16_MAX);
+    fdps_session_close(&session);
+    fdps_disc_close(&disc);
+    return 0;
+}
+
 static int check_player_chest(void) {
     fdps_disc disc = {0};
     fdps_session session = {.disc = &disc};
@@ -1087,9 +1151,42 @@ static int check_player_chest(void) {
     CHECK(matches_layer(&scene->layers[0], 3, 3, 1) && scene->detail.cells[DETAIL_OFFSET] == CHEST_INDEX);
     CHECK(!fdps_session_field_chest(&session, 0, &chest));
 
+    /* sub_184F0 @0x188d8 确认后调用 sub_370E0。错关、短单位表、未知事件和
+     * 拒绝开箱都不得提前改写策略。保留满包、策略高位、宝箱状态及原始奖励。 */
+    snapshot->terrain_state[CHEST_INDEX] = 0;
+    snapshot->terrain_state[16] = 0;
+    memcpy(reward, (uint8_t[]){2, 7, 0}, 3);
+    snapshot->header.actor_count = 35;
+    CHECK(!fdps_session_field_chest(&session, 0, &chest));
+    snapshot->header.stage = 4;
+    snapshot->header.actor_count = 34;
+    CHECK(!fdps_session_commit_field_chest(&session, 0, -1));
+    snapshot->header.actor_count = 35;
+    reward[1] = 50;
+    CHECK(!fdps_session_field_chest(&session, 0, &chest));
+    reward[1] = 7;
+    for (unsigned i = 5; i <= 35; ++i) snapshot->actors[i].bytes_27_36[13] = 0xa2;
+    unit->flags = 0;
+    expected = *snapshot;
+    CHECK(fdps_session_field_chest(&session, 0, &chest) && chest.strategy && !chest.funds && !chest.full);
+    CHECK(!fdps_session_commit_field_chest(&session, 0, 0));
+    CHECK(!memcmp(snapshot, &expected, sizeof(expected)));
+    fdps_session_finish_field_chest(&session, 0);
+    expected.actors[0].flags = FDPS_SAVED_UNIT_ACTED;
+    CHECK(!memcmp(snapshot, &expected, sizeof(expected)));
+    unit->flags = expected.actors[0].flags = 0;
+    CHECK(fdps_session_commit_field_chest(&session, 0, -1));
+    expected.terrain_state[16] = 1;
+    for (unsigned i = 6; i < 35; ++i) expected.actors[i].bytes_27_36[13] = 0xa0;
+    CHECK(!memcmp(snapshot, &expected, sizeof(expected)));
+    snapshot->actors[6].bytes_27_36[13] = expected.actors[6].bytes_27_36[13] = 0xa3;
+    CHECK(fdps_session_commit_field_chest(&session, 0, -1));
+    CHECK(!memcmp(snapshot, &expected, sizeof(expected)));
+    CHECK(matches_layer(&scene->layers[0], 3, 3, 1) && scene->detail.cells[DETAIL_OFFSET] == CHEST_INDEX);
+
     fdps_session_close(&session);
     fdps_disc_close(&disc);
-    puts("fdps player chest: wait, read-only choice, full inventory exchange, signed funds and map state passed");
+    puts("fdps player chest: wait, read-only choice, full inventory exchange, signed funds, strategy and map state passed");
     return 0;
 }
 
@@ -1340,5 +1437,6 @@ int main(int argc, char **argv) {
     if (check_manual_write() != 0) return 1;
     if (check_field_mp_recovery() != 0) return 1;
     if (check_player_chest() != 0) return 1;
+    if (check_enemy_arrival() != 0) return 1;
     return check_terrain();
 }

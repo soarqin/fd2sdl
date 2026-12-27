@@ -35,9 +35,10 @@ def run(tool, build):
         archive, field = work / "fixtures.vfs", work / "field.vfs"
         field.write_bytes(field_blob)
 
-        def check(payload, *paths, error=None):
+        def check(payload, *paths, error=None, opcodes=False):
             archive.write_bytes(payload)
-            result = subprocess.run([tool, archive, *paths], capture_output=True, encoding="utf-8", timeout=10)
+            options = ["--opcodes"] if opcodes else []
+            result = subprocess.run([tool, *options, archive, *paths], capture_output=True, encoding="utf-8", timeout=10)
             assert archive.read_bytes() == payload and field.read_bytes() == field_blob
             if error:
                 assert result.returncode == 1 and error in result.stderr, result
@@ -47,6 +48,10 @@ def run(tool, build):
 
         assert check(scripts, field) == expected
         assert check(vfs({"iconani.vfs": scripts, "FIELD.VFS": field_blob})) == expected
+        counts = {0: 2, 1: 1, 2: 1, 7: 1, 8: 1, 9: 1, 16: 1, 17: 3}
+        inventory = [f"opcode=0x{op:02x} count={counts.get(op, 0)}" for op in [*range(22), 97, 98, 99]]
+        assert check(scripts, field, opcodes=True) == expected + inventory
+        assert check(vfs({"iconani.vfs": scripts, "FIELD.VFS": field_blob}), opcodes=True) == expected + inventory
         check(vfs({"ICONANI.VFS": scripts}), error="Cannot read FIELD.VFS directory")
         check(vfs({"ICONANI.VFS": b"VFS\x01", "FIELD.VFS": field_blob}), error="Cannot read nested ICONANI.VFS directory")
         check(vfs({"ICON0000.SAF": b"unused"}), field, error="No script DAT entries")

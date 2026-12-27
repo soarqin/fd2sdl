@@ -46,9 +46,11 @@ typedef struct {
     unsigned facing, substep, turned_facing;
     unsigned disabled, selected, radius, spell_area;
     bool self_centered_spell;
+    bool menu_cursor;
     unsigned information_step;
     const fdps_saved_unit *cure_target;
     fdps_field_cure_kind cure_kind;
+    const fdps_field_spell_choice *cure_spell;
     bool measured_raster;
     const fdps_opening_ray *ray;
 } fdps_field_view;
@@ -59,10 +61,12 @@ bool fdps_opening_scene_overview(const fdps_resume_state *state, const fdps_fiel
 
 enum { FDPS_SHORT_BAR_WIDTH = 43, FDPS_SHORT_BAR_HEIGHT = 6, FDPS_SHORT_BAR_FILL = 41,
        FDPS_SHORT_BAR_INTRO = 6 };
+unsigned fdps_gauge_width(unsigned value, unsigned maximum, unsigned width);
 void fdps_opening_scene_field_short_bar(const fdps_opening_scene *scene, int x, int y, unsigned width,
                                          const uint8_t *filled, const uint8_t *empty, unsigned step, uint8_t *pixels);
 
 fdps_opening_scene *fdps_opening_scene_create(const fdps_disc *disc);
+bool fdps_opening_scene_set_palette(fdps_opening_scene *scene, const uint8_t palette[VGA_PALETTE_SIZE]);
 void fdps_opening_scene_close(fdps_opening_scene *scene);
 enum { FDPS_INFORMATION_OPEN_STEPS = 19, FDPS_INFORMATION_CLOSE_STEPS = 13 };
 bool fdps_opening_scene_prepare_information(fdps_opening_scene *scene, const fdps_active_snapshot *snapshot);

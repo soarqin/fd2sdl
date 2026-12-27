@@ -441,6 +441,65 @@ static bool read_script(fdps_opening *opening) {
     return true;
 }
 
+/* sub_2AC10 @0x2ac10：先按 sub_23BC0 的次序编队，再用 sub_22750 部署第 25 关。
+ * 演示专用数值只改场上副本。所有资源准备成功后才把地图交给战场。 */
+bool fdps_opening_prepare_demo(const fdps_disc *disc, fdps_resume_state *field, fdps_demo *demo) {
+    if (!disc || !field || !demo) return SDL_SetError("Invalid title demonstration");
+    const fd2_static_flow *flow = fd2_static_flow_find(k_deployment_flows, FD2_DEPLOYMENT_FLOW_COUNT, "demo.25");
+    if (!flow) return SDL_SetError("Missing title demonstration");
+    fdps_opening *opening = SDL_calloc(1, sizeof(*opening));
+    if (!opening) return SDL_OutOfMemory();
+    bool ok = false;
+    opening->disc = disc;
+    fdps_active_snapshot *map = &opening->scene.snapshot;
+    map->header.battle_animations = map->header.wave_effects = 1;
+    if (!open_archive(&opening->field, disc, "FIELD.VFS") ||
+        !read_unit_tables(opening) || !read_icon_groups(opening)) goto done;
+    const fd2_static_flow_node *node = fd2_static_flow_at(flow, flow->entry);
+    for (unsigned step = 0; node && step < flow->count; ++step) {
+        unsigned index = (unsigned)node->args[0];
+        if (!SDL_strcmp(node->op, "recruit")) {
+            if (map->header.actor_count || !recruit_member(opening, index)) goto done;
+        } else if (!SDL_strcmp(node->op, "deploy")) {
+            if (map->header.roster_count != 12 || map->header.actor_count ||
+                !enter_map(opening, 25) || opening->map.deployment_slots != 12) goto done;
+        } else if (!SDL_strcmp(node->op, "demo_position")) {
+            if (index >= map->header.roster_count || node->args[1] >= opening->scene.layers[0].width) goto done;
+            map->actors[index].cell.x = (uint8_t)node->args[1];
+        } else if (!SDL_strcmp(node->op, "learn_spell")) {
+            const unsigned spell = (unsigned)node->args[1];
+            if (index >= map->header.roster_count || spell >= 8 * FDPS_SAVE_SPELL_BYTES) goto done;
+            map->actors[index].learned_spells[spell / 8] |= (uint8_t)(1u << (spell % 8));
+        } else if (!SDL_strcmp(node->op, "demo_start")) {
+            if (map->header.actor_count <= node->args[5] || map->header.actor_count < 12) goto done;
+            for (unsigned i = 0; i < 12; ++i) {
+                fdps_saved_unit *unit = &map->actors[i];
+                unit->side = 1;
+                unit->bytes_27_36[13] &= 0xf0;
+                fdps_save_set_unit_hp(unit, (uint16_t)node->args[0]);
+                fdps_save_set_unit_max_hp(unit, (uint16_t)node->args[0]);
+                fdps_save_set_unit_mp(unit, (uint16_t)node->args[1]);
+                fdps_save_set_unit_max_mp(unit, (uint16_t)node->args[1]);
+                fdps_combat_stats stats = fdps_save_unit_combat_stats(unit);
+                stats.attack = node->args[2];
+                stats.accuracy = node->args[3];
+                fdps_save_set_unit_combat_stats(unit, stats);
+            }
+            *demo = (fdps_demo){(unsigned)node->args[4], (unsigned)node->args[5], false};
+            fdps_resume_close(field);
+            *field = opening->scene;
+            opening->scene = (fdps_resume_state){0};
+            ok = true;
+            goto done;
+        } else break;
+        node = fd2_static_flow_at(flow, node->edges[FD2_FLOW_NEXT]);
+    }
+    SDL_SetError("Invalid title demonstration deployment");
+done:
+    fdps_opening_close(opening);
+    return ok;
+}
+
 static fdps_opening *open_script(const fdps_disc *disc, const char *name) {
     if (!disc) {
         SDL_SetError("Missing installation for %s", name);

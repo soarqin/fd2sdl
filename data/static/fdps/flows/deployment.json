@@ -4,6 +4,9 @@
   "operations": {
     "recruit": {"args":[{"name":"character","min":0,"max":59}]},
     "deploy": {"args":[]},
+    "demo_position": {"args":[{"name":"actor","min":0,"max":11},{"name":"x","min":0,"max":255}]},
+    "learn_spell": {"args":[{"name":"actor","min":0,"max":11},{"name":"spell","min":0,"max":39}]},
+    "demo_start": {"args":[{"name":"hp","min":1,"max":32767},{"name":"mp","min":0,"max":32767},{"name":"attack","min":1,"max":32767},{"name":"accuracy","min":1,"max":32767},{"name":"passes","min":1,"max":255},{"name":"clear_after","min":0,"max":95}]},
     "script": {"args":[]},
     "clear_actions": {"args":[]},
     "question": {"args":[{"name":"fragment","min":0,"max":255},{"name":"portrait","min":1,"max":255}]},
@@ -25,6 +28,25 @@
     "mark_acted": {"args":[]}
   },
   "flows": [
+    {"id":"demo.25","entry":"member0","nodes":[
+      {"id":"member0","op":"recruit","args":[0],"on":{"next":"member1"}},
+      {"id":"member1","op":"recruit","args":[1],"on":{"next":"member8"}},
+      {"id":"member8","op":"recruit","args":[8],"on":{"next":"member9"}},
+      {"id":"member9","op":"recruit","args":[9],"on":{"next":"member2"}},
+      {"id":"member2","op":"recruit","args":[2],"on":{"next":"member10"}},
+      {"id":"member10","op":"recruit","args":[10],"on":{"next":"member3"}},
+      {"id":"member3","op":"recruit","args":[3],"on":{"next":"member11"}},
+      {"id":"member11","op":"recruit","args":[11],"on":{"next":"member4"}},
+      {"id":"member4","op":"recruit","args":[4],"on":{"next":"member12"}},
+      {"id":"member12","op":"recruit","args":[12],"on":{"next":"member5"}},
+      {"id":"member5","op":"recruit","args":[5],"on":{"next":"member6"}},
+      {"id":"member6","op":"recruit","args":[6],"on":{"next":"map"}},
+      {"id":"map","op":"deploy","args":[],"on":{"next":"position"}},
+      {"id":"position","op":"demo_position","args":[3,4],"on":{"next":"spell1"}},
+      {"id":"spell1","op":"learn_spell","args":[1,39],"on":{"next":"spell4"}},
+      {"id":"spell4","op":"learn_spell","args":[4,11],"on":{"next":"start"}},
+      {"id":"start","op":"demo_start","args":[2000,800,800,400,2,12],"on":{}}
+    ]},
     {"id":"ray.14","entry":"item","nodes":[
       {"id":"item","op":"choose_item","args":[],"on":{"next":"source"}},
       {"id":"source","op":"focus_unit","args":[0],"on":{"next":"aim_wait"}},

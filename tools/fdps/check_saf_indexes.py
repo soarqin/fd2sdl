@@ -2,6 +2,7 @@
 """Check installed SAF indexes and optionally validate and decode records in memory."""
 
 import argparse
+from collections import Counter
 from pathlib import Path
 from struct import iter_unpack, unpack_from
 import subprocess
@@ -18,7 +19,7 @@ def section_records(data, descriptor):
         yield data[entry:end]
 
 
-def check_records(data, width, height, entries):
+def check_records(data, width, height, entries, formats):
     data = memoryview(data)
     sections = [unpack_from("<HII", data, 12 + 10 * i) for i in range(4)]
     if (width, height) != unpack_from("<HH", data, 7) or entries != [part[0] for part in sections]:
@@ -49,6 +50,8 @@ def check_records(data, width, height, entries):
             raise ValueError(f"sample {i}: invalid PCM descriptor")
         if length % (channels * (bits // 8)):
             raise ValueError(f"sample {i}: incomplete PCM frame")
+        # sub_142D0 @0x14390 按这两个字节分派。统计整张样本表，包括未被帧引用的样本。
+        formats[channels, bits, rate] += 1
 
     digest = 14695981039346656037
     for i, tile in enumerate(section_records(data, sections[2])):
@@ -72,6 +75,7 @@ def main():
         tester = args.tester.resolve(strict=True)
         checked = 0
         totals = [0, 0, 0, 0]
+        formats = Counter()
         probe = [str(tester), "--records"] if args.records else [str(tester)]
         for name, data in iter_resources(root, ".SAF"):
             try:
@@ -79,7 +83,7 @@ def main():
                 width, height, *entries = map(int, result[:6])
                 details = f"{name}: header fields={width}x{height}, section counts={entries}"
                 if args.records:
-                    expected = check_records(data, width, height, entries)
+                    expected = check_records(data, width, height, entries, formats)
                     if len(result) != 7 or result[6] != expected:
                         raise ValueError(f"decoded tile pixels differ from Python reference (expected {expected})")
                     details += f", pixels={expected}"
@@ -96,6 +100,8 @@ def main():
             raise ValueError("no SAF resources found")
         print(f"{checked} SAF files, section totals={totals}, {sum(totals)} indexed entries")
         if args.records:
+            for (channels, bits, rate), count in sorted(formats.items()):
+                print(f"SAF PCM: channels={channels}, bits={bits}, rate={rate}, samples={count}")
             print("All SAF records validated; C and Python decoded tile checksums match for every file")
     except (OSError, ValueError) as exc:
         print(exc, file=sys.stderr)

@@ -41,6 +41,7 @@ typedef enum {
 typedef struct {
     unsigned damage;
     bool missed, critical;
+    uint16_t remaining_hp;
 } fdps_attack_hit;
 
 typedef struct {
@@ -152,6 +153,7 @@ typedef struct {
     unsigned index;
     int value;
     bool funds, full, hidden;
+    const struct fdps_field_arrival_strategy *strategy;
 } fdps_field_chest;
 /* 宝箱对白结束前只提交落点和原地回血，行动位由完成入口写入。 */
 bool fdps_session_commit_player_field_wait(fdps_session *session, bool *restored_hp, unsigned *chest_actor);

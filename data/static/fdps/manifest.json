@@ -127,15 +127,16 @@
   },
   "flow_contracts": {
     "deployment.json": {
-      "operation_abi_sha256": "f30c07c4a844de3edb9f196d9f807a1bb7b653c552283f62f15912b972dfbf54",
+      "operation_abi_sha256": "6bb2516153fac577d90e8e070e57c6a42f58ecb91febae9c7ee331eaf3606219",
       "ports": {"recruit": [["next"]], "deploy": [["next"]], "script": [[],["next"]], "clear_actions": [[]],
+                "demo_position": [["next"]], "learn_spell": [["next"]], "demo_start": [[]],
                 "question": [["no","yes"]], "dialogue": [["next"]], "select_group": [["next"]],
                 "choose_item": [["next"]], "focus_unit": [["next"]], "delay": [["next"]], "face_target": [["next"]],
                 "flash_white": [["next"]], "sweep_ray": [["next"]], "world_frames": [["next"]], "item_damage": [["next"]],
                 "show_damage": [["next"]], "fallen": [["no","yes"]], "spin": [["next"]], "remove_target": [["next"]],
                 "explosion": [["next"]], "mark_acted": [["next"]]},
       "required_ids": [
-        "ray.14", "rooms.11", "stage.0", "stage.1", "stage.2", "stage.3", "stage.4", "stage.5", "stage.6", "stage.7", "stage.8", "stage.9",
+        "demo.25", "ray.14", "rooms.11", "stage.0", "stage.1", "stage.2", "stage.3", "stage.4", "stage.5", "stage.6", "stage.7", "stage.8", "stage.9",
         "stage.10", "stage.11", "stage.12", "stage.13", "stage.14", "stage.15", "stage.16", "stage.17", "stage.18", "stage.19",
         "stage.20", "stage.21", "stage.22", "stage.23", "stage.24", "stage.25", "stage.26", "stage.27", "stage.28", "stage.29"
       ]
@@ -172,7 +173,7 @@
       "required_labels": {"inspect.0":["inventory"]}
     },
     "field_command.json": {
-      "operation_abi_sha256": "41bc8a040cc0e535be359ed10b7ad60c9bd906e8cc73cdca0283f2d814ee3a48",
+      "operation_abi_sha256": "db510d153d76722a510fc85fa6f38f0ec5f0846787ad651ee533d1b51c638c82",
       "ports": {
         "question": [["no","yes"]],
         "write_active": [["error","next"]],
@@ -180,6 +181,7 @@
         "reply": [["next"]],
         "message": [["next"]],
         "chest_sound": [["next"]], "chest_message": [["next"]], "chest_award": [["next"]],
+        "chest_event": [["no","yes"]],
         "chest_hidden": [["no","yes"]], "chest_funds": [["no","yes"]], "chest_nonzero": [["no","yes"]],
         "chest_space": [["no","yes"]], "chest_exchange": [["no","yes"]],
         "field": [[]], "field_menu": [[]], "save_menu": [[]], "resume": [[]],

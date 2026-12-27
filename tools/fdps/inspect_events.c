@@ -9,6 +9,7 @@
 
 typedef struct {
     size_t scripts, transfers, unresolved, trailing_bytes;
+    size_t opcodes[256];
 } script_counts;
 
 static bool inspect_script(const fdps_vfs_entry *entry, const uint8_t *data, const fdps_vfs *field,
@@ -16,6 +17,8 @@ static bool inspect_script(const fdps_vfs_entry *entry, const uint8_t *data, con
     size_t offset = 0;
     fdps_icon_command command;
     while (fdps_icon_decode(data, entry->size, offset, entry->name, &command)) {
+        /* sub_21650 @0x21650 只在指令首字节分派，终止字后的填充和变长参数均不计。 */
+        ++counts->opcodes[command.opcode];
         if (command.opcode == FDPS_ICON_END) {
             counts->trailing_bytes += entry->size - offset - command.size;
             return true;
@@ -37,7 +40,7 @@ static bool inspect_script(const fdps_vfs_entry *entry, const uint8_t *data, con
     return false;
 }
 
-static bool inspect_events(SDL_IOStream *file, const fdps_vfs *scripts, const fdps_vfs *field) {
+static bool inspect_events(SDL_IOStream *file, const fdps_vfs *scripts, const fdps_vfs *field, bool opcodes) {
     script_counts counts = {0};
     for (size_t i = 0; i < scripts->count; ++i) {
         const fdps_vfs_entry *entry = &scripts->entries[i];
@@ -58,13 +61,24 @@ static bool inspect_events(SDL_IOStream *file, const fdps_vfs *scripts, const fd
     if (!counts.scripts) return SDL_SetError("No script DAT entries in ICONANI.VFS");
     printf("scripts=%zu transfers=%zu unresolved=%zu trailing_bytes=%zu\n",
            counts.scripts, counts.transfers, counts.unresolved, counts.trailing_bytes);
+    if (opcodes) {
+        for (unsigned op = 0; op <= FDPS_ICON_ROOM_CHOICE; ++op) {
+            if (op > FDPS_ICON_RGB && op < FDPS_ICON_BONUS_EXPERIENCE) continue;
+            printf("opcode=0x%02x count=%zu\n", op, counts.opcodes[op]);
+        }
+    }
     return true;
 }
 
 int main(int argc, char **argv) {
+    const bool opcodes = argc > 1 && !SDL_strcmp(argv[1], "--opcodes");
+    if (opcodes) {
+        ++argv;
+        --argc;
+    }
     if (argc != 2 && argc != 3) {
-        fputs("usage: fdps_events_inspect ICONANI.VFS FIELD.VFS\n"
-              "       fdps_events_inspect PACK.VFS\n", stderr);
+        fputs("usage: fdps_events_inspect [--opcodes] ICONANI.VFS FIELD.VFS\n"
+              "       fdps_events_inspect [--opcodes] PACK.VFS\n", stderr);
         return 2;
     }
     SDL_IOStream *file = fd_open_asset(argv[1]);
@@ -78,7 +92,7 @@ int main(int argc, char **argv) {
     } else {
         int opened = argc == 3 ? fdps_vfs_open(&field, field_file)
                                : fdps_vfs_open_nested(&field, file, fdps_vfs_find(&archive, "FIELD.VFS"));
-        ok = opened == 0 ? inspect_events(file, argc == 3 ? &archive : &nested, &field)
+        ok = opened == 0 ? inspect_events(file, argc == 3 ? &archive : &nested, &field, opcodes)
                          : SDL_SetError("Cannot read FIELD.VFS directory");
     }
     fdps_vfs_close(&field);

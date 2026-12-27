@@ -119,6 +119,9 @@ endforeach()
 
 fd_add_replay(fdps_title_replay fdps_launcher_test fdps title "${FDPSSDL_ORIGINAL_INSTALL}")
 fd_add_replay(fdps_title_saved_replay fdps_launcher_test fdps title-saved "${FDPSSDL_ORIGINAL_INSTALL}")
+add_test(NAME fdps_title_demo COMMAND fdps_launcher_test "${FDPSSDL_ORIGINAL_INSTALL}" demo)
+set_tests_properties(fdps_title_demo PROPERTIES LABELS "original-resources;replay" TIMEOUT 90
+    ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy;FDPSSDL_SAVE_PATH=$<TARGET_FILE:fdps_launcher_test>")
 
 add_test(NAME fdps_original_static_data COMMAND ${Python3_EXECUTABLE} -B
     "${PROJECT_SOURCE_DIR}/tools/fdps/verify_static_data.py" "${FDPSSDL_ORIGINAL_INSTALL}/FDPS.EXE" --field-grids)

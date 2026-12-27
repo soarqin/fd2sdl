@@ -4248,6 +4248,7 @@ static bool show_field_story_step(setup *ui, const fdps_field_story_step *step, 
     const fdps_field_view *frame = &ui->field.frame;
     const fdps_opening_view view = {&ui->session.active, frame->camera_x, frame->camera_y, frame->cursor_x, frame->cursor_y, NULL};
     const fdps_field_event_action action = {.fragment = step->fragment, .portrait = step->portrait,
+                                            .focus_cell = step->focus_cell, .focus_frames = step->focus_frames,
                                             .choice_step = step->kind == FDPS_STORY_QUESTION, .show_cursor = show_cursor};
     return start_field_event(ui, view, action, flow);
 }
@@ -5040,6 +5041,8 @@ static bool start_field_event(setup *ui, fdps_opening_view view, fdps_field_even
     const original_field *field = &ui->field;
     original_opening *opening = ui->opening;
     opening->field_event = action;
+    if (flow == FIELD_FALL_EVENT && action.focus_frames)
+        fdps_opening_focus(script, action.focus_cell, &opening->field_focus);
     SDL_memcpy(opening->view.framebuffer, field->view.framebuffer, sizeof(field->view.framebuffer));
     SDL_memcpy(opening->view.dac, field->view.dac, sizeof(field->view.dac));
     if (action.code == FDPS_FIELD_EVENT_FINAL_ARRIVAL) {
@@ -9861,6 +9864,14 @@ static bool advance_opening(setup *ui, Uint64 now_ns, bool *redraw) {
     const Uint64 now = SDL_NS_TO_MS(now_ns);
     resume_frame_wait(&ui->field.world_wait, wait_tick);
     resume_frame_wait(&opening->script_wait, wait_tick);
+    /* sub_37170 @0x37170 在增援后调用 sub_2DA50 聚焦单位 30，停留 12 次绘制才播放对白。 */
+    if (opening->flow == FIELD_FALL_EVENT &&
+        fdps_opening_focus_frame(&opening->field_focus, &opening->field_event.focus_frames)) {
+        if (!draw_opening_focus(ui, opening->field_focus.view, opening->terrain_hud, -1)) return false;
+        opening->output = OPENING_OUTPUT_WORLD;
+        *redraw = true;
+        return true;
+    }
     if (opening->cast) {
         *redraw = true;
         return advance_final_cast(ui);

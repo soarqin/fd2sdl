@@ -27,6 +27,10 @@
     "give_recipient_item": {"args":[{"name":"item","min":0,"max":250}]},
     "turn_at_most": {"args":[{"name":"turn","min":1,"max":255}]},
     "spawn_group": {"args":[{"name":"group","min":0,"max":254}]},
+    "spawn_fixed": {"args":[{"name":"group","min":0,"max":254}]},
+    "focus_actor": {"args":[{"name":"actor","min":0,"max":95},{"name":"frames","min":1,"max":255}]},
+    "strategy": {"args":[{"name":"actor","min":0,"max":95},{"name":"mode","min":0,"max":15}]},
+    "terrain": {"args":[{"name":"byte","min":0,"max":31},{"name":"value","min":0,"max":255}]},
     "dialogue": {"args":[{"name":"fragment","min":1,"max":255}]},
     "question": {"args":[{"name":"fragment","min":1,"max":255},{"name":"portrait","min":1,"max":254}]},
     "unit_flags": {"args":[{"name":"first","min":0,"max":95},{"name":"end","min":1,"max":96},{"name":"flags","min":0,"max":255}]},
@@ -152,6 +156,22 @@
       {"id":"won","op":"result","args":[3],"on":{}},
       {"id":"previous","op":"previous_result","args":[],"on":{}}
     ]},
+    {"id":"fallen.5.8","entry":"reinforce","nodes":[
+      {"id":"reinforce","op":"spawn_group","args":[2],"on":{"next":"focus"}},
+      {"id":"focus","op":"focus_actor","args":[30,12],"on":{"next":"talk"}},
+      {"id":"talk","op":"dialogue","args":[13],"on":{"next":"release"}},
+      {"id":"release","op":"release","args":[4,35],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"fallen.7.11","entry":"guard","nodes":[
+      {"id":"guard","op":"strategy","args":[19,4],"on":{"next":"talk"}},
+      {"id":"talk","op":"dialogue","args":[15],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"fallen.12.18","entry":"release","nodes":[
+      {"id":"release","op":"release","args":[9,45],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
     {"id":"fallen.14.20","entry":"release","nodes":[
       {"id":"release","op":"release","args":[29,38],"on":{"next":"end"}},
       {"id":"end","op":"end","args":[],"on":{}}
@@ -170,6 +190,33 @@
       {"id":"duel","op":"set_flag","args":[16,1],"on":{"next":"end"}},
       {"id":"decline","op":"dialogue","args":[21],"on":{"next":"won"}},
       {"id":"won","op":"result","args":[3],"on":{}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"fallen.25.42","entry":"done","nodes":[
+      {"id":"done","op":"map_flag","args":[18],"on":{"yes":"end","no":"last"}},
+      {"id":"last","op":"all_absent","args":[80,87],"on":{"yes":"talk","no":"end"}},
+      {"id":"talk","op":"dialogue","args":[23],"on":{"next":"mark"}},
+      {"id":"mark","op":"set_flag","args":[18,1],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"fallen.26.43","entry":"done","nodes":[
+      {"id":"done","op":"map_flag","args":[18],"on":{"yes":"end","no":"last"}},
+      {"id":"last","op":"all_absent","args":[13,17],"on":{"yes":"talk","no":"end"}},
+      {"id":"talk","op":"dialogue","args":[20],"on":{"next":"reinforce"}},
+      {"id":"reinforce","op":"spawn_group","args":[1],"on":{"next":"boss"}},
+      {"id":"boss","op":"strategy","args":[12,11],"on":{"next":"mark"}},
+      {"id":"mark","op":"set_flag","args":[18,1],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"fallen.29.48","entry":"before","nodes":[
+      {"id":"before","op":"dialogue","args":[15],"on":{"next":"open"}},
+      {"id":"open","op":"terrain","args":[2,1],"on":{"next":"reinforce"}},
+      {"id":"reinforce","op":"spawn_fixed","args":[2],"on":{"next":"after"}},
+      {"id":"after","op":"dialogue","args":[16],"on":{"next":"end"}},
+      {"id":"end","op":"end","args":[],"on":{}}
+    ]},
+    {"id":"fallen.29.49","entry":"reinforce","nodes":[
+      {"id":"reinforce","op":"spawn_fixed","args":[3],"on":{"next":"end"}},
       {"id":"end","op":"end","args":[],"on":{}}
     ]},
     {"id":"prepare.14","entry":"duel","nodes":[

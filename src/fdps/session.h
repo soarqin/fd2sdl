@@ -347,6 +347,8 @@ typedef struct {
 typedef struct {
     enum { FDPS_STORY_DONE, FDPS_STORY_COLLAPSE, FDPS_STORY_DIALOGUE, FDPS_STORY_QUESTION } kind;
     uint8_t fragment, portrait;
+    fdps_saved_cell focus_cell;
+    uint8_t focus_frames;
 } fdps_field_story_step;
 /* sub_3AE80 @0x3ae80 在胜利判定后增援、询问，也可撤回胜利并返回战场。 */
 bool fdps_session_step_victory_story(fdps_session *session, bool refused, fdps_field_story_step *step);

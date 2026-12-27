@@ -18,7 +18,7 @@
       "k_fdps_field_arrival_scripts": {"c_type": "fdps_field_arrival_script", "dimensions": [1]},
       "k_fdps_field_arrival_departures": {"c_type": "fdps_field_arrival_departure", "dimensions": [1]},
       "k_fdps_field_landings": {"c_type": "fdps_field_landing", "dimensions": [8]},
-      "k_fdps_field_landing_steps": {"c_type": "fdps_field_landing_step", "dimensions": [67]}
+      "k_fdps_field_landing_steps": {"c_type": "fdps_field_landing_step", "dimensions": [69]}
     },
     "fdps_opening.json": {
       "scene_scripts": {"c_type": "resource_name", "dimensions": [2]},
@@ -220,7 +220,7 @@
       ]
     },
     "campaign.json": {
-      "operation_abi_sha256": "07c1330f0a7257390d8a124c97629b31287cd5877dae6ff27e7b644dd5562006",
+      "operation_abi_sha256": "ab650a8cc0995f694a3c3d7a8fa896f82b089e3b4148e3bb5c3cd7adfaa89350",
       "ports": {
         "count_at_least": [["no","yes"]],
         "absent": [["no","yes"]],
@@ -238,6 +238,7 @@
         "recipient_character": [["no","yes"]], "recipient_item_space": [["no","yes"]], "give_recipient_item": [["next"]],
         "recipient_has_item": [["no","yes"]], "remove_recipient_item": [["next"]], "side_flags": [["next"]],
         "turn_at_most": [["no","yes"]], "spawn_group": [["next"]], "dialogue": [["next"]],
+        "spawn_fixed": [["next"]], "focus_actor": [["next"]], "strategy": [["next"]], "terrain": [["next"]],
         "question": [["no","yes"]], "unit_flags": [["next"]], "release": [["next"]],
         "clear_strategy": [["next"]], "release_by_turn": [["next"]], "set_flag": [["next"]],
         "from_manual_slot": [["no","yes"]],
@@ -272,6 +273,7 @@
         "outcome.8",
         "outcome.9", "after_defeat.9", "outcome.10", "outcome.11", "outcome.12", "outcome.13",
         "outcome.14", "after_defeat.14", "prepare.14", "fallen.14.20", "fallen.14.21",
+        "fallen.5.8", "fallen.7.11", "fallen.12.18", "fallen.25.42", "fallen.26.43", "fallen.29.48", "fallen.29.49",
         "outcome.15", "prepare.15", "outcome.16", "prepare.16",
         "outcome.18", "after_defeat.18", "prepare.18",
         "before_outcome.19", "outcome.19", "prepare.19", "outcome.20", "prepare.20",

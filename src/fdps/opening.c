@@ -321,9 +321,10 @@ static bool read_map(const opening_archive *field, unsigned stage, fdps_active_s
     return read_cod(field, stage, map, positions);
 }
 
-/* sub_23830 @0x23830 使用战场内存的 MAP 和安装归档的 COD。模式 0 查找最近空格。 */
-bool fdps_opening_spawn_field_group(const fdps_disc *disc, fdps_resume_state *active, unsigned group,
-                                   unsigned minimum_actors) {
+/* sub_23830 @0x23830 使用战场内存的 MAP 和安装归档的 COD。
+ * sub_232B0 @0x232b0 按第三个参数选择最近空格或固定坐标。 */
+static bool spawn_field_group(const fdps_disc *disc, fdps_resume_state *active, unsigned group,
+                              unsigned minimum_actors, bool fixed) {
     fdps_map_info map;
     const fdps_active_snapshot *snapshot = &active->snapshot;
     if (fdps_map_inspect(&map, snapshot->stage_metadata, sizeof(snapshot->stage_metadata)) != 0)
@@ -336,7 +337,7 @@ bool fdps_opening_spawn_field_group(const fdps_disc *disc, fdps_resume_state *ac
     fdps_cod positions;
     const bool ok = open_archive(&assets->field, disc, "FIELD.VFS") && read_unit_tables(assets) &&
                     read_icon_groups(assets) && read_cod(&assets->field, snapshot->header.stage, &map, &positions) &&
-                    append_group(assets, &next, &map, &positions, group, false) &&
+                    append_group(assets, &next, &map, &positions, group, fixed) &&
                     (next.snapshot.header.actor_count >= minimum_actors ||
                      SDL_SetError("Reinforcement requires actor slot %u", minimum_actors - 1)) &&
                     fdps_resume_refresh_actor_icons(&next, disc);
@@ -345,6 +346,15 @@ bool fdps_opening_spawn_field_group(const fdps_disc *disc, fdps_resume_state *ac
     SDL_free(active->icons.previews);
     *active = next;
     return true;
+}
+
+bool fdps_opening_spawn_field_group(const fdps_disc *disc, fdps_resume_state *active, unsigned group,
+                                    unsigned minimum_actors) {
+    return spawn_field_group(disc, active, group, minimum_actors, false);
+}
+
+bool fdps_opening_spawn_fixed_group(const fdps_disc *disc, fdps_resume_state *active, unsigned group) {
+    return spawn_field_group(disc, active, group, 0, true);
 }
 
 static bool enter_map(fdps_opening *opening, unsigned stage) {
@@ -617,6 +627,13 @@ bool fdps_opening_motion_next(fdps_opening_motion *motion, bool draw_cursor) {
         if (moved || draw_cursor) return true;
     }
     return false;
+}
+
+/* sub_37170 @0x37170 在 sub_2D7C0 @0x2d7c0 的最后一帧之后才开始计停留次数。 */
+bool fdps_opening_focus_frame(fdps_opening_motion *motion, uint8_t *hold) {
+    if (!*hold) return false;
+    if (!fdps_opening_motion_next(motion, false)) --*hold;
+    return true;
 }
 
 fdps_opening_motion fdps_opening_focus_path(fdps_opening_view view, fdps_saved_cell cell) {

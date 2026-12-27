@@ -71,6 +71,7 @@ def validate_flow(document, entries=None):
                      "before_outcome": {"turn_at_most", "release_by_turn", "end"},
                      "fallen": {"clear_enemy_hp", "turn_at_most", "absent", "spawn_group", "dialogue", "question",
                                 "unit_flags", "set_flag", "release", "result", "end", "recipient_character",
+                                "strategy", "map_flag", "all_absent", "terrain", "spawn_fixed", "focus_actor",
                                 "recipient_item_space", "give_recipient_item", "recipient_has_item", "remove_recipient_item"},
                      "retreat": {"map_flag", "restore_members", "clear_enemy_hp", "end"}, "bad_ending": query,
                      "chapter": {"from_manual_slot", "visit_village", "manual_save", "begin_chapter"},
@@ -259,8 +260,10 @@ def validate_flow(document, entries=None):
                 raise ValueError("unsupported chapter return after script")
             if kind == "stage" and op in ("recruit", "deploy") and nodes[node["on"]["next"]]["op"] == "clear_actions":
                 raise ValueError("chapter actions must be cleared after the script")
-            if op in ("release", "unit_flags") and args[0] >= args[1]:
+            if op in ("release", "unit_flags", "all_absent") and args[0] >= args[1]:
                 raise ValueError("empty or reversed release range")
+            if op == "focus_actor" and nodes[node["on"]["next"]]["op"] != "dialogue":
+                raise ValueError("fallen event focus must lead to dialogue")
             if op == "finish_retreat" and f"retreat.{index}" not in entries:
                 raise ValueError(f"missing victory retreat for {identity}")
             if op == "result" and kind == "bad_ending" and args[0] not in (0, 1):

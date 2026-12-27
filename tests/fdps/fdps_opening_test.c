@@ -5126,6 +5126,9 @@ static bool match_landing_refusal(fdps_session *session, unsigned mover, unsigne
     const uint32_t funds = fdps_session_funds(session);
     fdps_field_event_action action;
     if (!fdps_session_begin_field_landing(session, mover, FDPS_FIELD_EVENT_DONE, &action)) return false;
+    /* sub_37CD0 @0x37cd0 拒绝第一次交换后直接返回。用不同于基础重算值的攻击力检查没有额外写回。 */
+    uint8_t attack = snapshot->actors[mover].attack_le[0];
+    snapshot->actors[mover].attack_le[0] ^= 1;
     unsigned choices = 0, last_fragment = 0;
     while (action.landing) {
         if (action.fragment) last_fragment = action.fragment;
@@ -5135,6 +5138,9 @@ static bool match_landing_refusal(fdps_session *session, unsigned mover, unsigne
         }
         if (!fdps_session_continue_field_event(session, &action)) return false;
     }
+    if (snapshot->actors[mover].attack_le[0] != (attack ^ 1))
+        return SDL_SetError("Landing refusal recalculated attack");
+    snapshot->actors[mover].attack_le[0] = attack;
     if (choices != 1 || last_fragment != refused_fragment || fdps_session_funds(session) != funds ||
         snapshot->terrain_state[latch] != 1 ||
         !fdps_session_begin_field_landing(session, mover, FDPS_FIELD_EVENT_DONE, &action) || action.landing)

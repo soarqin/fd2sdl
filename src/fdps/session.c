@@ -1783,6 +1783,13 @@ fdps_chapter_entry fdps_session_chapter_entry(unsigned stage, bool from_manual_s
     return FDPS_CHAPTER_UNKNOWN;
 }
 
+/* sub_109B0 @0x109b0 直接读取存档的固定槽位，首领和护卫不按活动人数枚举。 */
+static bool all_absent(const fdps_active_snapshot *snapshot, int first, int end) {
+    for (int slot = first; slot < end; ++slot)
+        if (!(snapshot->actors[slot].flags & FDPS_SAVED_UNIT_ABSENT)) return false;
+    return first < end;
+}
+
 static int campaign_query(const fdps_active_snapshot *snapshot, fdps_field_outcome previous,
                           const char *kind, unsigned stage, int fallback, uint8_t *fragment,
                           fdps_field_story *story, bool *latch_defeat) {
@@ -1823,12 +1830,7 @@ static int campaign_query(const fdps_active_snapshot *snapshot, fdps_field_outco
         else if (!strcmp(node->op, "has_result")) yes = previous != FDPS_FIELD_UNRESOLVED;
         else if (!strcmp(node->op, "turn_at_most")) yes = snapshot->header.turn <= args[0];
         else if (!strcmp(node->op, "absent")) yes = (snapshot->actors[args[0]].flags & FDPS_SAVED_UNIT_ABSENT) != 0;
-        else if (!strcmp(node->op, "all_absent")) {
-            /* sub_109B0 @0x109b0 直接读取存档的固定槽位，首领和护卫不按活动人数枚举。 */
-            yes = args[0] < args[1];
-            for (int slot = args[0]; yes && slot < args[1]; ++slot)
-                yes = (snapshot->actors[slot].flags & FDPS_SAVED_UNIT_ABSENT) != 0;
-        }
+        else if (!strcmp(node->op, "all_absent")) yes = all_absent(snapshot, args[0], args[1]);
         else if (!strcmp(node->op, "has_item"))
             yes = find_item_slot(&snapshot->actors[args[0]], (unsigned)args[1]) != FDPS_SAVED_ITEM_SLOTS;
         else if (!strcmp(node->op, "item_space"))
@@ -1998,7 +2000,8 @@ bool fdps_session_apply_story_item(fdps_session *session) {
     return SDL_SetError("Invalid field item outcome in %s", flow->id);
 }
 
-/* sub_37B70 @0x37b70 和 sub_3AB30 @0x3ab30 在倒地、对白和询问返回后继续原来的分支。 */
+/* sub_37B70 @0x37b70 和 sub_3AB30 @0x3ab30 在倒地、对白和询问返回后继续原来的分支。
+ * sub_393B0 @0x393b0 和 sub_39440 @0x39440 在最后一人离场后才检查并写入地图标志。 */
 static bool run_field_story(fdps_session *session, fdps_field_story *story, fdps_field_story_step *step,
                             fdps_saved_unit *recipient) {
     fdps_active_snapshot *snapshot = &session->active.snapshot;
@@ -2031,6 +2034,10 @@ static bool run_field_story(fdps_session *session, fdps_field_story *story, fdps
         if (!strcmp(node->op, "turn_at_most")) port = snapshot->header.turn <= args[0] ? FD2_FLOW_YES : FD2_FLOW_NO;
         else if (!strcmp(node->op, "absent"))
             port = snapshot->actors[args[0]].flags & FDPS_SAVED_UNIT_ABSENT ? FD2_FLOW_YES : FD2_FLOW_NO;
+        else if (!strcmp(node->op, "map_flag"))
+            port = snapshot->terrain_state[args[0]] ? FD2_FLOW_YES : FD2_FLOW_NO;
+        else if (!strcmp(node->op, "all_absent"))
+            port = all_absent(snapshot, args[0], args[1]) ? FD2_FLOW_YES : FD2_FLOW_NO;
         else if (!strcmp(node->op, "item_space"))
             port = first_empty_item_slot(&snapshot->actors[args[0]]) < FDPS_SAVED_ITEM_SLOTS ? FD2_FLOW_YES : FD2_FLOW_NO;
         else if (recipient && !strcmp(node->op, "recipient_character"))
@@ -2051,6 +2058,18 @@ static bool run_field_story(fdps_session *session, fdps_field_story *story, fdps
             if (!give_victory_item(recipient, (unsigned)args[0])) return false;
         } else if (!strcmp(node->op, "spawn_group")) {
             if (!fdps_opening_spawn_field_group(session->disc, &session->active, args[0], 0)) return false;
+        } else if (!strcmp(node->op, "spawn_fixed")) {
+            if (!fdps_opening_spawn_fixed_group(session->disc, &session->active, args[0])) return false;
+        } else if (!strcmp(node->op, "terrain")) {
+            /* sub_39840 @0x39840 在两段对白之间调用 sub_2E910 更新地格，再按固定位置增援。 */
+            if (!fdps_resume_set_terrain_state(&session->active, session->disc, args[0], (uint8_t)args[1])) return false;
+        } else if (!strcmp(node->op, "focus_actor")) {
+            if (args[0] >= snapshot->header.actor_count) return SDL_SetError("Missing story focus actor %d", args[0]);
+            step->focus_cell = snapshot->actors[args[0]].cell;
+            step->focus_frames = (uint8_t)args[1];
+        } else if (!strcmp(node->op, "strategy")) {
+            /* sub_37440 @0x37440 直接访问槽 19，保留策略高半字节。 */
+            set_field_strategy(snapshot, args[0], args[0] + 1, (uint8_t)args[1]);
         } else if (!strcmp(node->op, "release")) set_field_strategy(snapshot, args[0], args[1], 0);
         else if (!strcmp(node->op, "release_by_turn")) {
             const unsigned slot = snapshot->header.turn + (unsigned)args[0];

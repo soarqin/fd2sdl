@@ -53,6 +53,8 @@ fdps_opening *fdps_opening_begin_chapter(const fdps_disc *disc, const fdps_activ
 /* 按当前战场的模板与安装归档的 COD 加入增援。失败保留当前状态。 */
 bool fdps_opening_spawn_field_group(const fdps_disc *disc, fdps_resume_state *active, unsigned group,
                                    unsigned minimum_actors);
+/* sub_39840 和 sub_398C0 在终战按 COD 原坐标替换倒地的敌人。 */
+bool fdps_opening_spawn_fixed_group(const fdps_disc *disc, fdps_resume_state *active, unsigned group);
 /* 借用当前战场，只播放一个原版对白片段。 */
 fdps_opening *fdps_opening_begin_field_dialogue(fdps_opening_view field, unsigned fragment);
 /* 演出借用并修改活动战场，关闭演出时由会话继续持有战场。 */
@@ -73,6 +75,7 @@ bool fdps_opening_chapter_focus(const fdps_active_snapshot *snapshot, fdps_saved
 void fdps_opening_focus(fdps_opening *opening, fdps_saved_cell cell, fdps_opening_motion *motion);
 fdps_opening_motion fdps_opening_focus_path(fdps_opening_view view, fdps_saved_cell cell);
 bool fdps_opening_motion_next(fdps_opening_motion *motion, bool draw_cursor);
+bool fdps_opening_focus_frame(fdps_opening_motion *motion, uint8_t *hold);
 /* sub_2BAE0 @0x2bae0 在方向键移动后把活动光标限制在战场的镜头留边内。 */
 void fdps_field_follow_cursor(const fdps_resume_layer *layer, fdps_saved_cell cell, int *camera_x, int *camera_y);
 void fdps_field_focus_camera(const fdps_resume_layer *layer, fdps_saved_cell cell, int *camera_x, int *camera_y);

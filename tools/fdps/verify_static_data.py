@@ -493,7 +493,7 @@ def verify_victory_routes(raw, campaign, routes):
         raise ValueError("stage 17 item removal or icon count differs")
 
 
-def verify_duel(raw, campaign):
+def verify_fallen_and_duels(raw, campaign):
     flows = {flow["id"]: {n["id"]: n for n in flow["nodes"]} for flow in campaign["flows"]}
     def u32(at):
         return unpack_from("<I", raw, at)[0]
@@ -503,12 +503,50 @@ def verify_duel(raw, campaign):
             return raw[at + 1]
         if raw[at] == 0x68:
             return u32(at + 1)
-        raise ValueError(f"expected duel argument at {at:#x}")
+        raise ValueError(f"expected event argument at {at:#x}")
 
     def check_node(flow, name, op, *args):
         node = flows[flow][name]
         if (node["op"], node["args"]) != (op, list(args)):
-            raise ValueError(f"stage 14 original argument differs: {flow}/{name}")
+            raise ValueError(f"original argument differs: {flow}/{name}")
+
+    # 原始 LE 页中的代码指针尚未加 object 1 基址，地图状态也只含 object 2 偏移。
+    state_base = 0x40d8
+    for code, address in ((8, 0x37170), (11, 0x37440), (18, 0x379d0), (20, 0x37af0), (21, 0x37b70),
+                          (42, 0x393b0), (43, 0x39440), (48, 0x39840), (49, 0x398c0)):
+        if u32(0x601c4 + code * 4) + 0x10000 != address:
+            raise ValueError(f"original fallen dispatch differs for event {code}")
+    for entry, pos, fixed in (("fallen.5.8", 0x3717f, False), ("fallen.26.43", 0x394c3, False),
+                              ("fallen.29.48", 0x39888, True), ("fallen.29.49", 0x398d9, True)):
+        mode = bytes.fromhex("b8 01 00 00 00 50" if fixed else "31 c0 50")
+        if raw[pos-len(mode):pos] != mode:
+            raise ValueError(f"wrong deployment mode in {entry}")
+        check_call(raw, pos+8, 0x23830, entry)
+        check_node(entry, "reinforce", "spawn_fixed" if fixed else "spawn_group", push(pos))
+    for entry, name, pos in (("fallen.5.8", "talk", 0x371ca), ("fallen.7.11", "talk", 0x374c6),
+                             ("fallen.25.42", "talk", 0x39418), ("fallen.26.43", "talk", 0x394b0),
+                             ("fallen.29.48", "before", 0x39866), ("fallen.29.48", "after", 0x398ab)):
+        check_call(raw, pos+8, 0x1ff60, entry)
+        check_node(entry, name, "dialogue", push(pos))
+    check_call(raw, 0x37191, 0x2da50, "focus")
+    check_call(raw, 0x371b0, 0x2beb0, "hold")
+    check_node("fallen.5.8", "focus", "focus_actor", push(0x3718f), raw[0x371a3])
+    check_node("fallen.5.8", "release", "release", u32(0x371dd), u32(0x371e4)+1)
+    check_node("fallen.12.18", "release", "release", u32(0x379e6), u32(0x379ed)+1)
+    for entry, name, pos in (("fallen.7.11", "guard", 0x37456), ("fallen.26.43", "boss", 0x394d6)):
+        if u32(pos) != u32(pos+7):
+            raise ValueError(f"expected a single strategy slot in {entry}")
+        check_node(entry, name, "strategy", u32(pos), u32(pos+14))
+    for entry, gate, first, mark in (("fallen.25.42", 0x393c3, 0x393e8, 0x39428),
+                                    ("fallen.26.43", 0x39453, 0x3947c, 0x39533)):
+        check_call(raw, first+2, 0x109b0, entry)
+        if raw[gate:gate+2] != b"\x80\x3d" or raw[gate+6] != 0 or raw[mark:mark+2] != b"\xc6\x05":
+            raise ValueError(f"original flag access differs in {entry}")
+        check_node(entry, "done", "map_flag", u32(gate+2)-state_base)
+        check_node(entry, "last", "all_absent", raw[first], raw[first]+raw[first-18])
+        check_node(entry, "mark", "set_flag", u32(mark+2)-state_base, raw[mark+6])
+    check_node("fallen.29.48", "open", "terrain", u32(0x39878)-state_base, raw[0x3987c])
+    check_call(raw, 0x3987d, 0x2e910, "final terrain")
 
     # 指令给出实参和调用顺序，两个答复的可观察效果另用同档实跑核对。
     for at, dest in ((0x37b7c, 0x39e10), (0x37b8c, 0x109b0), (0x37ba8, 0x23830), (0x37bcb, 0x1ff60),
@@ -518,8 +556,6 @@ def verify_duel(raw, campaign):
                      (0x12ffc, 0x1d990), (0x13022, 0x1dd30)):
         if raw[at] != 0xe8 or at + 5 + unpack_from("<i", raw, at + 1)[0] != dest:
             raise ValueError(f"stage 14 original call differs at {at:#x}")
-    if (u32(0x601c4 + 20 * 4) + 0x10000, u32(0x601c4 + 21 * 4) + 0x10000) != (0x37af0, 0x37b70):
-        raise ValueError("stage 14 original fallen dispatch differs")
     check_node("fallen.14.20", "release", "release", u32(0x37b06), u32(0x37b0d) + 1)
     entry = "fallen.14.21"
     check_node(entry, "time", "turn_at_most", raw[0x37b87])
@@ -532,7 +568,6 @@ def verify_duel(raw, campaign):
     check_node(entry, "hide_first", "unit_flags", 0, keep, raw[0x37c6c])
     check_node(entry, "hide_second", "unit_flags", keep + 1, end, raw[0x37c6c])
     check_node(entry, "hide_last", "unit_flags", last, last + 1, raw[0x37c82])
-    state_base = 0x40d8
     check_node(entry, "duel", "set_flag", u32(0x37c85) - state_base, raw[0x37c89])
     outcome = "outcome.14"
     check_node(outcome, "duel", "map_flag", u32(0x3ab3e) - state_base)
@@ -972,7 +1007,7 @@ def verify(executable, tables):
             raise ValueError(f"chapter {stage} focus slot differs from FDPS.EXE at {site:#x}")
     routes = scene_scripts["victory_scripts"]
     verify_victory_routes(raw, campaign, routes)
-    verify_duel(raw, campaign)
+    verify_fallen_and_duels(raw, campaign)
     verify_deployments(raw, load_json(tables.parent / "flows/deployment.json"))
     return len(fields), commands, len(routes)
 

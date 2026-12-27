@@ -127,6 +127,8 @@ class FDPSStaticDataTest(unittest.TestCase):
             ("campaign", "prepare.0", "learn", {"op": "enemies_remain", "args": [],
                                                  "on": {"yes": "sync", "no": "end"}}, "unsupported prepare"),
             ("campaign", "bad_ending.26", "bad", {"args": [2]}, "boolean"),
+            ("campaign", "fallen.5.8", "focus", {"args": [96, 12]}, "invalid node arguments"),
+            ("campaign", "fallen.25.42", "last", {"args": [80, 80]}, "empty or reversed"),
             ("campaign", "before_outcome.19", "third", {"args": [79]}, "exceeds the field actor table"),
             ("campaign", "chapter.16", "save", {"op": "from_manual_slot",
                                                 "on": {"yes": "chapter", "no": "chapter"}}, "load source"),

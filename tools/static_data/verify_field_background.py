@@ -9,10 +9,11 @@ import json
 import struct
 from pathlib import Path
 
-from verify_unit_tables import HISTORICAL_EXE_SHA256 as EXE_SHA256, ROOT, source_range
+from verify_unit_tables import EXE_SHA256, HISTORICAL_EXE_SHA256, ROOT, source_range
 from table_schema import TABLE_SCHEMA_VERSION, load_table_document
 
-IMAGE_SHA="8c40cac1a4eb947007740c90a4bae8acdb49b3922a58f565eda0454bf4d238d1"
+IMAGES = {HISTORICAL_EXE_SHA256: "8c40cac1a4eb947007740c90a4bae8acdb49b3922a58f565eda0454bf4d238d1",
+          EXE_SHA256: "91d92462c78e261c291fb367b800710b26cef3ae445777195ae10324a9bcc4d2"}
 FUNCTION_SHA="cd800188db185e379bbf2b47c33e028ade7a42a70d7fcde7d2e4685a11113282"
 
 
@@ -79,7 +80,7 @@ def original_dispatch(image,stage):
 def check(document,executable,image):
     if type(document.get("schema_version")) is not int or document["schema_version"] != TABLE_SCHEMA_VERSION:
         raise ValueError("背景冷表版本不符")
-    if hashlib.sha256(executable).hexdigest()!=EXE_SHA256 or hashlib.sha256(image).hexdigest()!=IMAGE_SHA:
+    if IMAGES.get(hashlib.sha256(executable).hexdigest()) != hashlib.sha256(image).hexdigest():
         raise ValueError("原EXE/strict relocated镜像身份不同")
     if hashlib.sha256(image[0x10652:0x1088d]).hexdigest()!=FUNCTION_SHA:
         raise ValueError("10652完整571B与G1 Domain闭包不同")

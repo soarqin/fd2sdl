@@ -17,7 +17,7 @@ import json
 from pathlib import Path
 import struct
 
-from verify_fd2_x87_boost import IMAGE_SHA256
+from fd2_image_identity import verified_digest
 
 ROOT = Path(__file__).resolve().parents[2]
 FIRST, LAST = -65536, 65535
@@ -43,8 +43,7 @@ int main(int argc, char **argv) {
 
 
 def validate_image(image: bytes) -> None:
-    if hashlib.sha256(image).hexdigest() != IMAGE_SHA256:
-        raise ValueError("不是已验证FD2 relocated镜像：SHA256不符")
+    verified_digest(image)
     if image[0x5391c:0x5391e] != bytes.fromhex("7f12"):
         raise ValueError("原始控制字不是127f")
     if image[0x5018d:0x50195] != bytes.fromhex("666666666666f23f"):
@@ -63,7 +62,7 @@ def verify(image: bytes, c_results: bytes | None = None) -> dict:
         raise RuntimeError("缺少Unicorn；按文件头uv命令运行，不能记为通过") from error
     factor = struct.unpack_from("<d", image, 0x5018d)[0]
     report = {"engine": "Unicorn " + unicorn.__version__,
-              "native_runtime_acceptance": False, "image_sha256": IMAGE_SHA256,
+              "native_runtime_acceptance": False, "image_sha256": hashlib.sha256(image).hexdigest(),
               "control_word": "0x127f", "factor_hex": "666666666666f23f",
               "input_range": [FIRST, LAST], "blocks": [],
               "c_output_compared": c_results is not None}

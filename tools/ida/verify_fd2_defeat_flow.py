@@ -9,7 +9,8 @@ import json
 from pathlib import Path
 import struct
 
-IMAGE_SHA="8c40cac1a4eb947007740c90a4bae8acdb49b3922a58f565eda0454bf4d238d1"
+from fd2_image_identity import verified_digest
+
 FUNCTION_SHA="03743c1db9ba91c24af9b9df114bbf110c1b67540772c7a1561bbb057af928ff"
 
 
@@ -86,13 +87,13 @@ def execute(image,ui,visible):
 
 
 def check(image,fdother):
-    if hashlib.sha256(image).hexdigest()!=IMAGE_SHA:raise ValueError("strict relocated镜像身份不同")
+    image_sha256 = verified_digest(image)
     if hashlib.sha256(image[0x1db65:0x1debe]).hexdigest()!=FUNCTION_SHA:raise ValueError("原完整1db65字节不同")
     if fdother[:6]!=b"LLLLLL":raise ValueError("FDOTHER容器不同")
     a,b=struct.unpack_from("<II",fdother,6+5*4);ui=fdother[a:b]
     if ui[:4]!=b"LMI1" or len(ui)<326 or struct.unpack_from("<H",ui,4)[0]<80:raise ValueError("原UI5目录不同")
     return {"schema":"fd2.g4.defeat-original-cpu.v1","ok":True,
-        "image_sha256":IMAGE_SHA,"function_va":"0x1db65","function_end":"0x1debe","function_sha256":FUNCTION_SHA,
+        "image_sha256":image_sha256,"function_va":"0x1db65","function_end":"0x1debe","function_sha256":FUNCTION_SHA,
         "address_view":"canonical relbase, loader-relocated; not raw-unrelocated FD2.EXE file window",
         "fdother_sha256":hashlib.sha256(fdother).hexdigest(),"entry5_sha256":hashlib.sha256(ui).hexdigest(),
         "cases":[execute(image,ui,True),execute(image,ui,False)],

@@ -31,8 +31,8 @@ def check_log(log, steps, expected):
     events = []
     for i, step in enumerate(steps):
         point, key = step.split("=")
-        events += [f"frame {i} {point}", f"delivered {i} {key}"]
-    actual = [line for line in log.splitlines() if line.startswith(("frame ", "delivered "))]
+        events += [f"frame {i} {point}", f"idle {i}" if key == "IDLE" else f"delivered {i} {key}"]
+    actual = [line for line in log.splitlines() if line.startswith(("frame ", "delivered ", "idle "))]
     if actual != events:
         raise ValueError("missing, unexpected or out-of-order frame/input receipt")
     offset = 0

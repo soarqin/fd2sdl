@@ -18,11 +18,16 @@ target_link_libraries(fd2_field_game_attack_test PRIVATE
 add_test(NAME field_game_attack COMMAND fd2_field_game_attack_test)
 
 # 由 tools/verify_fd2_*.py 与本地验证过的 LE 镜像配对，常规测试不需要 Unicorn。
-foreach(probe IN ITEMS growth strike result ending prepare event bgm)
+foreach(probe IN ITEMS growth strike result ending prepare event bgm visual)
     add_executable(fd2_${probe}_probe EXCLUDE_FROM_ALL
         tests/fd2/${probe}_probe.c
         $<TARGET_OBJECTS:fd2sdl_core>)
     target_link_libraries(fd2_${probe}_probe PRIVATE ${FD2SDL_SDL3_TARGET})
+endforeach()
+foreach(probe IN ITEMS preparation common_event)
+    add_executable(fd2_${probe}_domain_probe EXCLUDE_FROM_ALL
+        tools/ida/${probe}_domain_probe.c $<TARGET_OBJECTS:fd2sdl_core>)
+    target_link_libraries(fd2_${probe}_domain_probe PRIVATE ${FD2SDL_SDL3_TARGET})
 endforeach()
 
 add_executable(fd2_field_magic_commit_test

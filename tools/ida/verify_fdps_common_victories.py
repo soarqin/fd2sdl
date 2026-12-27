@@ -6,6 +6,7 @@ import json
 from pathlib import Path, PureWindowsPath
 import re
 import struct
+import subprocess
 
 from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_EIP, UC_X86_REG_ESP
@@ -435,13 +436,14 @@ def check_stage14_duel_results(image, scripts, directory, exe_digest, fixtures=N
           f"{preparations} victory entries and a nonzero flag/strategy check before roster sync and WIN14.DAT")
 
 
-def prepare_duel_results(image, scripts, directory, exe_digest, fixtures, stage):
+def prepare_duel_results(image, scripts, directory, exe_digest, fixtures, stage, seed=None):
     digest, seed_name, count, turns, cell, item = {
         18: ("2d6f46cde03b643a72095ce150e5d09e209cfb884d6af11227a7025f3bbd6dc4", "deployed-ordinary.SAV", 78, (6, 7), (11, 3), 165),
         23: ("decae34c13b044caa7b6601dbcefeb4f3aa44f1a31c95b0400b2a74788b48cd8", "deployed.SAV", 83, (15, 15), (31, 13), 166),
     }[stage]
     report, source, state = read_duel_field(directory, exe_digest, stage, digest, count, 17)
-    seed = ROOT / f"build/test-artifacts/fdps-native-dispatch/stage{stage}-last-strike" / seed_name
+    if seed is None:
+        seed = ROOT / f"build/test-artifacts/fdps-native-dispatch/stage{stage}-last-strike" / seed_name
     assert sha256(seed.read_bytes()).hexdigest() == digest
     base = bytearray(decode_save(seed))
     assert (report["question"]["turn"], report["duel_field"]["turn"]) == turns
@@ -848,7 +850,7 @@ def prepare_stage9_exit(image, install, plain, output):
     write_test_save(output, changed)
 
 
-def check_stage22_lock(install, fixture, trace):
+def check_stage22_lock(install, fixture, observed, shown):
     from verify_fdps_spell13_round import round_machine
 
     snapshot = decode_save(fixture)
@@ -856,9 +858,6 @@ def check_stage22_lock(install, fixture, trace):
     assert snapshot[0x30c5] == 22 and actors[4*STRIDE+10:4*STRIDE+12] == bytes((0x40, 167))
     assert actors[32*STRIDE+38] == 0
     cpu = round_machine(install, actors, 22)
-    strikes = re.findall(r"FDPS field strike side=0 index=0 RNG=0x(\w+) damage=(\d+)", trace)
-    assert len(strikes) == 1
-    observed, shown = int(strikes[0][0], 16), int(strikes[0][1])
     seen = set()
     locks = 0
     for seed in (observed, *range(2000)):
@@ -940,9 +939,7 @@ def check_late_growth_save(reference, receipt, source, actual, stage, slot):
     print(f"stage {stage:02}: {len(differences)} initialized handoff byte differences confined to verified growth and derived stats")
 
 
-def check_level_growth(image, install, reference, run, stage):
-    # 对照实际 SDL 升级时钟取出的种子；原版五次 sub_1E370 按自己的顺序执行，只跳过数字绘制。
-    receipt = json.loads((run / "report.json").read_bytes())
+def growth_input(reference, stage, sources, alternate=False):
     before = reference / f"stage{stage - 1}-handoff/stage{stage}.SAV"
     before_hash, strike_hash, level, experience, award = {
         3: ("7f6387f43e3deff0fbf0dbff567ad40635eea3c5581eb4728ecd6db92fa9750f",
@@ -965,19 +962,18 @@ def check_level_growth(image, install, reference, run, stage):
         28: ("06919051b40435784795a66ddccde79d5818399673fb943fc9c68df1308b0908",
              "c05379188ff4a7b601a54ade607d99b178b0955e1249178897cd8485f55d1be9", 23, 42, 46),
     }[stage]
-    sources = {row["sha256"] for row in receipt["sources"]}
     slot = 0
     if stage == 21:
         slot = 3
         other = "97a636c9a8c25fd5158be57f2d6d0d3d4ea79689b11304464911892ce13cd452"
-        if other in sources:
-            assert strike_hash not in sources
+        if alternate or other in sources:
+            assert alternate or strike_hash not in sources
             strike_hash, slot, level, experience = other, 2, 22, 70
     elif stage == 22:
         slot = 3
         other = "635e71873625cc32c2a901b567ad00cf7efe2db18679ea8a80ed80127d2e2477"
-        if other in sources:
-            assert strike_hash not in sources
+        if alternate or other in sources:
+            assert alternate or strike_hash not in sources
             before = reference / "stage21-handoff-no-reward/stage22.SAV"
             before_hash = "e25e729ca28ee362be9b1ad19d27e3dbcb7134f63e27ddd9c564c94319cfcd25"
             strike_hash, slot, level, experience = other, 4, 23, 70
@@ -988,26 +984,10 @@ def check_level_growth(image, install, reference, run, stage):
         slot = 1
         before = reference / CASES[27][0]
     assert sha256(before.read_bytes()).hexdigest() == before_hash
-    assert strike_hash in sources
-    saved = run / "FDE.SAV"
-    assert sha256(saved.read_bytes()).hexdigest() == receipt["saved"]["sha256"]
-    text = (run / "game.log").read_text(encoding="utf-8")
-    if stage == 22 and slot == 4 and "growth_input" in receipt:
-        fixture = next(Path(row["path"]) for row in receipt["sources"] if row["sha256"] == strike_hash)
-        if not fixture.is_file():
-            fixture = ROOT / "build/test-artifacts/fdps-native-dispatch/stage22-last-strike/no-trade.SAV"
-        assert sha256(fixture.read_bytes()).hexdigest() == strike_hash
-        check_stage22_lock(install, fixture, text)
-    seeds = re.findall(rf"FDPS field level ready actor={slot} level={level} RNG=0x([0-9a-fA-F]{{8}})", text)
-    assert len(seeds) == 1 and f"FDPS field experience actor={slot} amount={award} " in text
-    seed = int(seeds[0], 16)
-    source, result = decode_save(before), decode_save(saved)
-    assert (source[0x30c5], result[0x30c5]) == (stage, stage + 1)
-    offset = slot * STRIDE
-    result_actor = result[0x12a3 + offset:0x12a3 + offset + STRIDE]
-    party, = (result[pos:pos + STRIDE] for pos in range(0x8a3, 0x8a3 + result[0x30cc] * STRIDE, STRIDE)
-              if result[pos + 8] == result_actor[8])
-    assert (result_actor[33], result_actor[60]) == (level, experience)
+    return before, slot, level, experience, award, strike_hash
+
+
+def growth_draws(image, install, stage, source, offset, seed):
     actors = source[0x12a3:0x30a3]
     cpu = machine(image, actors, stage, source[0x30c4])
     frame, stats = STACK + 0xf000, STACK + 0x1000
@@ -1028,9 +1008,64 @@ def check_level_growth(image, install, reference, run, stage):
 
     cpu.hook_add(UC_HOOK_CODE, draw_number, begin=0x17530, end=0x17530)
     run_to(cpu, 0x1e0fd, 0x1e195)
+    assert len(gains) == 5
+    return gains, word(cpu, 0x6039c), bytes(cpu.mem_read(ACTORS+offset, STRIDE))
+
+
+def compare_growth(image, install, reference, probe):
+    # 旧窗口的日志只提供输入种子。重新加载原档，让两个程序各自计算成长。
+    for stage, seed, alternate in (
+            (3, 0x817ca165, False), (5, 0x7799eab6, False), (12, 0xd751fc42, False),
+            (21, 0xedb1e4f7, False), (21, 0x0c59df4e, True), (22, 0xe7ee98bf, False),
+            (22, 0x64aacb34, True), (23, 0x4274e0af, False), (24, 0xa5a6aaf2, False),
+            (25, 0x807c8051, False), (27, 0x2c2c7a2b, False), (28, 0x2c71add5, False)):
+        path, slot, level, balance, award, _ = growth_input(reference, stage, set(), alternate)
+        source = decode_save(path)
+        assert source[0x30c5] == stage
+        offset = slot * STRIDE
+        gains, after, unit = growth_draws(image, install, stage, source, offset, seed)
+        data = f"{slot} {award} {seed}\n".encode("ascii")
+        output = subprocess.check_output([probe, "--growth", install, path], input=data, timeout=15).split()
+        actual = bytes.fromhex(output[3].decode("ascii"))
+        assert len(output) == 4 and list(map(int, output[:3])) == [after, level, balance], (stage, slot, output[:3], after, level, balance)
+        for at, gain in zip((55, 57, 62, 66, 70), gains, strict=True):
+            base = struct.unpack_from("<H", source, 0x12a3 + offset + at)[0]
+            assert struct.unpack_from("<H", actual, at)[0] == struct.unpack_from("<H", unit, at)[0] == base + gain
+        print(f"stage {stage} actor {slot} seed {seed:#010x} -> {after:#010x} gains {gains} match")
+
+
+def check_level_growth(image, install, reference, run, stage):
+    # 对照实际 SDL 升级时钟取出的种子；原版五次 sub_1E370 按自己的顺序执行，只跳过数字绘制。
+    receipt = json.loads((run / "report.json").read_bytes())
+    sources = {row["sha256"] for row in receipt["sources"]}
+    before, slot, level, experience, award, strike_hash = growth_input(reference, stage, sources)
+    assert strike_hash in sources
+    saved = run / "FDE.SAV"
+    assert sha256(saved.read_bytes()).hexdigest() == receipt["saved"]["sha256"]
+    text = (run / "game.log").read_text(encoding="utf-8")
+    if stage == 22 and slot == 4 and "growth_input" in receipt:
+        fixture = next(Path(row["path"]) for row in receipt["sources"] if row["sha256"] == strike_hash)
+        if not fixture.is_file():
+            fixture = ROOT / "build/test-artifacts/fdps-native-dispatch/stage22-last-strike/no-trade.SAV"
+        assert sha256(fixture.read_bytes()).hexdigest() == strike_hash
+        strikes = re.findall(r"FDPS field strike side=0 index=0 RNG=0x(\w+) damage=(\d+)", text)
+        assert len(strikes) == 1
+        check_stage22_lock(install, fixture, int(strikes[0][0], 16), int(strikes[0][1]))
+    seeds = re.findall(rf"FDPS field level ready actor={slot} level={level} RNG=0x([0-9a-fA-F]{{8}})", text)
+    assert len(seeds) == 1 and f"FDPS field experience actor={slot} amount={award} " in text
+    seed = int(seeds[0], 16)
+    source, result = decode_save(before), decode_save(saved)
+    assert (source[0x30c5], result[0x30c5]) == (stage, stage + 1)
+    offset = slot * STRIDE
+    result_actor = result[0x12a3 + offset:0x12a3 + offset + STRIDE]
+    party, = (result[pos:pos + STRIDE] for pos in range(0x8a3, 0x8a3 + result[0x30cc] * STRIDE, STRIDE)
+              if result[pos + 8] == result_actor[8])
+    assert (result_actor[33], result_actor[60]) == (level, experience)
+    actors = source[0x12a3:0x30a3]
+    gains, _, original = growth_draws(image, install, stage, source, offset, seed)
     for at, gain in zip((55, 57, 62, 66, 70), gains, strict=True):
         actual = struct.unpack_from("<H", result_actor, at)[0]
-        assert actual == struct.unpack("<H", cpu.mem_read(ACTORS + offset + at, 2))[0] == struct.unpack_from("<H", actors, offset + at)[0] + gain
+        assert actual == struct.unpack_from("<H", original, at)[0] == struct.unpack_from("<H", actors, offset + at)[0] + gain
         assert party[at:at + 2] == result_actor[at:at + 2]
     print(f"stage {stage:02}: original five growth draws from SDL seed {seed:#010x}: {gains}; actor, roster, level and experience match")
     if stage in (3, 23, 24, 25, 27, 28):
@@ -1388,6 +1423,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stage18-deployed", action="store_true", help="从实录的两批增援准备第 6 回合、77 个活动单位的决斗邀请存档")
     parser.add_argument("--stage23-deployed", action="store_true", help="带入第 18 关的物品 166 和第 23 关实录增援，生成第 15 回合的决斗邀请存档")
+    parser.add_argument("--duel-results", type=Path, help="从本次生成的 18 或 23 关决斗邀请档继续核对胜负")
+    parser.add_argument("--specific", action="store_true", help="只执行选定分支，省去独立运行的七关共用检查")
+    parser.add_argument("--weapon-lock", action="store_true", help="从第 22 关队员 4 的最后一击核对武器 167 的定身")
     parser.add_argument("install", type=Path)
     parser.add_argument("reference", type=Path)
     output = parser.add_mutually_exclusive_group()
@@ -1395,6 +1433,7 @@ def main():
     output.add_argument("--stage7-rescue", type=Path, metavar="SAVE", help="从事件 13 原版存档准备第 7 关最后一名友军撤离")
     output.add_argument("--stage9-objective", action="store_true", help="用第 8 关原版结果档核对第 9 关的全队撤离")
     output.add_argument("--stage9-exit", type=Path, metavar="SAVE", help="从第 8 关原版结果档准备第 9 关撤到出口前的一步")
+    output.add_argument("--growth-probe", type=Path, help="用原档复算两版的战场升级")
     for stage_id in (3, 5, 12, 21, 22, 23, 24, 25, 27, 28):
         output.add_argument(f"--stage{stage_id}-growth", dest="growth", metavar="SDL_RUN",
                             type=lambda path, n=stage_id: (n, Path(path)),
@@ -1433,11 +1472,17 @@ def main():
         parser.error("--stage18-deployed requires --stage18-offer --last-strike 18 SAVE")
     if args.stage23_deployed and not (args.last_strike and stage == 23):
         parser.error("--stage23-deployed requires --last-strike 23 SAVE")
+    if args.duel_results and not (args.stage18_deployed or args.stage23_deployed):
+        parser.error("--duel-results requires --stage18-deployed or --stage23-deployed")
+    if args.weapon_lock and not (target and stage == 22 and args.attacker == 4):
+        parser.error("--weapon-lock requires --last-strike 22 SAVE --attacker 4")
+    if args.specific and not any(getattr(args, action.dest) for action in output._group_actions):
+        parser.error("--specific requires a selected check")
     if args.attacker is not None and (not args.last_strike or (stage, args.attacker) not in ((5, 2), (12, 2), (21, 2), (22, 4), (24, 5), (25, 5))):
         parser.error("--attacker must select the alternate member for stage 5, 12, 21, 22, 24 or 25")
     identity = json.loads((ROOT / "docs/fdps/reference-identity.json").read_bytes())["installation"]
     inputs = {args.install / name: identity[name]["sha256"] for name in ("FDPS.EXE", "ICONANI.VFS")}
-    if args.growth:
+    if args.growth or args.growth_probe:
         inputs[args.install / "MISC.VFS"] = identity["MISC.VFS"]["sha256"]
     if args.stage9_exit:
         inputs.update({args.install / name: identity[name]["sha256"] for name in ("FIELD1.VFS", "FIELD2.VFS")})
@@ -1487,7 +1532,8 @@ def main():
     _, objects, _, raw, fixups = read_model((args.install / "FDPS.EXE").read_bytes())
     image = relocate(raw, fixups, {obj.index: obj.relbase for obj in objects})
     scripts = {name.rsplit("/", 1)[-1]: data for name, data in iter_resources(args.install / "ICONANI.VFS", ".DAT") if data}
-    for number, (name, _) in CASES.items():
+    common = {} if args.specific else CASES
+    for number, (name, _) in common.items():
         check_stage(image, scripts, number, decode_save(args.reference / name))
     if target:
         path = target.resolve()
@@ -1512,7 +1558,10 @@ def main():
             offer_item = stage23_reward_item(roster18, plain[0x12a3:0x30a3])
         reinforcements = (args.reference, identity["FDPS.EXE"]["sha256"]) if args.stage18_deployed or args.stage23_deployed else None
         last_strike_fixture(image, scripts, plain, stage, path, attacker, chained, offer_item, reinforcements)
-    checks = len(CASES) * 6
+        if args.weapon_lock:
+            assert sha256(path.read_bytes()).hexdigest() == "635e71873625cc32c2a901b567ad00cf7efe2db18679ea8a80ed80127d2e2477"
+            check_stage22_lock(args.install, path, 0x7e575a98, 695)
+    checks = len(common) * 6
     if args.stage25_bosses:
         checks += check_stage25_bosses(image, scripts, decode_save(handoff / saved))
     if args.stage23_offer:
@@ -1552,7 +1601,7 @@ def main():
         checks += {2: 6, 3: 24, 4: 24, 5: 24, 8: 48, 10: 24, 11: 8, 12: 8, 14: 8, 16: 24, 18: 8, 19: 216, 21: 120}.get(stage, 2)
         if args.from_handoff and stage in CASES and stage not in (11, 12):
             checks += 6
-    entries = len(CASES) + (target is not None and chained)
+    entries = len(common) + (target is not None and chained)
     if args.stage23_offer:
         entries += 2
     if args.stage25_bosses:
@@ -1575,6 +1624,8 @@ def main():
             if any(path.is_relative_to(p.resolve()) for p in (args.install, args.reference, ROOT / "original_game")):
                 raise ValueError("The exit fixture must be outside the installation and original reference directories")
             prepare_stage9_exit(image, args.install, plain, path)
+    if args.growth_probe:
+        compare_growth(image, args.install, args.reference, args.growth_probe)
     if args.growth:
         stage_id, recording = args.growth
         check_level_growth(image, args.install, args.reference, recording, stage_id)
@@ -1591,12 +1642,16 @@ def main():
     if args.stage14_duel_results or args.stage14_duel_field:
         check_stage14_duel_results(image, scripts, args.reference / "stage14-duel-accept", inputs[args.install / "FDPS.EXE"],
                                    args.stage14_duel_field)
-    if args.stage18_duel_field or args.stage23_duel_field:
-        number, folder = (18, args.stage18_duel_field) if args.stage18_duel_field else (23, args.stage23_duel_field)
+    if args.stage18_duel_field or args.stage23_duel_field or args.duel_results:
+        if args.duel_results:
+            number, folder = stage, args.duel_results
+        else:
+            number, folder = (18, args.stage18_duel_field) if args.stage18_duel_field else (23, args.stage23_duel_field)
         if any(folder.resolve().is_relative_to(p.resolve()) for p in (args.install, args.reference, ROOT / "original_game")):
             raise ValueError("The duel fixtures must be outside the installation and original reference directories")
         outcomes, victories = prepare_duel_results(image, scripts, args.reference / f"stage{number}-duel-accept",
-                                                  inputs[args.install / "FDPS.EXE"], folder, number)
+                                                  inputs[args.install / "FDPS.EXE"], folder, number,
+                                                  seed=target if args.duel_results else None)
         checks += outcomes
         entries += victories
         print(f"stage {number}: {outcomes} original duel outcomes, {victories} victory entries, inventory and roster checked")

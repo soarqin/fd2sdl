@@ -487,7 +487,7 @@ def compare_original_trace(expected, actual, fixture=None):
 def execute_linear(image, entry, stage, allowed, *, actor_count=96, roster_count=2, cursor=0,
                    actor_writes=False, roster_text_ids=(), native_args=(), roster_flags=0, actor_flags=None,
                    native_helpers=(), extra_leaves=None, raw_actors=None, inline_queries=None,
-                   event_bytes=None, turn=1, actor_hpmax=None, view_writes=False, actor_ids=None):
+                   event_bytes=None, turn=1, actor_hpmax=None, view_writes=False, actor_ids=None, stop_at=None):
     """执行原机器码；已证叶显式替身，只取调用顺序、参数与本函数写点。"""
     import unicorn
     from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP, UC_X86_REG_EAX
@@ -591,9 +591,10 @@ def execute_linear(image, entry, stage, allowed, *, actor_count=96, roster_count
     cpu.hook_add(unicorn.UC_HOOK_CODE, hook)
     cpu.hook_add(unicorn.UC_HOOK_MEM_WRITE, write)
     cpu.hook_add(unicorn.UC_HOOK_MEM_READ, read)
-    cpu.emu_start(entry, stop, count=100000)
-    if not unknown and cpu.reg_read(UC_X86_REG_EIP) != stop:
-        raise ValueError("linear source did not reach its return boundary")
+    boundary = stop if stop_at is None else stop_at
+    cpu.emu_start(entry, boundary, count=100000)
+    if not unknown and cpu.reg_read(UC_X86_REG_EIP) != boundary:
+        raise ValueError("linear source did not reach the expected boundary")
     return {"events": events, "blocker": unknown[0] if unknown else None,
             "eax": cpu.reg_read(UC_X86_REG_EAX),
             "actors_hex": bytes(cpu.mem_read(0x101000, 96 * 80)).hex() if entry == 0x233C6 else None,

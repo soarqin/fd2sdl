@@ -24,11 +24,12 @@ int main(int argc, char **argv) {
         int count = title_menu_count(fd2_save_path());
         printf("title items %d\n", count);
         passed = boot_intro_title(&vga, NULL, NULL, 0, count) == FD2_TITLE_ACTION_HOST_QUIT;
-    } else if (!strcmp(argv[2], "field") || !strcmp(argv[2], "physical")) {
+    } else if (!strcmp(argv[2], "field") || !strcmp(argv[2], "physical") || !strcmp(argv[2], "continue")) {
         const bool physical = !strcmp(argv[2], "physical");
+        const bool load_active = physical || !strcmp(argv[2], "continue");
         if (physical) replay_watch_last_action();
         vga.field_visual.actor_idle_tick = (uint32_t)fd2_bios_tick_signed_ns(SDL_GetTicksNS());
-        passed = fd2_field_play_run(&vga, &g_fdother, 0, 0, NULL, NULL, fd2_save_path(), physical)
+        passed = fd2_field_play_run(&vga, &g_fdother, 0, 0, NULL, NULL, fd2_save_path(), load_active)
             == FD2_FIELD_PLAY_RETURN_HOST_QUIT;
     }
 cleanup:

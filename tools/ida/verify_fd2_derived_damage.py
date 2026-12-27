@@ -14,8 +14,9 @@ import json
 from pathlib import Path
 import struct
 
+from fd2_image_identity import verified_digest
+
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE_SHA = "8c40cac1a4eb947007740c90a4bae8acdb49b3922a58f565eda0454bf4d238d1"
 CORE_SHA = "49c9ba6730675ae147a49f9ed219fcf9cb519de2dbf8c63c1c21aeee0b905e04"
 INPUT = struct.Struct("<BBBBHHHHII")
 OUTPUT_SIZE = 92
@@ -67,7 +68,8 @@ def signed16(value):
 
 
 def verify(image, c_results=None):
-    if hashlib.sha256(image).hexdigest() != IMAGE_SHA or hashlib.sha256(image[0x1c81f:0x1c8ed]).hexdigest() != CORE_SHA:
+    image_sha256 = verified_digest(image)
+    if hashlib.sha256(image[0x1c81f:0x1c8ed]).hexdigest() != CORE_SHA:
         raise ValueError("strict image or full core identity mismatch")
     import unicorn
     from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EBP, UC_X86_REG_ESP, UC_X86_REG_EIP
@@ -122,7 +124,7 @@ def verify(image, c_results=None):
         digest.update(INPUT.pack(*case) + actual); count += 1
     if c_results is not None and len(c_results) != count * OUTPUT_SIZE:
         raise ValueError("real C output extent differs from declared vector stream")
-    return {"ok": True, "vectors": count, "image_sha256": IMAGE_SHA, "core_sha256": CORE_SHA,
+    return {"ok": True, "vectors": count, "image_sha256": image_sha256, "core_sha256": CORE_SHA,
             "engine": "Unicorn " + unicorn.__version__, "vectors_sha256": digest.hexdigest(),
             "real_C_compared": c_results is not None, "native_runtime_acceptance": False,
             "original_intermediate_write_trace_observed": True, "real_C_intermediate_writes_traced": False,

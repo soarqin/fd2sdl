@@ -213,11 +213,15 @@ def machine(image):
 
 def opening_root_trace(image, source):
     """执行完整3231b外层控制流；callee仅按已声明边界记录，不签其效果。"""
-    import unicorn
-    from unicorn.x86_const import UC_X86_REG_ESP, UC_X86_REG_EIP, UC_X86_REG_EAX
     opening = next(f for f in source["functions"] if f["va"] == 0x3231b)
     calls = {target for insn in opening["instructions"]
              if insn["asm"].startswith("call") for target in insn["code_refs"]}
+    return opening_calls(image, calls, [(c["start"], c["end"]) for c in opening["chunks"]])
+
+
+def opening_calls(image, calls, chunks):
+    import unicorn
+    from unicorn.x86_const import UC_X86_REG_ESP, UC_X86_REG_EIP, UC_X86_REG_EAX
     forbidden = {0x117e7,0x1a30b,0x1a813,0x190ac,0x1aa1d,0x1b653,0x1b6b7}
     if calls & forbidden:
         raise ValueError("opening acquired a battle/descriptor consumer")
@@ -236,7 +240,7 @@ def opening_root_trace(image, source):
             cpu.reg_write(UC_X86_REG_EIP,word(sp))
             cpu.reg_write(UC_X86_REG_ESP,sp+(8 if pc==0x3702f else 4))
             cpu.reg_write(UC_X86_REG_EAX,0)
-        elif not any(c["start"]<=pc<c["end"] for c in opening["chunks"]):
+        elif not any(start <= pc < end for start, end in chunks):
             raise ValueError("opening left its complete original source/stub set")
     def write(_,access,address,size,value,data):
         if address==0x53c03:stages.append(value)
@@ -251,36 +255,8 @@ def opening_root_trace(image, source):
             "scope":"complete original3231b root/loops; every callee is an explicit no-effect stub; transitive callee contracts require independent static review"}
 
 
-def check(original, image, source):
-    original = Path(original)
-    verify_source(source, image)
-    exe = (original/"FD2.EXE").read_bytes()
-    field = (original/"FDFIELD.DAT").read_bytes()
-    if digest(exe) != SOURCE_HASHES["FD2.EXE"] or digest(field) != SOURCE_HASHES["FDFIELD.DAT"]:
-        raise ValueError("F1 original resource identity mismatch")
-    entries = archive_entries(field)
-    cpu, put, run, (active, roster, meta, placement) = machine(image)
-    turn_cases = []
-    for turn in (254,255,256,0xffffffff):
-        for phase in (0,1,2):
-            raw = bytearray(0x83)
-            raw[3:6] = b"\xff\xff\0"
-            cpu.mem_write(meta,bytes(raw)); put(0x53bef,turn)
-            got = run(0x1a813,[phase])
-            expected = turn == 255 and phase == 0
-            if bool(got["u_target"]) != expected or bool(got["callback_reads"]) != expected:
-                raise ValueError("F1 original turn matching/invalid-target counterexample changed")
-            turn_cases.append({"turn":turn,"phase":phase,"callback255_read":got["callback_reads"],
-                               "invalid_fetch":got["u_target"]})
-    refusal_count = 0
-    per_stage = []
-    for stage in range(33):
-        data = entries[stage*3+1][1]
-        slots = [i for i in range(16) if data[3+i*3:6+i*3] == b"\xff\xff\0"]
-        refusal_count += len(slots)
-        per_stage.append({"stage":stage,"default_slots":slots})
-    if refusal_count != 450:
-        raise ValueError("F1 full default refusal source count changed")
+def constructor_vectors(image, entries):
+    cpu, put, run, (_, roster, meta, placement) = machine(image)
     masks = Counter(); representatives = {}; constructor_cases = 0
     for stage in range(33):
         data = entries[stage*3+1][1]
@@ -314,6 +290,42 @@ def check(original, image, source):
         if untouched != expected:
             raise ValueError("F1 original roster constructor mask changed")
         roster_masks[str(untouched)]+=1
+    return {"active_cases":constructor_cases,"resource_templates":constructor_cases//2,
+            "masks":dict(masks),"branch_representatives":representatives,
+            "roster_cases":32,"roster_masks":dict(roster_masks),
+            "all_downstream_readers_closed":False,"fresh_heap_initialization_proven":False}
+
+
+def check(original, image, source):
+    original = Path(original)
+    verify_source(source, image)
+    exe = (original/"FD2.EXE").read_bytes()
+    field = (original/"FDFIELD.DAT").read_bytes()
+    if digest(exe) != SOURCE_HASHES["FD2.EXE"] or digest(field) != SOURCE_HASHES["FDFIELD.DAT"]:
+        raise ValueError("F1 original resource identity mismatch")
+    entries = archive_entries(field)
+    cpu, put, run, (active, roster, meta, placement) = machine(image)
+    turn_cases = []
+    for turn in (254,255,256,0xffffffff):
+        for phase in (0,1,2):
+            raw = bytearray(0x83)
+            raw[3:6] = b"\xff\xff\0"
+            cpu.mem_write(meta,bytes(raw)); put(0x53bef,turn)
+            got = run(0x1a813,[phase])
+            expected = turn == 255 and phase == 0
+            if bool(got["u_target"]) != expected or bool(got["callback_reads"]) != expected:
+                raise ValueError("F1 original turn matching/invalid-target counterexample changed")
+            turn_cases.append({"turn":turn,"phase":phase,"callback255_read":got["callback_reads"],
+                               "invalid_fetch":got["u_target"]})
+    refusal_count = 0
+    per_stage = []
+    for stage in range(33):
+        data = entries[stage*3+1][1]
+        slots = [i for i in range(16) if data[3+i*3:6+i*3] == b"\xff\xff\0"]
+        refusal_count += len(slots)
+        per_stage.append({"stage":stage,"default_slots":slots})
+    if refusal_count != 450:
+        raise ValueError("F1 full default refusal source count changed")
     unused = []
     for stage in (1,31):
         grid, metadata = entries[stage*3][1], entries[stage*3+1][1]
@@ -331,10 +343,7 @@ def check(original, image, source):
             "pointer_va":0x51f8d,"pointer_value":0x02030500,
             "first_invalid_source_operation":"1a85a reads callback table at index255; outside 90-slot dispatch; read is inside initialized object2 but resulting unrelocated non-code address has no valid FD2 target",
             "normal_255_reachability_proven":False,"valid_prior_callbacks_executed":False},
-            "constructor":{"active_cases":constructor_cases,"resource_templates":constructor_cases//2,
-            "masks":dict(masks),"branch_representatives":representatives,
-            "roster_cases":32,"roster_masks":dict(roster_masks),
-            "all_downstream_readers_closed":False,"fresh_heap_initialization_proven":False},
+            "constructor":constructor_vectors(image, entries),
             "unused_records":{"action12":unused,"opening_root":opening_root_trace(image,source),
             "stage31_turn_and_drop_sources":["stage:31:turn:00000","stage:31:turn:00001",
             "stage:31:turn:00002","stage:31:turn:00003","stage:31:drop:00009","stage:31:drop:00014"],

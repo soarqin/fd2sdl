@@ -9,12 +9,13 @@ import json
 from pathlib import Path
 import struct
 
-IMAGE_SHA="8c40cac1a4eb947007740c90a4bae8acdb49b3922a58f565eda0454bf4d238d1"
+from fd2_image_identity import verified_digest
+
 FUNCTION_SHA="15a88f6d53a73f1644f046cdef06a09247cabd207f48638eebb93f180e2b69a3"
 
 
 def check(image,fdother,empty=False):
-    if hashlib.sha256(image).hexdigest()!=IMAGE_SHA:raise ValueError("strict镜像身份不同")
+    image_sha256 = verified_digest(image)
     if hashlib.sha256(image[0x32999:0x32d18]).hexdigest()!=FUNCTION_SHA:raise ValueError("原32999完整字节不同")
     if fdother[:6]!=b"LLLLLL":raise ValueError("FDOTHER容器不同")
     a,b=struct.unpack_from("<II",fdother,6+9*4)
@@ -93,7 +94,7 @@ def check(image,fdother,empty=False):
     if len(cues)!=1 or cues[0]['frame_after_project']!=0 or cues[0]['args']!=[0x190000,0,1]:
         raise ValueError('原cue不是frame1之前95/0/loop1一次')
     if word(0x53a49)!=page or word(0x53c0b)!=2 or word(0x53c07)!=3:raise ValueError("原owner或相位发生额外变化")
-    return {"schema":"fd2.g4.arrival-owner-arguments.v1","ok":True,"image_sha256":IMAGE_SHA,
+    return {"schema":"fd2.g4.arrival-owner-arguments.v1","ok":True,"image_sha256":image_sha256,
         "function":{"va":"0x32999","end":"0x32d18","sha256":FUNCTION_SHA},
         "fdother_sha256":hashlib.sha256(fdother).hexdigest(),"entry9_sha256":hashlib.sha256(lmi).hexdigest(),
         "project_count":len(projections),"clear_count":len(clears),"empty_group":empty,"events":events,"final_page":page,

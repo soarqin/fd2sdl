@@ -81,9 +81,8 @@ def execute(image,functions,entry,args,boundary,stubs,capture=()):
     return events,{'ebp':cpu.reg_read(UC_X86_REG_EBP),'edi':cpu.reg_read(UC_X86_REG_EDI)}
 
 
-def verify(readset_path,image_path):
-    raw=Path(readset_path).read_bytes();image=Path(image_path).read_bytes()
-    functions,verified=validate_sources(json.loads(raw),image);cases=[]
+def argument_cases(image, functions):
+    cases=[]
     for count in (0,1,16,96):
         actor,effect,targets=7,4,0x170000+count*16
         events,registers=execute(image,functions,0x1cac7,[actor,effect,count,targets],0x1cb8f,
@@ -100,6 +99,13 @@ def verify(readset_path,image_path):
         if consumer!={'ebp':count,'edi':targets}:raise ValueError('1cb94自身count/list加载不同')
         cases.append({'count':count,'targets':targets,'render_calls':events,
             'preserved_poison_registers':registers,'callers':callers,'1cb94_loaded_registers':consumer})
+    return cases
+
+
+def verify(readset_path,image_path):
+    raw=Path(readset_path).read_bytes();image=Path(image_path).read_bytes()
+    functions,verified=validate_sources(json.loads(raw),image)
+    cases=argument_cases(image,functions)
     if Path(readset_path).read_bytes()!=raw or Path(image_path).read_bytes()!=image:raise ValueError('运行期间来源改变')
     return {'schema':'fd2.g4.effect-page-owner-source.v1','ok':True,
         'domain_readset':str(Path(readset_path).resolve()),'domain_readset_sha256':digest(raw),

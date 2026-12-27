@@ -27,6 +27,8 @@ SDL_Renderer *replay_open(int count, char **steps) {
 }
 
 static bool tap(const char *name, Uint64 now_ns) {
+    /* FD2 战场在读键点不送事件，走正式空等循环，让地形、单位和光标按各自时钟推进。 */
+    if (!strcmp(name, "IDLE")) return true;
     static const struct { const char *name; SDL_Scancode code; } keys[] = {
         {"UP", SDL_SCANCODE_UP}, {"DOWN", SDL_SCANCODE_DOWN},
         {"LEFT", SDL_SCANCODE_LEFT}, {"RIGHT", SDL_SCANCODE_RIGHT},
@@ -102,7 +104,8 @@ bool replay_frame(Uint64 now_ns, const char *format, ...) {
         fprintf(stderr, "failed replay step %d: %s (%s)\n", frame, step, SDL_GetError());
         return false;
     }
-    printf("delivered %d %s\n", frame, step + n + 1);
+    if (!strcmp(step + n + 1, "IDLE")) printf("idle %d\n", frame);
+    else printf("delivered %d %s\n", frame, step + n + 1);
     fflush(stdout);
     ++frame;
     return true;

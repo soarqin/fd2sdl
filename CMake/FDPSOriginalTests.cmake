@@ -141,6 +141,8 @@ set_tests_properties(fdps_original_static_data PROPERTIES LABELS "original-resou
 
 add_executable(fdps_opening_reference_test tests/fdps/fdps_opening_test.c)
 target_link_libraries(fdps_opening_reference_test PRIVATE fdps_app fd_vga_core)
+add_executable(fdps_event_probe EXCLUDE_FROM_ALL tests/fdps/event_probe.c)
+target_link_libraries(fdps_event_probe PRIVATE fdps_app)
 add_test(NAME fdps_original_village_stock COMMAND ${Python3_EXECUTABLE} -B
     "${PROJECT_SOURCE_DIR}/tools/fdps/verify_village_stock.py" "$<TARGET_FILE:fdps_opening_reference_test>"
     "${FDPSSDL_ORIGINAL_INSTALL}" "${fdps_reference_cd1}")

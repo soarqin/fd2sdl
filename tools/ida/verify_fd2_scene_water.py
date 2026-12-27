@@ -9,7 +9,8 @@ import json
 from pathlib import Path
 import struct
 
-IMAGE_SHA="8c40cac1a4eb947007740c90a4bae8acdb49b3922a58f565eda0454bf4d238d1"
+from fd2_image_identity import verified_digest
+
 FUNCTIONS={
     0x11cac:(0x11d40,"037e53eb44434dd69adb6735c6e5f4e95271b34bd7617ff6c2423bca03a53a69"),
     0x135dd:(0x1366a,"60f0ad6883f634fc4d3eec83a5e32b0d2af9ed285ff0c934b3e68bfea7a158bd"),
@@ -58,7 +59,7 @@ def execute(image,entry,args=(),script=None,fade=0):
 
 
 def check(image):
-    if hashlib.sha256(image).hexdigest()!=IMAGE_SHA:raise ValueError("strict镜像身份不同")
+    image_sha256 = verified_digest(image)
     for va,(end,digest) in FUNCTIONS.items():
         if hashlib.sha256(image[va:end]).hexdigest()!=digest:raise ValueError(f"原函数字节不同 {va:#x}")
     cases=[]
@@ -81,7 +82,7 @@ def check(image):
         if [x["arg"] for x in row["11cac_calls"]]!=expected:raise ValueError(f"原脚本参数序列不同 {row}")
         cases.append(row)
     return {"schema":"fd2.g4.scene-water-arguments.v1","ok":True,"cases":cases,
-        "image_sha256":IMAGE_SHA,"functions":[{"va":hex(v),"end":hex(e),"sha256":h} for v,(e,h) in FUNCTIONS.items()],
+        "image_sha256":image_sha256,"functions":[{"va":hex(v),"end":hex(e),"sha256":h} for v,(e,h) in FUNCTIONS.items()],
         "substitutions":["Watcom RET4","all drawing/footsteps/waits/DAC leaf calls",
             "movement script getter returns explicit synthetic bytes","205da constructor and memset"],
         "scope":"原指令水色分支与11cac实参；不比较绘图/业务/宿主时钟/Windows或DOSBox运行"}

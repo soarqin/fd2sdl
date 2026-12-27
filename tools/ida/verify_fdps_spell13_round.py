@@ -148,5 +148,35 @@ def verify(install, recording, run):
           f"match the original routines at the recorded rolls ({raw_diffs} payload bytes differ across natural runs).")
 
 
+def replay_archive(install, reference, runs):
+    # 只选每种攻防次数的一份存档。从实际日志提取随机种子，再按原指令重建全部存档字节。
+    for mode in ("duel", "map"):
+        directory = runs / f"fdps-ai-spell13-{mode}"
+        recording = reference / f"field-ai-spell13-{mode}"
+        variants = set()
+        for receipt in sorted(directory.glob("*/report.json")):
+            run = receipt.parent
+            saved = run / "FDE.SAV"
+            if not saved.is_file() or not (run / "game.log").is_file():
+                continue
+            report = json.loads(receipt.read_bytes())
+            if not report.get("saved"):
+                continue
+            digest = sha256(saved.read_bytes()).hexdigest()
+            if digest != report["saved"]["sha256"]:
+                raise ValueError(f"save identity mismatch: {run}")
+            log = (run / "game.log").read_bytes()
+            strikes = tuple(re.findall(rb"FDPS field strike side=(\d+) index=(\d+)", log))
+            if not strikes or strikes in variants:
+                continue
+            print(run.name, digest, sha256(log).hexdigest())
+            verify(install, recording, run)
+            variants.add(strikes)
+        if not variants:
+            raise ValueError(f"missing spell 13 combat logs: {directory}")
+
+
 if __name__ == "__main__":
-    verify(*(Path(arg).resolve(strict=True) for arg in sys.argv[1:]))
+    archive = sys.argv[1] == "--round-archive"
+    main = replay_archive if archive else verify
+    main(*(Path(arg).resolve(strict=True) for arg in sys.argv[2 if archive else 1:]))

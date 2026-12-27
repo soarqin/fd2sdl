@@ -7,6 +7,7 @@
 #include "field_prepare.h"
 #include "field_prepare_item.h"
 #include "field_item.h"
+#include "settings.h"
 
 typedef struct {const char *label;uint32_t money;fd2_field_unit unit;} trace_entry;
 static void hex(const uint8_t *data,size_t size){for(size_t i=0;i<size;i++)printf("%02x",data[i]);}
@@ -67,8 +68,24 @@ int main(void){
         init(&in,32);
         for(size_t i=0;i<32;i++){fd2_field_unit u=get(&in,i);u.unit_id=(uint8_t)i;u.level=(uint8_t)(i%3u==0 ? 19:i%3u==1 ? 20:255);u.flags=flags[i%6u];put(&in,i,&u);}
         if(special){fd2_field_unit u=get(&in,0);u.level=20;fd2_field_prepare_item_append(&u,89);put(&in,0,&u);u=get(&in,9);u.level=20;fd2_field_prepare_item_append(&u,90);put(&in,9,&u);}
+        /* 默认规则排除凯拉斯。仅在原版名单对照时关掉该项，另核默认名单只少他一人。 */
+        size_t settings_count = 0, fixed_count = 0;
+        const fd2_setting *table = fd2_settings_table(&settings_count), *rule = NULL;
+        for (size_t i = 0; i < settings_count; ++i)
+            if (!strcmp(table[i].key, "fix_kaylas_promotion")) rule = table + i;
+        out = in;
+        uint8_t fixed[32];
+        if (!rule || !fd2_get_settings()->fix_kaylas_promotion ||
+            fd2_field_prepare_promotion_candidates(&out, fixed, 32, &fixed_count) < 0 ||
+            !fd2_setting_set(rule, "off")) return 2;
         out=in;result=fd2_field_prepare_promotion_candidates(&out,actors,32,&n);
+        if (n != fixed_count + 1) return 2;
+        size_t seen = 0;
+        for (size_t i = 0; i < n; ++i)
+            if (actors[i] != 16 && (seen >= fixed_count || fixed[seen++] != actors[i])) return 2;
+        if (seen != fixed_count) return 2;
         for(size_t i=0;i<n;i++){fd2_field_prepare_promotion plan;if(fd2_field_prepare_promotion_plan(&out,actors[i],&plan)!=0)return 2;targets[i]=plan.target_unit_id;}
+        if (!fd2_setting_set(rule, "on")) return 2;
         emit(special ? "promotion-special":"promotion-ordinary","promotion",&in,&out,0,0,result,NULL,actors,targets,n,NULL,0);
     }
     for(int mode=0;mode<6;mode++){

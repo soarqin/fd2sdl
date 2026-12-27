@@ -318,7 +318,7 @@ def original_focus(image, camera, start, target):
 
 
 def check_focus(image, probe):
-    observed = probe.read_text(encoding="utf-8-sig").splitlines()
+    observed = probe.read_text(encoding="utf-8-sig").splitlines() if isinstance(probe, Path) else probe
     cases = ((8, 10, 60), (54, 60, 10), (9, 10, 60))
     if len(observed) != len(cases):
         raise ValueError("incomplete SDL focus probe")

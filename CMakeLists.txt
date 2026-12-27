@@ -110,6 +110,34 @@ if(BUILD_TESTING AND fd_desktop)
     if(FD_DOSBOX_X)
         include(CMake/DosboxReplay.cmake)
     endif()
+    option(FD_ORIGINAL_COVERAGE "Trace original FD2/FDPS instructions with Unicorn and local fixtures" OFF)
+    option(FD_ORIGINAL_COVERAGE_FROM_MEDIA "Run media-only machine-code checks without old recordings" OFF)
+    if(FD_ORIGINAL_COVERAGE OR FD_ORIGINAL_COVERAGE_FROM_MEDIA)
+        if(NOT TARGET fd2_event_probe OR NOT TARGET fdps_event_probe)
+            message(FATAL_ERROR "FD_ORIGINAL_COVERAGE requires both games with original tests enabled")
+        endif()
+        set(FD_ORIGINAL_COVERAGE_REFERENCE "${PROJECT_SOURCE_DIR}/build/test-artifacts/dosbox-reference"
+            CACHE PATH "Read-only root of the fd2 and fdps reference archives")
+        set(FD_ORIGINAL_COVERAGE_RUNS "${PROJECT_SOURCE_DIR}/build/test-artifacts/runs"
+            CACHE PATH "Read-only root of the paired stage runs")
+        add_custom_target(fd_original_probes ALL DEPENDS fd2_event_probe fd2_growth_probe fd2_result_probe
+            fd2_strike_probe fd2_scene_cinematic_test fd2_scene_handoff_test fdps_event_probe fd2_visual_probe
+            fd2_preparation_domain_probe fd2_common_event_domain_probe)
+        set(fd_coverage_command "${Python3_EXECUTABLE}" -B
+            "${PROJECT_SOURCE_DIR}/tools/original_coverage.py" --bin "$<TARGET_FILE_DIR:fdps_event_probe>"
+            --fdps "${FDPSSDL_ORIGINAL_INSTALL}" --jobs 4)
+        if(FD_ORIGINAL_COVERAGE)
+            add_test(NAME original_machine_coverage COMMAND ${fd_coverage_command}
+                --reference "${FD_ORIGINAL_COVERAGE_REFERENCE}" --runs "${FD_ORIGINAL_COVERAGE_RUNS}")
+            set_tests_properties(original_machine_coverage PROPERTIES TIMEOUT 1800 RUN_SERIAL TRUE
+                LABELS "machine-code;headless;original-resources" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        endif()
+        if(FD_ORIGINAL_COVERAGE_FROM_MEDIA)
+            add_test(NAME original_machine_from_media COMMAND ${fd_coverage_command} --from-media)
+            set_tests_properties(original_machine_from_media PROPERTIES TIMEOUT 1800 RUN_SERIAL TRUE
+                LABELS "machine-code-media;headless;original-resources" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        endif()
+    endif()
     # 测试中的 assert 包含实际调用，Release 不得空跑。
     get_directory_property(fd_all_targets BUILDSYSTEM_TARGETS)
     foreach(target IN LISTS fd_all_targets)

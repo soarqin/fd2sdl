@@ -12,14 +12,15 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+
+from fd2_image_identity import verified_digest
+
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE_SHA256 = "8c40cac1a4eb947007740c90a4bae8acdb49b3922a58f565eda0454bf4d238d1"
 VECTOR_SHA256 = "ec3e36b8d3d7343861ee5507577463144177794866500990886c183003f83d04"
 BLOCKS = ((0x227db, 0x227f1), (0x22920, 0x22936))
 
 def validate_image(image: bytes) -> None:
-    if hashlib.sha256(image).hexdigest() != IMAGE_SHA256:
-        raise ValueError("不是已验证的FD2 relocated relbase镜像：SHA256不符")
+    verified_digest(image)
     if image[0x5391c:0x5391e] != bytes.fromhex("7f12"):
         raise ValueError("原始控制字不是127f")
     for offset in (0x50210, 0x50218):
@@ -33,7 +34,7 @@ def verify(image: bytes) -> dict:
         from unicorn.x86_const import UC_X86_REG_ESP, UC_X86_REG_FPCW
     except ImportError as error:
         raise RuntimeError("缺少Unicorn；按文件头uv命令运行，不记为已通过") from error
-    report = {"engine": "Unicorn " + unicorn.__version__, "image_sha256": IMAGE_SHA256,
+    report = {"engine": "Unicorn " + unicorn.__version__, "image_sha256": hashlib.sha256(image).hexdigest(),
               "control_word": "0x127f", "native_runtime_acceptance": False,
               "method": "原始x86块+原__CHP，无指令patch或handler；每块全部65536个u16输入", "blocks": []}
     for start, end in BLOCKS:

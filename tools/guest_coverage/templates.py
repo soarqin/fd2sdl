@@ -19,6 +19,8 @@ def validate(folder, game):
     )
     required = json.loads((ROOT / "docs" / manifest).read_bytes())[section]
     for name, info in required.items():
+        if game == "fdps" and name == "FDE.SAV":
+            continue  # 安装目录中的存档会随玩家进度变化，重建时不读取。
         path = folder / name
         if digest(path) != info["sha256"]:
             raise ValueError(f"wrong reference file {path}")
@@ -54,9 +56,7 @@ def fdps_units(home, players):
     from unicorn import UC_HOOK_CODE
     from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EIP, UC_X86_REG_ESP
     from verify_fdps_callbacks import machine, ACTORS, STACK, RETURN, put, word
-    from fd2_save_checks import decode_save, UNITS
 
-    players["hero0"] = decode_save(home / "FDE.SAV")[UNITS : UNITS + 80]
     image, _ = original("fdps", home / "FDPS.EXE")
     entries = dict(iter_resources(home / "FIELD.VFS", ".DAT"))
     cods = dict(iter_resources(home / "FIELD.VFS", ".COD"))
@@ -105,6 +105,18 @@ def fdps_units(home, players):
         for pc in (0x4265E, 0x39AB0, 0x42D41, 0x29400, 0x428BE, 0x3D478, 0x4308C, 0x23050, 0x567B3):
             cpu.hook_add(UC_HOOK_CODE, hook, begin=pc, end=pc)
         sp = STACK + 0xFF00
+        if stage == 0:
+            # sub_20E90 @0x20e9e 以角色 0 调用 sub_23BC0。名册在独立零初始化区，
+            # 不继承本机 FDE.SAV 的进度，也不复制原堆中未写入的字节。
+            roster = 0x47F000
+            put(cpu, 0x64108, roster)
+            put(cpu, 0x64114, 0)
+            cpu.mem_write(sp, pack("<II", RETURN, 0))
+            cpu.reg_write(UC_X86_REG_ESP, sp)
+            cpu.emu_start(0x23BC0, RETURN, count=100000)
+            assert cpu.reg_read(UC_X86_REG_EIP) == RETURN and word(cpu, 0x64114) == 1
+            players["hero0"] = bytes(cpu.mem_read(roster, 80))
+            put(cpu, 0x64114, 0)
         cpu.mem_write(sp, pack("<4I", RETURN, stage, 0, 1))
         cpu.reg_write(UC_X86_REG_ESP, sp)
         cpu.emu_start(0x23830, RETURN, count=5000000)

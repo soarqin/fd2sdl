@@ -133,6 +133,8 @@ class Game:
         else:
             required = json.loads((ROOT / "docs/formats/original-reference.json").read_bytes())["files"]
         for name, meta in required.items():
+            if name == self.save and os.getenv("FD_FROM_MEDIA") == "1":
+                continue
             if fingerprint(self.home / name) != meta["sha256"]:
                 raise ValueError(f"wrong source: {name}")
         for src in sorted(self.home.iterdir()):

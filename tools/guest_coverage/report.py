@@ -174,7 +174,9 @@ class Audit:
         check(folder.name == f"{self.name}-{cfg['name']}-{key}", "incorrect scenario identity")
         required = {k: v["sha256"] for k, v in self.required.items()}
         if self.name == "fdps":
-            check(asset(self.home / "FDE.SAV") == required.pop("FDE.SAV"), "wrong base save")
+            base_save = required.pop("FDE.SAV")
+            if not (isinstance(cfg["source"], dict) and "recipe" in cfg["source"]):
+                check(asset(self.home / "FDE.SAV") == base_save, "wrong base save")
             (disc,) = [i for i in ("1", "2") if f'FDPS{i}.cue" -t iso' in cfg["config"]]
             for ext in ("cue", "bin"):
                 required[f"FDPS{disc}.{ext}"] = self.discs["disc"][disc][ext]["sha256"]

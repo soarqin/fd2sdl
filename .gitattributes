@@ -9,6 +9,10 @@
 /tools/fixtures/f4_left_margin.json text eol=lf
 /tools/fixtures/f4_pixel_kernels.json text eol=crlf
 
+# 原版取指和恢复输入的身份按文件原始字节计算。
+/tools/guest_coverage/trace.inc text eol=lf
+/tools/guest_coverage/scenarios/*.json text eol=lf
+
 /src/platform/android/gradlew text eol=lf
 
 # 保留 miniz 上游发布包中的源码和许可原始字节。

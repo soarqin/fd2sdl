@@ -7,12 +7,31 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from guest_coverage import report, recover
+from guest_coverage import report, recover, templates
 from fd2_save_checks import crypt, FILE_SIZE, META, UNITS, SLOT_BASE, SLOT_STRIDE, ROSTER_SIZE
 from original_cases import fd2_cases, fdps_cases, media_cases
 
 
 class GuestTest(unittest.TestCase):
+    def test_fdps_media_checks_fixed_assets_without_a_player_save(self):
+        install = Path("installation")
+        manifest = templates.ROOT / "docs/fdps/reference-identity.json"
+        assets = json.loads(manifest.read_bytes())["installation"]
+        checked = set()
+
+        def checksum(path):
+            self.assertEqual(path.parent, install)
+            self.assertNotEqual(path.name, "FDE.SAV")
+            checked.add(path.name)
+            return assets[path.name]["sha256"]
+
+        with patch.object(templates, "digest", checksum):
+            templates.validate(install, "fdps")
+        self.assertEqual(checked, assets.keys() - {"FDE.SAV"})
+        with patch.object(templates, "digest", return_value="corrupt"):
+            with self.assertRaisesRegex(ValueError, "wrong reference"):
+                templates.validate(install, "fdps")
+
     def test_media_inventory_has_no_archived_paths(self):
         root = Path("standalone")
         assets, runs = root / "old", root / "old-runs"

@@ -10339,14 +10339,6 @@ static bool reset_scene_textures(setup *ui) {
 
 static bool handle_event(setup *ui, SDL_Event *event) {
     if (!fd_input_event_for_window(event, SDL_GetWindowID(ui->window))) return false;
-    /* sub_56837 @0x56851 在去重前记录最新扫描码，sub_56799 @0x56799 供行走时读取。
-     * 阶段切换时仍需接收松键，以免快进延续到下一次移动。 */
-    if (event->type == SDL_EVENT_KEY_UP || event->type == SDL_EVENT_WINDOW_FOCUS_LOST)
-        ui->field.walk_key = SDL_SCANCODE_UNKNOWN;
-    else if (event->type == SDL_EVENT_KEY_DOWN && ui->page == DESKTOP_SCENE) {
-        const SDL_Scancode key = event->key.scancode;
-        ui->field.walk_key = key == SDL_SCANCODE_1 || key == SDL_SCANCODE_2 ? key : SDL_SCANCODE_UNKNOWN;
-    }
     if (fd_input_window_close(event)) {
         ui->result = DESKTOP_CLOSED;
         ui->done = true;
@@ -10408,6 +10400,14 @@ static bool handle_event(setup *ui, SDL_Event *event) {
 }
 
 static bool dispatch_event(setup *ui, SDL_Event *event, bool opens_another_window) {
+    /* sub_56837 @0x56851 记录最新扫描码，sub_56799 @0x56799 供行走时读取。
+     * 只跟踪映射后的实际输入，不能让旧方向键的定时重复覆盖快进键。 */
+    if (event->type == SDL_EVENT_KEY_DOWN && ui->page == DESKTOP_SCENE) {
+        const SDL_Scancode key = event->key.scancode;
+        ui->field.walk_key = key == SDL_SCANCODE_1 || key == SDL_SCANCODE_2 ? key : SDL_SCANCODE_UNKNOWN;
+    } else if (event->type == SDL_EVENT_KEY_UP || event->type == SDL_EVENT_WINDOW_FOCUS_LOST ||
+               event->type == SDL_EVENT_WILL_ENTER_BACKGROUND || event->type == SDL_EVENT_GAMEPAD_REMOVED)
+        ui->field.walk_key = SDL_SCANCODE_UNKNOWN;
     bool redraw = handle_event(ui, event);
     if (opens_another_window && ui->done && ui->result != DESKTOP_CLOSED && event->type == SDL_EVENT_KEY_DOWN) {
         /* 让旧窗口收到松键，再把输入交给下一页。 */

@@ -800,11 +800,13 @@ static bool watch_battle_panel(const setup *ui, const battle_panel *p, unsigned 
 static void replay_walk_key(setup *ui, SDL_Scancode key, bool down) {
     SDL_Event event = {.key = {.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP,
                                .down = down, .scancode = key}};
-    handle_event(ui, &event);
+    dispatch_input(ui, &event, false);
 }
 
 static int check_walk_keys(void) {
     static setup ui;
+    fdps_settings settings = {0};
+    ui.input.settings = &settings;
     ui.page = DESKTOP_SCENE;
     SDL_Event lost = {.type = SDL_EVENT_WINDOW_FOCUS_LOST};
     replay_walk_key(&ui, SDL_SCANCODE_1, true);
@@ -819,8 +821,17 @@ static int check_walk_keys(void) {
     replay_walk_key(&ui, SDL_SCANCODE_KP_1, true);
     CHECK(!ui.field.walk_key);
     replay_walk_key(&ui, SDL_SCANCODE_2, true);
-    handle_event(&ui, &lost);
+    dispatch_input(&ui, &lost, false);
     CHECK(!ui.field.walk_key && !ui.done);
+    /* 先按住方向键再开始快进。宿主生成的方向键重复不代表新的扫描码。 */
+    replay_walk_key(&ui, SDL_SCANCODE_LEFT, true);
+    replay_walk_key(&ui, SDL_SCANCODE_2, true);
+    CHECK(ui.input.repeated.key.scancode == SDL_SCANCODE_LEFT);
+    handle_event(&ui, &ui.input.repeated);
+    CHECK(ui.field.walk_key == SDL_SCANCODE_2);
+    SDL_Event background = {.type = SDL_EVENT_WILL_ENTER_BACKGROUND};
+    dispatch_input(&ui, &background, false);
+    CHECK(!ui.field.walk_key && !ui.input.repeat_at);
     return 0;
 done:
     return 1;
@@ -1271,6 +1282,8 @@ static int replay_scene(const char *install, unsigned stop, bool export_units, c
         if (redraw && !ui.done) CHECK(draw(&ui, SDL_GetTicks()));
     }
     CHECK(ui.done && ui.result == DESKTOP_ATTRACT);
+    CHECK(!SDL_WasInit(SDL_INIT_VIDEO) && !SDL_GetRenderWindow(ui.renderer));
+    puts("offscreen video=0 window=0");
     CHECK(stop ? last == stop && round->demo.skip :
                  !passes && last == 80 && landed == 12 && cleared && second_pass && duels);
     for (unsigned i = 0; i < 80; ++i) CHECK(!(map->actors[i].flags & FDPS_SAVED_UNIT_ACTED));

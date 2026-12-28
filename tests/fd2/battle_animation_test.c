@@ -468,6 +468,33 @@ static int test_scene_source_contract(void) {
     fd2_battle_animation_close(&ctx);free(before);return 0;
 }
 
+/* FIGANI 133 有站立图，物理动作是三字节空条目。入场后没有伤害标记。 */
+static int test_empty_physical_clip(void) {
+    fd2_battle_animation ctx;
+    CHECK(setup(&ctx) == 0);
+    game.units.items[0].unit_id = 133;
+    fd2_field_physical_event event = make_event(FD2_FIELD_PHYSICAL_PREPARE);
+    CHECK(fd2_battle_animation_physical_present(&game, &event, &ctx) == 0);
+    CHECK(ctx.exchange->idle[0].parts && ctx.exchange->attack[0].clip.empty);
+    fd2_field_attack_result result = {.hit = 1, .rolled_damage = 99, .hp_after = 42};
+    event.phase = FD2_FIELD_PHYSICAL_STRIKE;
+    event.actor_before = &game.units.items[0];
+    event.target_before = &game.units.items[1];
+    event.result = &result;
+    CHECK(fd2_battle_animation_physical_present(&game, &event, &ctx) == 0);
+    CHECK(frames && ctx.exchange->units[1].hp == 42 && game.units.items[1].hp == 42);
+    CHECK(finish(&ctx, 0) == 0 && !ctx.exchange && return_calls == 1);
+    fd2_battle_animation_close(&ctx);
+
+    CHECK(setup(&ctx) == 0);
+    game.units.items[0].unit_id = 48; /* 站立图为空时仍应拒绝。 */
+    event = make_event(FD2_FIELD_PHYSICAL_PREPARE);
+    CHECK(fd2_battle_animation_physical_present(&game, &event, &ctx) < 0);
+    CHECK(!ctx.exchange && !frames);
+    fd2_battle_animation_close(&ctx);
+    return 0;
+}
+
 static int test_real_scene_and_quit(void) {
     fd2_battle_animation ctx;CHECK(setup(&ctx)==0);
     fd2_vga *before=malloc(sizeof(screen));fd2_field_game *gbefore=malloc(sizeof(game));
@@ -3015,6 +3042,7 @@ int main(void) {
     CHECK(test_mask_and_clipping()==0);
     CHECK(test_effect_page_stamp()==0);
     CHECK(test_prepare_atomic_and_skip()==0);
+    CHECK(test_empty_physical_clip()==0);
     CHECK(test_scene_source_contract()==0);
     CHECK(test_real_scene_and_quit()==0);
     CHECK(test_split_reverse_and_failure()==0);

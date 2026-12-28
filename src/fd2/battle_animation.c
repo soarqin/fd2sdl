@@ -209,9 +209,11 @@ static void clip_close(battle_clip *clip) {
     memset(clip,0,sizeof(*clip));
 }
 
-static int clip_open_visual(battle_clip *out,const fd2_archive *archive,size_t index) {
-    if (fd2_figani_open_entry(&out->clip,archive,index) != 0 ||
-        out->clip.empty || out->clip.split_mode > 1 ||
+/* sub_2EBE1 @0x2ebe1 的物理攻击和转职立绘允许空条目。每个条目只解析一次。 */
+static int clip_open_optional(battle_clip *out,const fd2_archive *archive,size_t index) {
+    if (fd2_figani_open_entry(&out->clip,archive,index) != 0) return -1;
+    if (out->clip.empty) return 0;
+    if (out->clip.split_mode > 1 ||
         (out->clip.split_mode && out->clip.intro_end > out->clip.part_count)) return -1;
     out->parts=calloc(out->clip.part_count,sizeof(*out->parts));
     if (!out->parts) return -1;
@@ -224,32 +226,32 @@ static int clip_open_visual(battle_clip *out,const fd2_archive *archive,size_t i
     return 0;
 }
 
+static int clip_open_visual(battle_clip *out,const fd2_archive *archive,size_t index) {
+    return clip_open_optional(out,archive,index) == 0 && !out->clip.empty ? 0 : -1;
+}
+
 static int bank_sample_valid(const fd2_pcm_bank *bank,size_t index) {
     const uint8_t *sample;size_t length;
     return fd2_archive_get(&bank->archive,index,&sample,&length)==0 &&
         length && length<=UINT32_MAX;
 }
 
+typedef enum { CLIP_IDLE, CLIP_PHYSICAL, CLIP_CAST } battle_clip_kind;
+
 static int clip_open(battle_clip *out, fd2_battle_animation *ctx,
-        size_t index, int attack) {
-    if (clip_open_visual(out,ctx->figani,index) != 0 || out->clip.bank_selector>6)
+        size_t index, battle_clip_kind kind) {
+    if (clip_open_optional(out,ctx->figani,index) != 0 || out->clip.bank_selector>6)
         return -1;
-    if (attack && out->clip.bank_selector &&
+    if (out->clip.empty) return kind == CLIP_PHYSICAL ? 0 : -1;
+    if (kind == CLIP_IDLE) return 0;
+    if (out->clip.bank_selector &&
         fd2_pcm_bank_open(&out->bank,ctx->fdother,47u+out->clip.bank_selector) != 0) return -1;
-    for (size_t i=0;attack && i<out->clip.part_count;i++) {
+    for (size_t i=0;i<out->clip.part_count;i++) {
         if (out->parts[i].part.cue &&
             (!bank_sample_valid(&out->bank,out->parts[i].part.cue) ||
              !bank_sample_valid(&out->bank,0))) return -1;
     }
     return 0;
-}
-
-/* sub_2EBE1 @0x2ebe1 在 0x2ec71 处理零标记。空攻击仍播放入场和退场，站立图必须有效。 */
-static int physical_clip_open(battle_clip *out, fd2_battle_animation *ctx, uint8_t unit_id) {
-    const size_t index = 3u * unit_id + 1u;
-    if (fd2_figani_physical_empty(ctx->figani, unit_id))
-        return fd2_figani_open_entry(&out->clip, ctx->figani, index);
-    return clip_open(out, ctx, index, 1);
 }
 
 static void exchange_close(fd2_battle_animation *ctx) {
@@ -406,13 +408,12 @@ static int prepare(const fd2_field_game *game, const fd2_field_physical_event *e
     for (size_t i=0;i<2;i++) {
         if (e->units[i].side>2 || fd2_field_unit_is_hidden(&e->units[i]) ||
             scene_index(game,&e->units[i],&scenes[i]) != 0 ||
-            clip_open(&e->idle[i],ctx,3u*e->units[i].unit_id,0) != 0 ||
+            clip_open(&e->idle[i],ctx,3u*e->units[i].unit_id,CLIP_IDLE) != 0 ||
             summary(e,game,&e->units[i],e->actor[i]) != 0) goto fail;
     }
-    if (physical_clip_open(&e->attack[0], ctx, e->units[0].unit_id) != 0) goto fail;
     e->counter_ready=fd2_field_attack_counterattack_is_available(&e->units[1],&e->units[0]);
-    if (e->counter_ready &&
-        physical_clip_open(&e->attack[1], ctx, e->units[1].unit_id) != 0) goto fail;
+    for (int i=0;i<(e->counter_ready ? 2 : 1);i++)
+        if (clip_open(&e->attack[i],ctx,3u*e->units[i].unit_id+1u,CLIP_PHYSICAL) != 0) goto fail;
     /* bg[0]为2e2b0交换后的5413B(目标侧)，bg[1]为54137(攻击侧)。 */
     int split=e->attack[0].clip.split_mode;
     size_t left=e->units[0].side ? 1u:0u;
@@ -1349,7 +1350,7 @@ static int magic_prepare(const fd2_field_game *game,const fd2_field_magic_presen
         fd2_figani_magic_cast plan;
         if (fd2_figani_magic_action_plan(&plan,ctx->figani,e->caster.unit_id,e->id)!=0 ||
             plan.clip.empty || plan.cost_marker_count!=event->cast_cost_count) goto fail;
-        if ((derived ? clip_open(&e->casting,ctx,plan.selected_entry,1)
+        if ((derived ? clip_open(&e->casting,ctx,plan.selected_entry,CLIP_CAST)
                 : clip_open_visual(&e->casting,ctx->figani,plan.selected_entry))!=0 ||
             e->casting.clip.intro_end>e->casting.clip.part_count ||
             clip_open_visual(&e->caster_idle,ctx->figani,3u*e->caster.unit_id)!=0) goto fail;
@@ -1979,8 +1980,8 @@ static int magic_ai_ray_item(const fd2_field_game *game,
     fd2_pcm_bank bank={0};int status=-1,stopped_voice=0,started=0;
     int enabled=game->option_values[1]!=0;
     if(!scope)return -1;
-    if(clip_open(&scope->idle,ctx,(size_t)actor->unit_id*3u,0)!=0 ||
-        clip_open(&scope->casting,ctx,(size_t)actor->unit_id*3u+1u,1)!=0 ||
+    if(clip_open(&scope->idle,ctx,(size_t)actor->unit_id*3u,CLIP_IDLE)!=0 ||
+        clip_open(&scope->casting,ctx,(size_t)actor->unit_id*3u+1u,CLIP_CAST)!=0 ||
         image_entry(&scope->background,&ctx->backgrounds,attr->attr2)!=0 ||
         image_entry(&scope->terrain,&ctx->terrain_images,3)!=0 ||
         battle_summary_draw(&scope->board,game,actor,event->actor_index)!=0)goto done;
@@ -2661,11 +2662,6 @@ static void promotion_frame(fd2_prepare_promotion *scope,const battle_clip *clip
     copy_pixels(scope->vga->video.framebuffer,320,scope->work,640);
 }
 
-static int promotion_idle_open(battle_clip *out,const fd2_archive *figani,size_t entry) {
-    if (fd2_figani_open_entry(&out->clip,figani,entry)!=0) return -1;
-    return out->clip.empty ? 0:clip_open_visual(out,figani,entry);
-}
-
 int fd2_prepare_promotion_open(fd2_prepare_promotion **out,fd2_vga *vga,
         const fd2_archive *backgrounds,const fd2_archive *figani,
         uint8_t old_unit_id,uint8_t new_unit_id) {
@@ -2676,8 +2672,8 @@ int fd2_prepare_promotion_open(fd2_prepare_promotion **out,fd2_vga *vga,
     memcpy(scope->saved,vga->video.framebuffer,sizeof(scope->saved));
     memcpy(scope->palette,vga->video.palette,sizeof(scope->palette));
     memcpy(scope->dac,vga->video.dac,sizeof(scope->dac));
-    if (promotion_idle_open(&scope->old_idle,figani,(size_t)old_unit_id*3u)!=0 ||
-        promotion_idle_open(&scope->new_idle,figani,(size_t)new_unit_id*3u)!=0) goto fail;
+    if (clip_open_optional(&scope->old_idle,figani,(size_t)old_unit_id*3u)!=0 ||
+        clip_open_optional(&scope->new_idle,figani,(size_t)new_unit_id*3u)!=0) goto fail;
     for (size_t i=0;i<3;i++)
         if (image_entry(&scope->background[i],backgrounds,i)!=0 ||
             scope->background[i].image.width>640 || scope->background[i].image.height>200) goto fail;

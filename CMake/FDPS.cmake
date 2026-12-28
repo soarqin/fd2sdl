@@ -1,4 +1,4 @@
-set(FDPSSDL_VERSION 0.1.1)
+set(FDPSSDL_VERSION 0.2.0)
 include(CMake/FDPSMedia.cmake)
 include(CMake/CDDA.cmake)
 add_library(fdps_cd_audio STATIC src/fdps/cd_audio.c)

@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
 ### Fixed
 
 - 新游戏打完首战后直接在旅馆存档，空战场区域的两个计数字节和文件校验值现在与原版一致。
@@ -181,7 +183,8 @@
 
 - 默认节奏和规则沿用原版流程，启用第 23 章罗德曼招募条件和 30 级经验归零修正。
 
-[Unreleased]: https://github.com/soarqin/fd2sdl/compare/fd2sdl-v0.5.1...HEAD
+[Unreleased]: https://github.com/soarqin/fd2sdl/compare/fd2sdl-v0.6.0...HEAD
+[0.6.0]: https://github.com/soarqin/fd2sdl/releases/tag/fd2sdl-v0.6.0
 [0.5.1]: https://github.com/soarqin/fd2sdl/releases/tag/fd2sdl-v0.5.1
 [0.5.0]: https://github.com/soarqin/fd2sdl/releases/tag/fd2sdl-v0.5.0
 [0.4.0]: https://github.com/soarqin/fd2sdl/releases/tag/fd2sdl-v0.4.0

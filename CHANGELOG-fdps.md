@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
 ### Fixed
 
 - 修复战场左侧偶尔露出视野外浮字的问题。群体解咒出现提示时，已解除的异常状态标记会同时消失。
@@ -183,6 +185,7 @@
 - 实机回归使用本地双盘、原版存档和目标窗口的 WGC 全帧，对照输入结果、存档、曲目及音效来源。已登记 30 关的胜负和过关分派。[窗口用例](docs/tools/gui-testing.md#fdps-原版窗口) · [逐关分派](docs/fdps/campaign-outcomes.md)
 - 本作独立编号、打包，Android 沿用 FD2SDL 的发行证书。早期逐项修复、图像取时和原版格式的调查可按当时的候选版本查阅。[历史验证记录](docs/history.md#风之纹章)
 
-[Unreleased]: https://github.com/soarqin/fd2sdl/compare/fdpssdl-v0.1.1...HEAD
+[Unreleased]: https://github.com/soarqin/fd2sdl/compare/fdpssdl-v0.2.0...HEAD
+[0.2.0]: https://github.com/soarqin/fd2sdl/releases/tag/fdpssdl-v0.2.0
 [0.1.1]: https://github.com/soarqin/fd2sdl/releases/tag/fdpssdl-v0.1.1
 [0.1.0]: https://github.com/soarqin/fd2sdl/releases/tag/fdpssdl-v0.1.0

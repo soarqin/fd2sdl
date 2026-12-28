@@ -37,18 +37,31 @@ static int write_text(const char *p,const char *text){SDL_IOStream *f=SDL_IOFrom
 static int start(const char *dir,unsigned owner){char p[2200],s[64];path(p,dir,"start");snprintf(s,sizeof(s),"%u\n",owner);return write_text(p,s);}
 static int stop(const char *dir){char p[2200];path(p,dir,"stop");return write_text(p,"stop\n");}
 static int wait_file(const char *dir,const char *name,unsigned ms){char p[2200];path(p,dir,name);uint64_t end=SDL_GetTicks()+ms;while(!file_exists(p)){if(SDL_GetTicks()>=end)return 0;SDL_Delay(2);}return 1;}
-static int contains(const char *dir,const char *name,const char *part){char p[2200],s[4096]={0};path(p,dir,name);FILE *f=fopen(p,"rb");if(!f)return 0;fread(s,1,sizeof(s)-1,f);fclose(f);return strstr(s,part)!=NULL;}
+/* Windows 上文件名可能在 MoveFileW 返回前就可见。先等报告出现，再回收发布线程。 */
+static int finish_capture(fd2_audio_pcm_capture *capture, const char *dir, unsigned ms) {
+    int published = wait_file(dir, "summary.json", ms);
+    fd2_audio_pcm_capture_close(capture);
+    return published;
+}
+static int contains(const char *dir, const char *name, const char *part) {
+    char p[2200];
+    path(p, dir, name);
+    char *data = SDL_LoadFile(p, NULL);
+    int found = data && strstr(data, part);
+    SDL_free(data);
+    return found;
+}
 static uint32_t u32(const unsigned char *p){return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static void samples(float *a){for(unsigned i=0;i<512;i++){a[i*2]=.25f;a[i*2+1]=-.25f;}}
 static int ready(fd2_audio_pcm_capture *c,const char *dir){float a[1024];samples(a);uint64_t end=SDL_GetTicks()+1000;char p[2200];path(p,dir,"ready.json");while(!file_exists(p)){fd2_audio_pcm_capture_push(c,a,512);SDL_Delay(2);if(SDL_GetTicks()>=end)return 0;}return 1;}
 static int inspect_wave(const char *dir){char p[2200];path(p,dir,"app-mix.wav");FILE *f=fopen(p,"rb");CHECK(f);unsigned char h[44];CHECK(fread(h,1,44,f)==44);CHECK(!memcmp(h,"RIFF",4)&&!memcmp(h+8,"WAVEfmt ",8));CHECK(u32(h+24)==48000&&h[20]==1&&h[22]==2&&h[34]==16);unsigned bytes=u32(h+40);CHECK(bytes&&bytes%4==0);unsigned char sample[4];for(unsigned i=0;i<bytes/4;i++){CHECK(fread(sample,1,4,f)==4);CHECK(sample[0]==0&&sample[1]==32&&sample[2]==0&&sample[3]==224);}CHECK(fgetc(f)==EOF);fclose(f);return 0;}
-static int normal(void){char dir[2048];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,2000,0);CHECK(c);float a[1024],saved[1024];samples(a);memcpy(saved,a,sizeof(a));fd2_audio_pcm_capture_push(c,a,512);CHECK(!start(dir,pid()));CHECK(ready(c,dir));fd2_audio_pcm_capture_push(c,a,512);CHECK(!memcmp(a,saved,sizeof(a)));CHECK(!stop(dir));CHECK(wait_file(dir,"summary.json",1000));CHECK(contains(dir,"summary.json","\"ok\":true"));CHECK(contains(dir,"summary.json","\"device_output_validated\":false"));CHECK(contains(dir,"summary.json","\"A8_validated\":false"));CHECK(contains(dir,"summary.json","fd2-app-mix-capture-v3"));CHECK(contains(dir,"summary.json","after_successful_SDL_PutAudioStreamData"));CHECK(contains(dir,"summary.json","first_submission_qpc"));CHECK(!inspect_wave(dir));fd2_audio_pcm_capture_close(c);return 0;}
+static int normal(void){char dir[2048];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,2000,0);CHECK(c);float a[1024],saved[1024];samples(a);memcpy(saved,a,sizeof(a));fd2_audio_pcm_capture_push(c,a,512);CHECK(!start(dir,pid()));CHECK(ready(c,dir));fd2_audio_pcm_capture_push(c,a,512);CHECK(!memcmp(a,saved,sizeof(a)));CHECK(!stop(dir));CHECK(finish_capture(c,dir,1000));CHECK(contains(dir,"summary.json","\"ok\":true"));CHECK(contains(dir,"summary.json","\"device_output_validated\":false"));CHECK(contains(dir,"summary.json","\"A8_validated\":false"));CHECK(contains(dir,"summary.json","fd2-app-mix-capture-v3"));CHECK(contains(dir,"summary.json","after_successful_SDL_PutAudioStreamData"));CHECK(contains(dir,"summary.json","first_submission_qpc"));CHECK(!inspect_wave(dir));return 0;}
 static int reject_config(void){char dir[2048],bad[2200];CHECK(!new_case(dir));CHECK(!fd2_audio_pcm_capture_open(dir,44100,100,0));CHECK(!fd2_audio_pcm_capture_open(dir,48000,0,0));CHECK(!fd2_audio_pcm_capture_open(dir,48000,120001,0));path(bad,dir,"original_game");CHECK(SDL_CreateDirectory(bad));CHECK(!fd2_audio_pcm_capture_open(bad,48000,100,0));path(bad,dir,"app-mix.wav");CHECK(!write_text(bad,"KEEP"));CHECK(!fd2_audio_pcm_capture_open(dir,48000,100,0));return 0;}
-static int wrong_owner(void){char dir[2048];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,1000,0);CHECK(c);CHECK(!start(dir,pid()+1));CHECK(wait_file(dir,"summary.json",1000));CHECK(contains(dir,"summary.json","wrong_start_pid"));CHECK(!contains(dir,"summary.json","\"ok\":true"));fd2_audio_pcm_capture_close(c);return 0;}
-static int no_callback(void){char dir[2048];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,1000,0);CHECK(c);CHECK(!start(dir,pid()));CHECK(wait_file(dir,"summary.json",3800));CHECK(contains(dir,"summary.json","no_successful_submission"));CHECK(contains(dir,"summary.json","\"frames\":0"));fd2_audio_pcm_capture_close(c);return 0;}
-static int bad_chunk(int nonfinite){char dir[2048],p[2200];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,nonfinite?1000:1,0);CHECK(c);CHECK(!start(dir,pid()));float a[1024];samples(a);if(nonfinite)a[3]=NAN;path(p,dir,"summary.json");uint64_t end=SDL_GetTicks()+1000;while(!file_exists(p)){fd2_audio_pcm_capture_push(c,a,nonfinite?512:49);SDL_Delay(2);CHECK(SDL_GetTicks()<end);}CHECK(contains(dir,"summary.json",nonfinite?"nonfinite_mix":"buffer_capacity"));CHECK(!contains(dir,"summary.json","\"ok\":true"));fd2_audio_pcm_capture_close(c);return 0;}
-static int early_stop(void){char dir[2048];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,1000,0);CHECK(c);CHECK(!stop(dir));CHECK(wait_file(dir,"summary.json",1000));CHECK(contains(dir,"summary.json","stop_before_start"));fd2_audio_pcm_capture_close(c);return 0;}
-static int output_collision(void){char dir[2048],p[2200];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,2000,0);CHECK(c);CHECK(!start(dir,pid()));CHECK(ready(c,dir));path(p,dir,"app-mix.wav");CHECK(!write_text(p,"KEEP"));CHECK(!stop(dir));CHECK(wait_file(dir,"summary.json",1000));CHECK(contains(dir,"summary.json","io_error"));FILE *f=fopen(p,"rb");CHECK(f);char b[5]={0};CHECK(fread(b,1,5,f)==4&&!strcmp(b,"KEEP"));fclose(f);fd2_audio_pcm_capture_close(c);return 0;}
+static int wrong_owner(void){char dir[2048];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,1000,0);CHECK(c);CHECK(!start(dir,pid()+1));CHECK(finish_capture(c,dir,1000));CHECK(contains(dir,"summary.json","wrong_start_pid"));CHECK(!contains(dir,"summary.json","\"ok\":true"));return 0;}
+static int no_callback(void){char dir[2048];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,1000,0);CHECK(c);CHECK(!start(dir,pid()));CHECK(finish_capture(c,dir,3800));CHECK(contains(dir,"summary.json","no_successful_submission"));CHECK(contains(dir,"summary.json","\"frames\":0"));return 0;}
+static int bad_chunk(int nonfinite){char dir[2048],p[2200];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,nonfinite?1000:1,0);CHECK(c);CHECK(!start(dir,pid()));float a[1024];samples(a);if(nonfinite)a[3]=NAN;path(p,dir,"summary.json");uint64_t end=SDL_GetTicks()+1000;while(!file_exists(p)){fd2_audio_pcm_capture_push(c,a,nonfinite?512:49);SDL_Delay(2);CHECK(SDL_GetTicks()<end);}fd2_audio_pcm_capture_close(c);CHECK(contains(dir,"summary.json",nonfinite?"nonfinite_mix":"buffer_capacity"));CHECK(!contains(dir,"summary.json","\"ok\":true"));return 0;}
+static int early_stop(void){char dir[2048];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,1000,0);CHECK(c);CHECK(!stop(dir));CHECK(finish_capture(c,dir,1000));CHECK(contains(dir,"summary.json","stop_before_start"));return 0;}
+static int output_collision(void){char dir[2048],p[2200];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,2000,0);CHECK(c);CHECK(!start(dir,pid()));CHECK(ready(c,dir));path(p,dir,"app-mix.wav");CHECK(!write_text(p,"KEEP"));CHECK(!stop(dir));CHECK(finish_capture(c,dir,1000));CHECK(contains(dir,"summary.json","io_error"));FILE *f=fopen(p,"rb");CHECK(f);char b[5]={0};CHECK(fread(b,1,5,f)==4&&!strcmp(b,"KEEP"));fclose(f);return 0;}
 /* 通过启动检查后才出现的临时文件属于另一写入者。 */
 static int temporary_output_collision(void) {
     char dir[2048], tmp[2200];
@@ -76,9 +89,28 @@ static int SDLCALL producer(void *u) {
     }
     return 0;
 }
-static int concurrent_stop(void){char dir[2048];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,2000,0);CHECK(c);CHECK(!start(dir,pid()));Producer p={.c=c};SDL_Thread *t=SDL_CreateThread(producer,"synthetic-observer-submission",&p);CHECK(t);CHECK(wait_file(dir,"ready.json",1000));SDL_Delay(20);CHECK(!stop(dir));CHECK(wait_file(dir,"summary.json",1200));CHECK(contains(dir,"summary.json","\"ok\":true"));CHECK(contains(dir,"summary.json","\"submission_quiescent\":true"));CHECK(!inspect_wave(dir));SDL_SetAtomicInt(&p.quit,1);SDL_WaitThread(t,NULL);fd2_audio_pcm_capture_close(c);return 0;}
-static int utf8_paths(void){char dir[2048],p[2200];CHECK(!new_case(dir));path(p,dir,"采集证据");CHECK(SDL_CreateDirectory(p));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(p,48000,2000,1);CHECK(c);CHECK(!start(p,pid()));CHECK(ready(c,p));CHECK(!stop(p));CHECK(wait_file(p,"summary.json",1000));char wavepath[2200];path(wavepath,p,"app-mix.wav");size_t size=0;void *b=SDL_LoadFile(wavepath,&size);CHECK(b&&size>44);CHECK(u32((unsigned char*)b+24)==48000);SDL_free(b);fd2_audio_pcm_capture_close(c);return 0;}
-static int backlog_error(void){char dir[2048];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,2000,0);CHECK(c);CHECK(!start(dir,pid()));CHECK(ready(c,dir));fd2_audio_pcm_capture_output_dropped(c);CHECK(wait_file(dir,"summary.json",1000));CHECK(contains(dir,"summary.json","audio_backlog_dropped"));CHECK(!contains(dir,"summary.json","\"ok\":true"));fd2_audio_pcm_capture_close(c);return 0;}
+static int concurrent_stop(void) {
+    char dir[2048];
+    CHECK(!new_case(dir));
+    fd2_audio_pcm_capture *c = fd2_audio_pcm_capture_open(dir, 48000, 2000, 0);
+    CHECK(c);
+    CHECK(!start(dir, pid()));
+    Producer p = {.c = c};
+    SDL_Thread *t = SDL_CreateThread(producer, "synthetic-observer-submission", &p);
+    int ready_seen = t && wait_file(dir, "ready.json", 1000);
+    if (ready_seen) SDL_Delay(20);
+    int published = ready_seen && !stop(dir) && wait_file(dir, "summary.json", 1200);
+    SDL_SetAtomicInt(&p.quit, 1);
+    if (t) SDL_WaitThread(t, NULL);
+    fd2_audio_pcm_capture_close(c);
+    CHECK(published);
+    CHECK(contains(dir, "summary.json", "\"ok\":true"));
+    CHECK(contains(dir, "summary.json", "\"submission_quiescent\":true"));
+    CHECK(!inspect_wave(dir));
+    return 0;
+}
+static int utf8_paths(void){char dir[2048],p[2200];CHECK(!new_case(dir));path(p,dir,"采集证据");CHECK(SDL_CreateDirectory(p));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(p,48000,2000,1);CHECK(c);CHECK(!start(p,pid()));CHECK(ready(c,p));CHECK(!stop(p));CHECK(finish_capture(c,p,1000));char wavepath[2200];path(wavepath,p,"app-mix.wav");size_t size=0;void *b=SDL_LoadFile(wavepath,&size);CHECK(b&&size>44);CHECK(u32((unsigned char*)b+24)==48000);SDL_free(b);return 0;}
+static int backlog_error(void){char dir[2048];CHECK(!new_case(dir));fd2_audio_pcm_capture *c=fd2_audio_pcm_capture_open(dir,48000,2000,0);CHECK(c);CHECK(!start(dir,pid()));CHECK(ready(c,dir));fd2_audio_pcm_capture_output_dropped(c);CHECK(finish_capture(c,dir,1000));CHECK(contains(dir,"summary.json","audio_backlog_dropped"));CHECK(!contains(dir,"summary.json","\"ok\":true"));return 0;}
 static int offline_boundary(void){
 CHECK(SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(),"FD2SDL_APP_PCM_CAPTURE_DIR"));
 fd2_audio_config config={48000,0,1,0};fd2_audio *a=fd2_audio_create(&config);CHECK(a);float x[8];CHECK(fd2_audio_render_offline(a,x,4)==4);for(unsigned i=0;i<8;i++)CHECK(x[i]==0);fd2_audio_destroy(a);

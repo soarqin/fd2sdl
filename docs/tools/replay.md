@@ -32,7 +32,7 @@ ctest --test-dir build/linux-replay -N -L '^replay$' --no-tests=error
 ctest --test-dir build/linux-replay -L '^replay$' --output-on-failure --no-tests=error
 ```
 
-FDPS 使用[原版资源测试配置](README.md#fdps-原版资源回归)。启用 `-DFDPSSDL_TEST_ORIGINAL=ON`，指定 `FDPSSDL_ORIGINAL_INSTALL`，构建 `fdps_launcher_test`。只跑标题时安装目录中有 `MISC.VFS` 即可。若两作都启用了原版资源，构建时用 `--target fd2_replay_test fdps_launcher_test`。
+FDPS 使用[原版资源测试配置](README.md#fdps-原版资源回归)。启用 `-DFDPSSDL_TEST_ORIGINAL=ON`，指定 `FDPSSDL_ORIGINAL_INSTALL`，构建 `fdps_launcher_test`。标题菜单只需 `MISC.VFS`，可用 `-R '^fdps_title(_saved)?_replay$'` 单独运行这两项。待机演示还需要原版程序和战场资源。若两作都启用了原版资源，构建时用 `--target fd2_replay_test fdps_launcher_test`。
 
 在同一构建目录定向复测，把 `-L '^replay$'` 换成 `-R '^fd2_cancel_replay$'` 等完整用例名。加 `--repeat until-fail:3` 可连续跑三轮，遇到失败就停止重复该用例。
 
@@ -43,6 +43,7 @@ FDPS 使用[原版资源测试配置](README.md#fdps-原版资源回归)。启�
 | `fd2_title_replay` | 用 `START.SAV` 副本显示三项标题。依次按 ↓、↑、↑、↓、Esc，核对初始画面、回绕和取消后的选中行 |
 | `fdps_title_replay` | 从空档标题回绕到末项再回到首项。检查禁用的「继续」不响应 Enter 和空格，Esc 不改变选择 |
 | `fdps_title_saved_replay` | 临时构造有校验和的活动槽，确认「读档」和「继续」均可用，核对回绕及移动到「继续」的 5 帧。只检查标题，不进入战场 |
+| `fdps_title_demo` | 从空档标题等到自动演示，确认 80 名单位出场，核对前 12 人的落点、行动标记清除和两轮后的退出。此项按状态检查，不比较帧摘要 |
 | `fd2_wait_replay` | 第 0 关移动后待机，再确认已行动单位。其余三人待机后，检查敌方行动和第 2 回合的 4 个可行动单位 |
 | `fd2_attack_replay` | 种子 `0x7a18`，光标自动定位到 (3,22)。攻击造成 21 点伤害，目标余 7 HP。等经验提示关闭后再查看攻击者 |
 | `fd2_lethal_replay` | 种子 496，同一路线两击合计 28 点伤害。目标 HP 归零并隐藏 |

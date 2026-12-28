@@ -11,6 +11,12 @@ import replay
 
 
 class ReplayTest(unittest.TestCase):
+    def test_numeric_response_cannot_match_a_longer_value(self):
+        log = "field state: remaining=40\noffscreen video=0 window=0\n"
+        with self.assertRaisesRegex(ValueError, "remaining=4"):
+            replay.check_log(log, [], ["remaining=4"])
+        replay.check_log(log + "field state: remaining=4 phase=2\n", [], ["remaining=4"])
+
     def test_queued_input_is_not_a_response(self):
         steps = ["title/0=DOWN", "title/1=END"]
         log = "frame 0 title/0\ndelivered 0 DOWN\nframe 1 title/1\ndelivered 1 END\n"

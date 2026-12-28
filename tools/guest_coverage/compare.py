@@ -8,7 +8,11 @@ import shutil
 import subprocess
 import tempfile
 
-from report import REFERENCES, ROOT, WORK, check, checksum, digest, read
+if __package__:
+    from .report import REFERENCES, ROOT, WORK, check, checksum, digest, read
+else:
+    from report import REFERENCES, ROOT, WORK, check, checksum, digest, read
+from guest_coverage.recover import battle_route_order
 from replay import check_log, work_directory
 
 KILLS = {5: 12, 7: 14, 12: 37, 14: 16, 25: 86, 26: 16, 29: 12}
@@ -213,18 +217,9 @@ def choose(game, cases, reference):
             check(len(matches) == 1, f"need a single field snapshot trace for {stage}")
             yield matches[0]
     else:
-        # 每个关卡选一份到达玩家操作点的不同存档。按事件、战斗、其他路线排序。
+        # 每个关卡选一份到达玩家操作点的存档。
         used = set()
-        for key in sorted(
-            cases,
-            key=lambda k: (
-                not k.startswith("fd2-idle-"),
-                not k.startswith("fd2-event-"),
-                not k.startswith("fd2-magic-"),
-                "victory-" in k,
-                k,
-            ),
-        ):
+        for key in sorted(cases, key=lambda k: battle_route_order(k.removeprefix("fd2-"))):
             info = read(reference / key / "report.json")
             if "loaded" not in info:
                 continue
@@ -232,6 +227,18 @@ def choose(game, cases, reference):
             if stage not in used and 0 <= stage < 30:
                 used.add(stage)
                 yield key
+
+
+def selected_cases(data, games, requested, reference):
+    groups = {game: [] for game in games}
+    if requested:
+        for key in requested:
+            game = key.partition("-")[0]
+            check(game in groups and key in data.get(game, {}).get("cases", {}),
+                  f"unknown or excluded comparison case: {key}")
+            groups[game].append(key)
+        return {game: keys for game, keys in groups.items() if keys}
+    return {game: list(choose(game, data[game]["cases"], reference)) for game in groups}
 
 
 def main():
@@ -266,14 +273,13 @@ def main():
         "FDPSSDL_SAVE_PATH",
     ):
         env.pop(var, None)
-    for game in args.game or ("fdps", "fd2"):
+    reference = REFERENCES.with_name("recovered-pc") if args.recovered else REFERENCES
+    selected = selected_cases(data, args.game or ("fdps", "fd2"), args.case, reference)
+    for game, keys in selected.items():
         app = binary(args.bin, "fdps_event_probe" if game == "fdps" else "fd2_replay_test")
         results["binaries"][app.name] = digest(app)
         cases = data[game]["cases"]
-        reference = REFERENCES.with_name("recovered-pc") if args.recovered else REFERENCES
-        for key in args.case or choose(game, cases, reference):
-            if not key.startswith(game + "-"):
-                continue
+        for key in keys:
             folder = reference / key
             try:
                 if game == "fdps":
@@ -296,7 +302,7 @@ def main():
             )
     check(results["rows"] and all(row["passed"] for row in results["rows"]), "comparison failed")
     if not args.case:
-        for game in args.game or ("fdps", "fd2"):
+        for game in selected:
             stages = {row["stage"] for row in results["rows"] if row["receipt"].startswith(game + "-")}
             needed = set(KILLS) if game == "fdps" else set(range(30))
             check(stages == needed, f"{game} missing stages {sorted(needed - stages)}")

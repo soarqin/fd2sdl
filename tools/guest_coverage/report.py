@@ -429,6 +429,57 @@ def verify_dos_profile(case, config, gus=""):
         check(f"\nrem {clock.hex()}\nDAY.COM\n" in config, "different DOS clock setup")
 
 
+def verify_capture_files(folder, record):
+    """录制复用和独立审计共用文件检查。仅核对清单中残留的文件会漏掉整项缺失。"""
+    cfg = record["scenario"]
+    check(
+        record["complete"] is True
+        and record["stopped"] == 0
+        and record.get("exit_code", 0) == 0
+        and record["pid"] > 0,
+        "incomplete guest",
+    )
+    files = record["files"]
+    frames = record["frames"]
+    check(len(frames) >= 3, "incomplete checkpoints")
+    returned = cfg.get("exit", False)
+    final_name = f"step{len(cfg['route']) - 2:04d}" if returned else "end"
+    if returned and cfg.get("stop"):
+        final_name = frames[-1]["name"]
+    fresh = cfg["menu"] in ("first-save", "first-manual")
+    check(
+        {"result.sav" if fresh else "fixture.sav", "pc.z", "guest.log", "title.png", "ready.png",
+         final_name + ".png"} <= files.keys(),
+        "incomplete evidence",
+    )
+    for file, h in files.items():
+        p = folder / file
+        check(p.name == file and p.resolve() == p and p.parent == folder and p.is_file() and digest(p) == h,
+              f"bad capture file {file}")
+    if "result.sav" in files:
+        decode_save(folder / "result.sav")
+    if "set AIL_DEBUG=AIL.LOG\n" in cfg["config"]:
+        check("ail.log" in files and b"AIL_startup()" in (folder / "ail.log").read_bytes(),
+              "missing original AIL log")
+    if returned:
+        check("returned.txt" in files and (folder / "returned.txt").read_bytes() == b"returned\r\n"
+              and cfg["config"].endswith(f"{cfg['game'].upper()}.EXE\necho returned>FDEXIT.OK\n")
+              and "result.sav" not in files, "missing or invalid DOS return")
+    check(
+        [frames[0]["name"], frames[1]["name"], frames[-1]["name"]] == ["title", "ready", final_name]
+        and len({f["vga"] for f in frames[1:]}) > 1
+        and frames[1]["unique"] < frames[-1]["unique"],
+        "unconfirmed response",
+    )
+    check(files["pc.z"] == record["trace"]["sha256"], "incorrect PC file")
+    if not fresh:
+        check(files["fixture.sav"] == cfg["fixture_sha256"], "wrong fixture")
+    for frame in [*record.get("intro", []), *frames]:
+        check(frame["file"] == frame["name"] + ".png" and frame["file"] in files
+              and files[frame["file"]] == frame["sha256"],
+              "missing or mismatched frame")
+
+
 class Audit:
     def __init__(self, name, home, binary):
         import capstone
@@ -528,7 +579,7 @@ class Audit:
             check(profile["ini"] == miles.ini_hashes(overrides), "different Miles startup files")
             required.update({name: asset(path) for name, path in drivers.items()})
         if "fd2_mdi" in cfg:
-            from recover import mdi_assets
+            from guest_coverage.recover import mdi_assets
 
             check(cfg["fd2_mdi"] is True and isinstance(cfg["source"], dict) and "recipe" in cfg["source"],
                   "unidentified MDI driver source")
@@ -551,11 +602,10 @@ class Audit:
             plain = b""
         else:
             plain = decode_save(fixture)
-            check(digest(fixture) == cfg["fixture_sha256"], "wrong fixture")
         if isinstance(src, str):
             check(asset(local(src)) == cfg["fixture_sha256"], "archived fixture mismatch")
         elif "recipe" in src:
-            from recover import inputs, rebuild, recipe_sources, route
+            from guest_coverage.recover import inputs, rebuild, recipe_sources, route
 
             case = inputs(self.name, self.home)[1][cfg["name"]]
             check(
@@ -617,46 +667,13 @@ class Audit:
 
         record = read(folder / "report.json")
         cfg = record["scenario"]
-        check(
-            record["complete"]
-            and record["stopped"] == 0
-            and record.get("exit_code", 0) == 0
-            and record["pid"] > 0,
-            "incomplete guest",
-        )
+        verify_capture_files(folder, record)
         plain = self.sources(cfg, folder)
         m = record["mapping"]
         check(m["code_sha256"] == self.runtime(tuple(m["bases"]), m["cs"], m["ds"]), "LE program mismatch")
-        files = record["files"]
         frames = record["frames"]
         returned = cfg.get("exit", False)
-        final_name = f"step{len(cfg['route']) - 2:04d}" if returned else "end"
-        if returned and cfg.get("stop"):
-            final_name = frames[-1]["name"]
         fresh = cfg["menu"] in ("first-save", "first-manual")
-        check(
-            {"result.sav" if fresh else "fixture.sav", "pc.z", "guest.log", "title.png", "ready.png",
-             final_name + ".png"} <= files.keys(),
-            "incomplete evidence",
-        )
-        for file, h in files.items():
-            p = folder / file
-            check(p.resolve() == p and p.parent == folder and digest(p) == h, f"bad capture file {file}")
-        if "result.sav" in files:
-            decode_save(folder / "result.sav")
-        if "set AIL_DEBUG=AIL.LOG\n" in cfg["config"]:
-            check("ail.log" in files and b"AIL_startup()" in (folder / "ail.log").read_bytes(),
-                  "missing original AIL log")
-        if returned:
-            check("returned.txt" in files and (folder / "returned.txt").read_bytes() == b"returned\r\n"
-                  and cfg["config"].endswith(f"{self.name.upper()}.EXE\necho returned>FDEXIT.OK\n")
-                  and "result.sav" not in files, "missing or invalid DOS return")
-        check(
-            [frames[0]["name"], frames[1]["name"], frames[-1]["name"]] == ["title", "ready", final_name]
-            and len({f["vga"] for f in frames[1:]}) > 1
-            and frames[1]["unique"] < frames[-1]["unique"],
-            "unconfirmed response",
-        )
         with Image.open(folder / "title.png") as png:
             check(
                 png.size == (320, 200)
@@ -702,12 +719,11 @@ class Audit:
             samples[tick] = count
         for frame in [*record.get("intro", []), *frames]:
             check(
-                frame["unique"] == samples[frame["ms"]] and files[frame["file"]] == frame["sha256"],
+                frame["unique"] == samples[frame["ms"]],
                 "missing frame or conflicting instruction counter",
             )
         verify_observations(record)
         trace = record["trace"]
-        check(files["pc.z"] == trace["sha256"], "incorrect PC file")
         hits, total, last = set(), 0, 0
         random_counts = {}
         stream = zlib.decompress((folder / "pc.z").read_bytes())
@@ -930,7 +946,7 @@ def main():
         record = Audit(name, home, args.binary).run(args.reference.resolve(), args.legacy, args.ida, output)
         summary[name] = record
         if args.complete:
-            from recover import recipe_path
+            from guest_coverage.recover import recipe_path
 
             required = read(recipe_path(name))["routes"]
             covered = {key[len(name) + 1 : -17] for key in record["cases"]}

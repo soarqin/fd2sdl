@@ -366,17 +366,16 @@ def capture(
         if earlier.exists():
             path, scenario = earlier, previous
     if path.exists():
+        from guest_coverage.report import verify_capture_files
+
         if path.is_symlink() or path.resolve() != path:
             raise ValueError(f"redirected evidence {path}")
         old = json.loads((path / "report.json").read_bytes())
-        if (
-            old.get("complete")
-            and old["scenario"] == json.loads(json.dumps(scenario))
-            and all(fingerprint(path / file) == h for file, h in old["files"].items())
-        ):
-            print("reuse", path.name, flush=True)
-            return path
-        raise ValueError(f"incomplete prior capture {path}")
+        if old.get("scenario") != json.loads(json.dumps(scenario)):
+            raise ValueError(f"different prior scenario {path}")
+        verify_capture_files(path, old)
+        print("reuse", path.name, flush=True)
+        return path
     path.mkdir()
     frames = []
     result = dict(scenario=scenario, complete=False, frames=frames)

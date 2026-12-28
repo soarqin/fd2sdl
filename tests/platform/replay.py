@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
 import sys
 import tempfile
@@ -38,10 +39,12 @@ def check_log(log, steps, expected):
         raise ValueError("missing, unexpected or out-of-order frame/input receipt")
     offset = 0
     for response in expected:
-        index = log.find(response, offset)
-        if index < 0:
+        # 只匹配完整数值，例如 remaining=4 不能接受 remaining=40。
+        pattern = re.escape(response) + (r"(?!\d)" if response[-1:].isdigit() else "")
+        match = re.compile(pattern).search(log, offset)
+        if not match:
             raise ValueError(f"missing or out-of-order response: {response}")
-        offset = index + len(response)
+        offset = match.end()
     if log.splitlines().count("offscreen video=0 window=0") != 1:
         raise ValueError("missing or duplicate offscreen renderer check")
 
@@ -80,15 +83,19 @@ def run(game, scenario, binary, assets, *, guest=None):
     elif scenario == "title-saved" and game == "fdps":
         title = "with-save"
         fixture = (assets / "FDE.SAV").read_bytes() if guest is not None else title_save()
-    elif game != "fd2" or scenario == "title-saved":
-        raise ValueError("invalid replay case")
+
     if title:
-        seed, steps = None, title_steps(title)
+        mode, seed, steps = "title", None, title_steps(title)
         if guest is not None and (guest["case"] != title or len(guest["rgba"]) != len(steps)):
             raise ValueError("wrong guest case or checkpoint count")
         expected = ["title items 3" if game == "fd2" else f"title saved {int(fixture is not None)}"]
-    else:
+    elif game == "fdps" and scenario == "demo":
+        mode, seed, steps, expected = "demo", None, [], ["end 0 80 "]
+    elif game == "fd2" and scenario in FIELD_FRAME_HASHES:
+        mode = "field"
         seed, steps, expected = field_replay(scenario)
+    else:
+        raise ValueError("invalid replay case")
 
     work = work_directory(RUNS, [ROOT / "original_game", assets,
                                  ROOT / "build/test-artifacts/dosbox-reference"], f"{game}-{scenario}-")
@@ -108,6 +115,9 @@ def run(game, scenario, binary, assets, *, guest=None):
             names = ("FDOTHER.DAT", "ANI.DAT") if title else (
                 "FDOTHER.DAT", "FDFIELD.DAT", "FDSHAP.DAT", "FDICON.B24", "FDTXT.DAT",
                 "DATO.DAT", "FIGANI.DAT", "TAI.DAT", "BG.DAT")
+        elif scenario == "demo":
+            names = ("FDPS.EXE", "MISC.VFS", "FIELD.VFS", "FIELD1.VFS", "FIELD2.VFS", "ICON.CEL",
+                     "FACE.CEL", "FIGHT.VFS", "FIGACT.VFS", "BACKGRND.VFS")
         else:
             names = ("MISC.VFS",)
         report["resource_sha256"] = {name: sha256((assets / name).read_bytes()).hexdigest() for name in names}
@@ -122,7 +132,7 @@ def run(game, scenario, binary, assets, *, guest=None):
         env.pop("FD2SDL_FIELD_RNG_SEED", None)
         if seed is not None:
             env["FD2SDL_FIELD_RNG_SEED"] = str(seed)
-        command = [binary, assets, "title" if title else "field", *steps]
+        command = [binary, assets, mode, *steps]
         with log.open("xb") as output:
             result = subprocess.run(command, cwd=work, env=env, stdin=subprocess.DEVNULL,
                                     stdout=output, stderr=subprocess.STDOUT, timeout=100)
@@ -145,7 +155,8 @@ def run(game, scenario, binary, assets, *, guest=None):
                 raise ValueError(f"DOSBox-X and SDL pixels differ at {i} {point}: {path}")
             digest = check_frame(path, point, title)
             report["frames"].append(dict(frame=i, point=point, key=key, sha256=digest))
-        report["sequence_sha256"] = check_sequence(scenario, report["frames"])
+        if steps:
+            report["sequence_sha256"] = check_sequence(scenario, report["frames"])
         report["passed"] = True
     except BaseException as error:
         report["error"] = str(error)
@@ -158,14 +169,14 @@ def run(game, scenario, binary, assets, *, guest=None):
             for path in work.glob("*.rgba"):
                 path.unlink()
             save.unlink(missing_ok=True)
-    print(f"{game} {scenario}: {len(steps)} checkpoints passed")
+    print(f"{game} {scenario}: passed" + (f" ({len(steps)} checkpoints)" if steps else ""))
     return work
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("game", choices=["fd2", "fdps"])
-    parser.add_argument("scenario", choices=["title", "title-saved", "wait", "attack", "lethal", "cancel"])
+    parser.add_argument("scenario", choices=["title", "title-saved", "demo", "wait", "attack", "lethal", "cancel"])
     parser.add_argument("binary", type=Path)
     parser.add_argument("assets", type=Path)
     run(**vars(parser.parse_args()))

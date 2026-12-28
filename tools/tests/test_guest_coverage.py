@@ -3,16 +3,49 @@
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from guest_coverage import first_manual, gains, instrument, miles, report, recover, templates
+from guest_coverage import compare, first_manual, gains, instrument, miles, report, recover, templates
 from fd2_save_checks import crypt, FILE_SIZE, META, UNITS, SLOT_BASE, SLOT_STRIDE, ROSTER_SIZE
 from original_cases import fd2_cases, fdps_cases, media_cases
 
 
 class GuestTest(unittest.TestCase):
+    def test_requested_comparisons_cannot_be_silently_dropped(self):
+        audit = {"fd2": {"cases": {"fd2-idle": {}}}, "fdps": {"cases": {"fdps-state": {}}}}
+        self.assertEqual(compare.selected_cases(audit, audit, ["fd2-idle"], None), {"fd2": ["fd2-idle"]})
+        for key in ("other", "fdps-state", "fd2-missing"):
+            with self.assertRaisesRegex(ValueError, key):
+                compare.selected_cases(audit, ["fd2"], ["fd2-idle", key], None)
+
+    def test_reuse_requires_complete_files_and_matching_frames(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp).resolve()
+            files, frames = {}, []
+            for i, name in enumerate(("title", "ready", "step0000", "end")):
+                filename = name + ".png"
+                frames.append(dict(name=name, file=filename, sha256=report.checksum(filename.encode()),
+                                   vga=i, unique=i))
+            for name in ("fixture.sav", "pc.z", "guest.log", *(f["file"] for f in frames)):
+                (folder / name).write_bytes(name.encode())
+                files[name] = report.digest(folder / name)
+            record = dict(complete=True, stopped=0, pid=1, frames=frames, files=files,
+                          scenario=dict(menu="continue", config="", fixture_sha256=files["fixture.sav"]),
+                          trace=dict(sha256=files["pc.z"]))
+            report.verify_capture_files(folder, record)
+            for missing in ("pc.z", "guest.log", "step0000.png"):
+                with self.assertRaises(ValueError):
+                    remaining = {k: v for k, v in files.items() if k != missing}
+                    report.verify_capture_files(folder, dict(record, files=remaining))
+            with self.assertRaises(ValueError):
+                report.verify_capture_files(folder, dict(record, exit_code=1))
+            frames[2].update(file="ready.png", sha256=files["ready.png"])
+            with self.assertRaisesRegex(ValueError, "mismatched frame"):
+                report.verify_capture_files(folder, record)
+
     def test_alternating_run_counts_only_when_it_finishes_a_row(self):
         data = bytes.fromhex("40 09 81 02 03 c1 40 04 03 07")
         self.assertEqual(gains.alternating_runs(data, 4, 3), (2, 1))

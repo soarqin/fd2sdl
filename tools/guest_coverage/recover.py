@@ -449,6 +449,12 @@ def empty_iso():
     return bytes(image)
 
 
+def battle_route_order(name):
+    """快速重建与离屏对照按同一顺序为每关选择一条路线。"""
+    return (not name.startswith("idle-"), not name.startswith("event-"),
+            not name.startswith("magic-"), "victory-" in name, name)
+
+
 def comparison_routes(game, routes):
     """从场景定义选出 37 个对照和 6 个启动、部署、过关及日期分支。"""
     if game == "fdps":
@@ -463,16 +469,7 @@ def comparison_routes(game, routes):
         }
     by_stage = {}
 
-    def order(name):
-        return (
-            not name.startswith("idle-"),
-            not name.startswith("event-"),
-            not name.startswith("magic-"),
-            "victory-" in name,
-            name,
-        )
-
-    for name in sorted(routes, key=order):
+    for name in sorted(routes, key=battle_route_order):
         case = routes[name]
         if case.get("menu", "continue") == "continue":
             by_stage.setdefault(case["stage"], name)

@@ -28,7 +28,7 @@ ctest --test-dir build/linux-test --output-on-failure --no-tests=error
 
 ### 输入和画面
 
-优先运行[离屏输入回放](replay.md)。启用两作的原版资源测试后，`ctest -L '^replay$'` 运行 7 项，覆盖 FD2 标题、首战待机、普攻、击倒、撤销和 FDPS 空档、有档标题。无需录制或启动 DOSBox。
+优先运行[离屏输入回放](replay.md)。启用两作的原版资源测试后，`ctest -L '^replay$'` 运行 8 项，覆盖 FD2 标题、首战待机、普攻、击倒、撤销和 FDPS 空档标题、有档标题、待机演示。无需录制或启动 DOSBox。
 
 Windows 上对照原版时，按[原版显存对照](replay.md#原版显存对照)指定 `FD_DOSBOX_X`，用 `-L '^dosbox-replay$'` 选择两作标题和 FD2 首战 FULL 普攻。缺少匹配记录时，脚本在无窗口模式下运行原版 EXE，读取显存和调色板。已有记录时只重跑 SDL，按帧复核。
 
